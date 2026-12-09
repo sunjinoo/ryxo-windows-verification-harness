@@ -245,6 +245,55 @@ if ($R.java_present) {
   Get-Process -Name javaw, java -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
+# ---------- H. the launcher's own junction line, run by hand ----------
+# The launcher on this head builds a junction through Windows PowerShell 5.1 and then sets its working directory to
+# the junction. In the failing start there is no launcher.log at all and the box points at the line that sets the
+# working directory. This runs the launcher's own command line itself, with the same interpreter, the same flags and
+# the same script text, so "PowerShell refused" and "the command was malformed" stop looking alike.
+Beat 'H: the launcher''s own junction command, run with the same Windows PowerShell 5.1 it uses'
+$pub = $env:PUBLIC
+if (-not $pub) { $pub = (Join-Path $env:SystemDrive 'Users\Public') }
+$R.public_dir = $pub
+$before = @(Get-ChildItem -LiteralPath $pub -Filter 'RyxoRun-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+$R.public_junctions_before = $before
+Beat "  %PUBLIC% is [$pub]; RyxoRun-* entries before: $($before.Count)"
+$ps51 = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$R.powershell51 = $ps51
+$R.powershell51_exists = Test-Path $ps51
+$target = $Root.TrimEnd('\')
+$jscript = "`$t='" + $target + "'; `$h=0; foreach(`$c in `$t.ToCharArray()){`$h=(`$h*31+[int]`$c)%1000003}; " +
+           "`$j=Join-Path '" + $pub + "' ('RyxoRun-' + `$h); " +
+           "if (Test-Path -LiteralPath `$j) { Remove-Item -LiteralPath `$j -Force -ErrorAction SilentlyContinue }; " +
+           "New-Item -ItemType Junction -Path `$j -Target `$t | Out-Null; Write-Output `$j"
+$R.junction_command_text = $jscript
+$jOut = Join-Path $OutDir 'ps51-stdout.txt'
+$jErr = Join-Path $OutDir 'ps51-stderr.txt'
+if ($R.powershell51_exists) {
+  $jp = Start-Process -FilePath $ps51 -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $jscript) -PassThru -WindowStyle Hidden -RedirectStandardOutput $jOut -RedirectStandardError $jErr
+  $null = $jp.WaitForExit(90000)
+  Start-Sleep -Seconds 1
+  $R.ps51_exit = $jp.ExitCode
+  $R.ps51_stdout = @(Get-Content $jOut -ErrorAction SilentlyContinue)
+  $R.ps51_stderr = @(Get-Content $jErr -ErrorAction SilentlyContinue)
+  Beat "  exit $($R.ps51_exit)"
+  Beat "  stdout [$($R.ps51_stdout -join ' | ')]"
+  Beat "  stderr [$($R.ps51_stderr -join ' | ')]"
+} else { Beat "  no Windows PowerShell 5.1 at [$ps51]" }
+$after = @(Get-ChildItem -LiteralPath $pub -Filter 'RyxoRun-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+$R.public_junctions_after = $after
+$R.public_junction_count_after = $after.Count
+Beat "  RyxoRun-* entries after: $($after.Count) [$($after -join ' | ')]"
+foreach ($j in $after) {
+  Beat ("  [$j] exists $(Test-Path -LiteralPath $j); runtime there: $(Test-Path -LiteralPath (Join-Path $j 'runtime\bin\javaw.exe'))")
+}
+$polOut = Join-Path $OutDir 'ps51-policy.txt'
+try {
+  $pp = Start-Process -FilePath $ps51 -ArgumentList @('-NoProfile', '-NonInteractive', '-Command', 'Get-ExecutionPolicy -List | Out-String') -PassThru -WindowStyle Hidden -RedirectStandardOutput $polOut -RedirectStandardError (Join-Path $OutDir 'ps51-policy-err.txt')
+  $null = $pp.WaitForExit(60000)
+  $R.ps51_policy = @(Get-Content $polOut -ErrorAction SilentlyContinue)
+  Beat "  execution policy on that image: $($R.ps51_policy -join ' / ')"
+} catch { $R.ps51_policy_error = $_.ToString() }
+
 # ---------- G2. an ASCII junction in front of the same files ----------
 # The runtime fails on its own, from the Arabic folder, with no launcher and no arguments. This asks whether an ASCII
 # path in front of the same bytes is enough: a junction named in ASCII points at the Arabic folder, and every check
