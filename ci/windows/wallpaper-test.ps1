@@ -100,7 +100,7 @@ $cfg.ui | Add-Member -NotePropertyName closeToTray -NotePropertyValue $false -Fo
 $cfg | ConvertTo-Json -Depth 10 | Set-Content -Path $settingsFile -Encoding UTF8
 $R.settings_after = @(Get-Content $settingsFile)
 Beat "  settings now [$settingsFile], verbatim:"
-$R.settings_after | ForEach-Object { Beat ('    ' + $_) }"
+$R.settings_after | ForEach-Object { Beat ('    ' + $_) }
 
 $cmd = Join-Path $Root 'Ryxo.cmd'
 $java = Join-Path $Root 'runtime\bin\java.exe'
