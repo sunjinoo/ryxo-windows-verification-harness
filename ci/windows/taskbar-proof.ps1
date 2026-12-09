@@ -72,6 +72,17 @@ public static class TB {
     CloseHandle(h);
     return ok;
   }
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, IntPtr e);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
+  public static void Click(int x, int y) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(200);
+    mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+    System.Threading.Thread.Sleep(80);
+    mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+  }
+  public static bool Move(IntPtr h, int x, int y, int w, int hh) { return MoveWindow(h, x, y, w, hh, true); }
   public static int Suspend(uint tid) {
     IntPtr h = OpenThread(0x0002, false, tid);
     if (h == IntPtr.Zero) { return -1; }
@@ -95,6 +106,34 @@ public static class TB {
     items = new List<string>();
     EnumWindows(new EnumProc(Cb), IntPtr.Zero);
     return items.ToArray();
+  }
+}
+
+public static class DK {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct STARTUPINFO {
+    public int cb; public string lpReserved; public string lpDesktop; public string lpTitle;
+    public int dwX; public int dwY; public int dwXSize; public int dwYSize; public int dwXCountChars; public int dwYCountChars;
+    public int dwFillAttribute; public int dwFlags; public short wShowWindow; public short cbReserved2;
+    public IntPtr lpReserved2; public IntPtr hStdInput; public IntPtr hStdOutput; public IntPtr hStdError;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct PROCESS_INFORMATION { public IntPtr hProcess; public IntPtr hThread; public int dwProcessId; public int dwThreadId; }
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr CreateDesktopW(string name, string device, IntPtr devmode, int flags, uint access, IntPtr sa);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool CreateProcessW(string app, string cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string cwd, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
+  [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+  public static string Launch(string exe, string args, string desktop, string cwd) {
+    IntPtr d = CreateDesktopW(desktop, null, IntPtr.Zero, 0, 0x01FF, IntPtr.Zero);
+    if (d == IntPtr.Zero) { return "CreateDesktop for " + desktop + " failed, error " + Marshal.GetLastWin32Error(); }
+    STARTUPINFO si = new STARTUPINFO();
+    si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
+    si.lpDesktop = "winsta0\\" + desktop;
+    PROCESS_INFORMATION pi;
+    string cmd = "\"" + exe + "\" " + args;
+    bool ok = CreateProcessW(exe, cmd, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, cwd, ref si, out pi);
+    if (!ok) { return "CreateProcess on desktop " + desktop + " failed, error " + Marshal.GetLastWin32Error(); }
+    CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+    return "CreateProcess on desktop " + desktop + " returned true, pid " + pi.dwProcessId;
   }
 }
 '@
@@ -210,6 +249,29 @@ function Kill-Watchdogs([string]$label) {
     Beat ('  killing watchdog pid ' + $p.ProcessId + ', its command line verbatim: ' + $p.CommandLine)
     & taskkill /f /pid $p.ProcessId 2>&1 | ForEach-Object { Beat ('    taskkill: ' + [string]$_) }
   }
+}
+function App-Window {
+  $ap = App-Pids
+  foreach ($f in [TB]::List()) {
+    $q = $f.Split('|')
+    if (($ap -contains [int]$q[1]) -and $q[3] -match 'Ryxo') { return $f }
+  }
+  return ''
+}
+function Start-AppCmd([string]$cmdPath, [string]$label) {
+  Beat $label
+  if (-not (Test-Path $cmdPath)) { Beat ('  there is no ' + $cmdPath); return $false }
+  $lp = Start-Process -FilePath $cmdPath -PassThru
+  Beat ('  started ' + $cmdPath + ', launcher pid ' + $lp.Id)
+  $t = 0
+  while ($t -lt 45) {
+    Start-Sleep -Seconds 1
+    $t = $t + 1
+    $w = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { ($_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw') -and $_.MainWindowTitle })
+    if ($w.Count -gt 0) { Beat ('  a java window after ' + $t + ' s: ' + $w[0].Id + '|' + $w[0].MainWindowTitle); return $true }
+  }
+  Beat '  no java window within 45 s'
+  return $false
 }
 function State-Snapshot([string]$label) {
   Beat ($label)
@@ -535,6 +597,171 @@ Stop-App '  stopping whatever is left of the app'
 Kill-Watchdogs '  and any watchdog'
 if ((TbVisible) -eq 'hidden') { Beat ('  the harness puts the taskbar back itself: ' + [TB]::Show('Shell_TrayWnd')) }
 
+Beat 'T7b: the watchdog cannot start while the app keeps running, a deliberate injection the app does not know about'
+Beat '  route 1: a javaw.exe first on the PATH the app inherits that is not a runnable program, so the child cannot be created'
+Reset-Clean '  T7b route 1'
+State-Snapshot '  T7b route 1 before'
+$stubDir = Join-Path $env:TEMP 'ryxo-bad-javaw'
+New-Item -ItemType Directory -Force -Path $stubDir | Out-Null
+$stub = Join-Path $stubDir 'javaw.exe'
+Set-Content -Path $stub -Value 'this file is named javaw.exe and is not a program' -Encoding ascii
+Beat ('  the stub: ' + $stub + ', ' + (Get-Item $stub).Length + ' bytes of plain text, so CreateProcess cannot run it')
+Beat ('  javaw.exe as this shell resolves it before the injection: ' + (((Get-Command javaw.exe -All -ErrorAction SilentlyContinue) | ForEach-Object { $_.Source }) -join '; '))
+$savedPath = $env:PATH
+$env:PATH = $stubDir + ';' + $savedPath
+Beat ('  javaw.exe as this shell resolves it after the injection: ' + (((Get-Command javaw.exe -All -ErrorAction SilentlyContinue) | ForEach-Object { $_.Source }) -join '; '))
+Set-HideTaskbar $true
+Start-App '  starting the app with the setting on, so it hides the taskbar and starts the watchdog' | Out-Null
+$hE = Watch-Hide 60
+Start-Sleep -Seconds 8
+Beat ('  the taskbar after the attempt: ' + (TbProbe))
+State-Snapshot '  T7b route 1 after the attempt'
+LogGrep '  what the app logged about the watchdog it could not start' 'taskbar|watchdog|restored|could not|failed|exception'
+Dump-WatchdogLogs
+$env:PATH = $savedPath
+Beat ('  the PATH is put back, and javaw.exe now resolves to: ' + (((Get-Command javaw.exe -All -ErrorAction SilentlyContinue) | ForEach-Object { $_.Source }) -join '; '))
+Shot 'taskbar-watchdog-failed-route1.png'
+$route1Worked = ((Watchdogs).Count -eq 0)
+Beat ('  route 1 left no watchdog process at all, so the injection took effect: ' + $route1Worked)
+
+$aw = App-Window
+if ($aw -ne '') {
+  $q = $aw.Split('|')
+  Beat ('  the app window: hwnd ' + $q[0] + ', class ' + $q[2] + ', title ' + $q[3] + ', rect ' + $q[4])
+  $wr = $q[4].Split(',')
+  $w0 = [int]$wr[0]; $w1 = [int]$wr[1]; $w2 = [int]$wr[2]; $w3 = [int]$wr[3]
+  Beat ('  making the window taller than the screen and moving it up, so the last sidebar item is fully on screen')
+  Beat ('  MoveWindow to ' + $w0 + ',' + ($w1 - 140) + ' size ' + ($w2 - $w0) + 'x' + 900 + ' returned ' + ([TB]::Move([IntPtr][int64]$q[0], $w0, ($w1 - 140), ($w2 - $w0), 900)))
+  Start-Sleep -Seconds 2
+  $aw2 = App-Window
+  if ($aw2 -ne '') { Beat ('  the window now: ' + ($aw2.Split('|'))[4]) }
+  Shot 'settings-page-before-click.png'
+  $clickX = $w0 + 72
+  $clickY = ($w1 - 140) + 705
+  Beat ('  clicking the sidebar item that sat below Recovery and Backup, at ' + $clickX + ',' + $clickY)
+  try { [TB]::Click($clickX, $clickY) } catch { Beat ('    the click failed: ' + $_.Exception.Message) }
+  Start-Sleep -Seconds 4
+  Shot 'settings-page-after-click.png'
+  LogGrep '  what the app logged after that click' 'settings|taskbar|watchdog'
+} else { Beat '  there is no app window left to look at, so the settings page was not opened' }
+
+if (-not $route1Worked) {
+  Beat '  route 2: a copy of the same installed build whose lib\ryxo.jar has the watchdog class taken out, so the child cannot find its main class'
+  Reset-Clean '  T7b route 2'
+  State-Snapshot '  T7b route 2 before'
+  $copy = Join-Path $env:SystemDrive 'ryxo-watchdog-fail'
+  if (Test-Path $copy) { Remove-Item -Path $copy -Recurse -Force -ErrorAction SilentlyContinue }
+  Copy-Item -Path $appDir -Destination $copy -Recurse -Force
+  Beat ('  copied ' + $appDir + ' to ' + $copy + ', which is ' + ((Get-ChildItem -Path $copy -Recurse -File | Measure-Object).Count) + ' files')
+  $jar = Join-Path $copy 'lib\ryxo.jar'
+  $stripped = Join-Path $copy 'lib\ryxo-stripped.jar'
+  $skipName = 'com/dsx/desktop/taskbar/TaskbarWatchdog.class'
+  try {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zin = [System.IO.Compression.ZipFile]::OpenRead($jar)
+    $zout = [System.IO.Compression.ZipFile]::Open($stripped, 'Create')
+    $kept = 0
+    $dropped = 0
+    foreach ($e in $zin.Entries) {
+      if ($e.FullName -eq $skipName) { $dropped = $dropped + 1; continue }
+      $ne = $zout.CreateEntry($e.FullName, [System.IO.Compression.CompressionLevel]::Optimal)
+      $is = $e.Open(); $os = $ne.Open(); $is.CopyTo($os); $os.Dispose(); $is.Dispose()
+      $kept = $kept + 1
+    }
+    $zout.Dispose(); $zin.Dispose()
+    Beat ('  the copy of the jar keeps ' + $kept + ' entries and drops ' + $dropped + ': ' + $skipName)
+    Move-Item -Path $stripped -Destination $jar -Force
+    Beat ('  the jar in the copy is now ' + (Get-Item $jar).Length + ' bytes, and the shipped bytes are untouched')
+  } catch { Beat ('  the jar surgery failed: ' + $_.Exception.Message) }
+  Set-HideTaskbar $true
+  Start-AppCmd (Join-Path $copy 'Ryxo.cmd') ('  starting the copy from ' + $copy) | Out-Null
+  Start-Sleep -Seconds 20
+  Beat ('  the taskbar after the copy started: ' + (TbProbe))
+  State-Snapshot '  T7b route 2 after the attempt'
+  LogGrep '  what the copy logged about the watchdog it could not start' 'taskbar|watchdog|restored|could not|failed|exception|ClassNotFound|NoClassDef'
+  Dump-WatchdogLogs
+  Shot 'taskbar-watchdog-failed-route2.png'
+  Stop-App '  stopping the copy'
+  Kill-Watchdogs '  and any watchdog it started'
+  if ((TbVisible) -eq 'hidden') { Beat ('  the harness puts the taskbar back itself: ' + [TB]::Show('Shell_TrayWnd')) }
+  $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+  $rv = Get-ItemProperty $runKey -ErrorAction SilentlyContinue
+  foreach ($nm in $rv.PSObject.Properties.Name) {
+    if ($nm -notlike 'PS*' -and ([string]$rv.$nm) -match 'ryxo-watchdog-fail') {
+      Beat ('  the copy wrote a Run value that points at it, so the harness removes it: ' + $nm + ' = [' + [string]$rv.$nm + ']')
+      Remove-ItemProperty -Path $runKey -Name $nm -Force -ErrorAction SilentlyContinue
+    }
+  }
+  Remove-Item -Path $copy -Recurse -Force -ErrorAction SilentlyContinue
+  Beat ('  the copy is removed: ' + (-not (Test-Path $copy)))
+} else { Beat '  route 2 was not needed: route 1 already kept the watchdog from starting' }
+
+Beat 'T7c: there is no taskbar at all, so hiding cannot succeed'
+Beat '  the shell is stopped, so Shell_TrayWnd does not exist, and the app is started with the setting on'
+Reset-Clean '  T7c'
+State-Snapshot '  T7c before'
+$wl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+$arsOld = $null
+try {
+  $arsOld = (Get-ItemProperty -Path $wl -Name AutoRestartShell -ErrorAction Stop).AutoRestartShell
+  Beat ('  Winlogon AutoRestartShell was ' + $arsOld + '; it is set to 0 for this case so the shell stays down until the harness starts it again')
+  Set-ItemProperty -Path $wl -Name AutoRestartShell -Value 0 -Type DWord -ErrorAction Stop
+  Beat ('  read back: ' + (Get-ItemProperty -Path $wl -Name AutoRestartShell).AutoRestartShell)
+} catch { Beat ('  AutoRestartShell could not be changed: ' + $_.Exception.Message) }
+Beat ('  explorer.exe pids before: ' + ((Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }) -join ','))
+foreach ($ep in @(Get-Process explorer -ErrorAction SilentlyContinue)) {
+  Beat ('  stopping explorer pid ' + $ep.Id)
+  try { $ep | Stop-Process -Force } catch { Beat ('    ' + $_.Exception.Message) }
+}
+$t = 0
+while ($t -lt 30) {
+  if ((TbVisible) -eq 'no taskbar window') { break }
+  Start-Sleep -Seconds 1
+  $t = $t + 1
+}
+Beat ('  the taskbar with the shell stopped, after ' + $t + ' s: ' + (TbProbe))
+Beat ('  explorer.exe pids now: ' + ((Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }) -join ','))
+Set-HideTaskbar $true
+Start-App '  starting the app with the setting on and no taskbar to find' | Out-Null
+Start-Sleep -Seconds 14
+State-Snapshot '  T7c with the app running and no taskbar present'
+LogGrep '  what the app logged when there was no taskbar to hide' 'taskbar|watchdog|could not|failed|absent|no taskbar'
+Beat ('  the app processes: ' + ((App-Pids) -join ','))
+Beat ('  the app window: ' + (App-Window))
+Shot 'taskbar-absent-app-running.png'
+Stop-App '  stopping the app'
+if ($null -ne $arsOld) {
+  try { Set-ItemProperty -Path $wl -Name AutoRestartShell -Value $arsOld -Type DWord -ErrorAction Stop; Beat ('  Winlogon AutoRestartShell put back to ' + (Get-ItemProperty -Path $wl -Name AutoRestartShell).AutoRestartShell) } catch { Beat ('  AutoRestartShell could not be put back: ' + $_.Exception.Message) }
+}
+if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Beat '  starting explorer.exe again'; Start-Process explorer.exe }
+$t = 0
+while ($t -lt 90) {
+  if ((TbVisible) -ne 'no taskbar window') { break }
+  Start-Sleep -Seconds 1
+  $t = $t + 1
+}
+Beat ('  the taskbar after the shell came back, ' + $t + ' s later: ' + (TbProbe))
+State-Snapshot '  T7c after'
+
+Beat 'T7d: the taskbar exists but is not reachable from the app process, so the same call fails the other way'
+Beat '  the app is started on its own desktop, where FindWindow cannot see this desktop taskbar at all'
+Reset-Clean '  T7d'
+State-Snapshot '  T7d before'
+Set-HideTaskbar $true
+$appExe = Join-Path $appDir 'runtime\bin\javaw.exe'
+$appArgs = '-Dfile.encoding=UTF-8 -cp "' + (Join-Path $appDir 'lib') + '\*" com.dsx.ui.Main'
+Beat ('  the command, verbatim: "' + $appExe + '" ' + $appArgs)
+try { Beat ('  ' + [DK]::Launch($appExe, $appArgs, 'RyxoProofDesk', $appDir)) } catch { Beat ('  the launch call itself failed: ' + $_.Exception.Message) }
+Start-Sleep -Seconds 18
+Beat ('  the taskbar on this desktop: ' + (TbProbe))
+State-Snapshot '  T7d with the app on its own desktop'
+LogGrep '  what the app logged about the taskbar from the other desktop' 'taskbar|watchdog|could not|failed|absent'
+Beat ('  the app processes: ' + ((App-Pids) -join ','))
+foreach ($p in App-Pids) { & taskkill /f /pid $p 2>&1 | ForEach-Object { Beat ('    taskkill the app on the other desktop: ' + [string]$_) } }
+Start-Sleep -Seconds 3
+State-Snapshot '  T7d after'
+Kill-Watchdogs '  and any watchdog'
+
 Beat 'T8: this machine put back the way it was'
 Reset-Clean '  T8'
 Set-HideTaskbar $false
@@ -543,5 +770,8 @@ foreach ($f in StateFiles) { Beat ('  removing the leftover state file ' + $f.Fu
 Beat ('  the taskbar at the end: ' + (TbProbe))
 Beat ('  app processes at the end: ' + ((App-Pids) -join ','))
 Beat ('  watchdog processes at the end: ' + ((Watchdogs | ForEach-Object { $_.ProcessId }) -join ','))
+$runEnd = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+Beat '  every Run value this user has at the end, verbatim:'
+foreach ($nm in $runEnd.PSObject.Properties.Name) { if ($nm -notlike 'PS*') { Beat ('    ' + $nm + ' = [' + [string]$runEnd.$nm + ']') } }
 Beat 'done'
 exit 0
