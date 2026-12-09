@@ -611,10 +611,35 @@ else {
   $ex = $null
   foreach ($mi in $menu) { if ($mi.Name -match '(?i)^\s*(exit|quit|close ryxo|خروج|إغلاق)\s*$') { $ex = $mi; break } }
   if ($ex -eq $null) {
-    Beat '  no menu item named for Exit was found, so nothing was clicked'
+    Beat '  no menu item named for Exit was found in the accessibility tree'
     Beat '  every top-level window on the desktop after the right-click, so a menu can be seen even if the tree did not expose it:'
     foreach ($wf in [DS]::Windows()) { $q2 = $wf.Split('|'); Beat ('    class [' + $q2[2] + '] title [' + $q2[3] + '] pid ' + $q2[1] + ' rect ' + $q2[4]) }
     Shot 'w6-menu-fallback.png'
+    $mp = App-Pids
+    $menuWin = $null
+    foreach ($wf in [DS]::Windows()) {
+      $q3 = $wf.Split('|')
+      if ($q3[2] -eq '#32768' -and ($mp -contains [int]$q3[1])) { $menuWin = $q3; break }
+    }
+    if ($menuWin -eq $null) {
+      Beat '  no menu window belonging to the app is on the desktop, so the right-click opened no menu and Exit could not be clicked'
+    } else {
+      $mr = $menuWin[4].Split(',')
+      $ml = [int]$mr[0]; $mt = [int]$mr[1]; $mrr = [int]$mr[2]; $mb = [int]$mr[3]
+      Beat ('  the menu window: class [' + $menuWin[2] + '] pid ' + $menuWin[1] + ' rect ' + $menuWin[4] + ', so it is ' + ($mrr - $ml) + ' wide and ' + ($mb - $mt) + ' tall')
+      Beat ('  its items are not in the tree, so the last item in it is clicked by position: ' + ($ml + 40) + ',' + ($mb - 16))
+      [DS]::Click(($ml + 40), ($mb - 16))
+      Shot 'w6-after-last-item.png'
+      $t = 0
+      while ($t -lt 30) { Start-Sleep -Seconds 1; $t = $t + 1; if ((App-Pids).Count -eq 0) { break } }
+      Beat ('  the app processes ' + $t + ' s after clicking the last item in the menu: ' + ((App-Pids) -join ','))
+      Beat ('  the watchdog processes after that click: ' + ((Watchdogs | ForEach-Object { $_.ProcessId }) -join ','))
+      Beat ('  the app window after that click: [' + (App-Window) + ']')
+      $tb3 = @(Get-TrayButtons)
+      Beat ('  icons named for Ryxo after that click: ' + $tb3.Count)
+      LogGrep '  what the app logged about the exit, verbatim' 'exit|quit|shut|stop|tray|window hidden'
+      Shot 'w6-after-exit.png'
+    }
   }
   else {
     $exx = $ex.X + [int]($ex.W / 2); $exy = $ex.Y + [int]($ex.H / 2)
