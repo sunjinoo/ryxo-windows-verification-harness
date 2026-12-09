@@ -116,7 +116,7 @@ function TbVisible {
   return 'hidden'
 }
 function App-Pids {
-  return @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' } | ForEach-Object { $_.Id })
+  return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ($_.Name -eq 'java.exe' -or $_.Name -eq 'javaw.exe') -and ($_.CommandLine -notmatch 'TaskbarWatchdog') } | ForEach-Object { [int]$_.ProcessId })
 }
 function Watchdogs {
   return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ($_.Name -eq 'java.exe' -or $_.Name -eq 'javaw.exe') -and $_.CommandLine -match 'TaskbarWatchdog' })
@@ -202,6 +202,16 @@ function Kill-Watchdogs([string]$label) {
     & taskkill /f /pid $p.ProcessId 2>&1 | ForEach-Object { Beat ('    taskkill: ' + [string]$_) }
   }
 }
+function Reset-Clean([string]$label) {
+  Beat ($label + ': putting the machine into a known state before the next case')
+  Kill-Watchdogs '  no watchdog'
+  Stop-App '  no app'
+  if ((TbVisible) -eq 'hidden') { Beat ('  the taskbar was hidden, so the harness shows it: ' + [TB]::Show('Shell_TrayWnd')) }
+  foreach ($f in StateFiles) { Beat ('  removing the state file ' + $f.FullName); Remove-Item $f.FullName -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Seconds 2
+  Beat ('  the state now: taskbar ' + (TbVisible) + ', state files ' + (StateFiles).Count + ', watchdog processes ' + (Watchdogs).Count + ', app pids [' + ((App-Pids) -join ',') + ']')
+}
+
 function Watch-Hide([int]$limitSec) {
   Beat ('  watching for up to ' + $limitSec + ' s, sampling every 100 ms: the state file, the watchdog process, the taskbar')
   $t0 = Get-Date
@@ -278,7 +288,7 @@ Beat ('  the app log: ' + $appLog + ', present: ' + (Test-Path $appLog))
 Beat ('  the package root: ' + $Root)
 
 Beat 'T1: the setting off, the app running, and what the taskbar does'
-Kill-Watchdogs '  first, nothing left over'
+Reset-Clean '  T1'
 Set-HideTaskbar $false
 Start-App '  starting the app with ui.hideTaskbar off' | Out-Null
 Start-Sleep -Seconds 12
@@ -291,7 +301,9 @@ Start-Sleep -Seconds 3
 Beat ('  the taskbar after that close: ' + (TbProbe))
 
 Beat 'T2: the setting on, and the order the guard does its work in'
+Reset-Clean '  T2'
 Set-HideTaskbar $true
+Start-App '  starting the app with the setting on' | Out-Null
 $hiddenAt = Watch-Hide 60
 if ($null -eq $hiddenAt) { Beat '  the taskbar was never hidden within 60 s' }
 Beat ('  the taskbar read back on its own: ' + (TbProbe))
@@ -311,14 +323,16 @@ Dump-WatchdogLogs
 Shot 'taskbar-restored-clean.png'
 
 Beat 'T4: the app killed hard while the taskbar is hidden, and the watchdog on its own'
+Reset-Clean '  T4'
 Set-HideTaskbar $true
 Start-App '  starting the app again' | Out-Null
 $h4 = Watch-Hide 60
 Beat ('  the taskbar before the kill: ' + (TbProbe))
 $pids = App-Pids
 Beat ('  app pids: ' + ($pids -join ','))
-Beat ('  watchdog pids before the kill: ' + ((Watchdogs | ForEach-Object { $_.ProcessId }) -join ','))
-foreach ($p in $pids) { & taskkill /f /pid $p 2>&1 | ForEach-Object { Beat ('    taskkill: ' + [string]$_) } }
+Beat ('  watchdog pids before the kill, which are deliberately left running: ' + ((Watchdogs | ForEach-Object { $_.ProcessId }) -join ','))
+foreach ($p in $pids) { & taskkill /f /pid $p 2>&1 | ForEach-Object { Beat ('    taskkill the app: ' + [string]$_) } }
+Beat ('  watchdog pids right after the app was killed: ' + ((Watchdogs | ForEach-Object { $_.ProcessId }) -join ','))
 Wait-TaskbarVisible 90 'after a hard kill'
 Beat ('  watchdog processes after the kill: ' + (Watchdogs).Count)
 Beat ('  state files after the kill: ' + (StateFiles).Count)
@@ -327,6 +341,7 @@ Dump-WatchdogLogs
 Shot 'taskbar-restored-after-kill.png'
 
 Beat 'T5: the app hung while the taskbar is hidden'
+Reset-Clean '  T5'
 Set-HideTaskbar $true
 Start-App '  starting the app again' | Out-Null
 $h5 = Watch-Hide 60
@@ -359,6 +374,7 @@ Start-Sleep -Seconds 3
 Stop-App '  stopping the app after the hang test'
 
 Beat 'T6: Windows restarted while the taskbar was hidden, the Run value path'
+Reset-Clean '  T6'
 Set-HideTaskbar $true
 Start-App '  starting the app again' | Out-Null
 $h6 = Watch-Hide 60
@@ -395,6 +411,7 @@ Shot 'taskbar-after-signin-replay.png'
 
 Beat 'T7: the refusal paths, attempted by running the app at a low integrity level'
 Beat '  A low integrity process cannot write into the medium integrity settings folder, and cannot touch another process window.'
+Reset-Clean '  T7'
 Set-HideTaskbar $true
 $target = Join-Path $appDir 'Ryxo.cmd'
 if (Test-Path $target) {
@@ -417,8 +434,7 @@ Kill-Watchdogs '  and any watchdog'
 if ((TbVisible) -eq 'hidden') { Beat ('  the harness puts the taskbar back itself: ' + [TB]::Show('Shell_TrayWnd')) }
 
 Beat 'T8: this machine put back the way it was'
-Stop-App '  no app left running'
-Kill-Watchdogs '  no watchdog left running'
+Reset-Clean '  T8'
 Set-HideTaskbar $false
 if ((TbVisible) -eq 'hidden') { Beat ('  the taskbar was still hidden, so the harness shows it: ' + [TB]::Show('Shell_TrayWnd')) }
 foreach ($f in StateFiles) { Beat ('  removing the leftover state file ' + $f.FullName); Remove-Item $f.FullName -Force -ErrorAction SilentlyContinue }
