@@ -132,6 +132,11 @@ public static class DS {
     EnumChildWindows(h, new EnumProc(KidCb), IntPtr.Zero);
     return kids.ToArray();
   }
+  public static string[] ChildrenH(long h) {
+    kids = new List<string>();
+    EnumChildWindows(new IntPtr(h), new EnumProc(KidCb), IntPtr.Zero);
+    return kids.ToArray();
+  }
   public static void Click(int x, int y) {
     SetCursorPos(x, y);
     System.Threading.Thread.Sleep(200);
@@ -250,6 +255,26 @@ function Get-AppElements {
   return $out
 }
 
+function Tray-Inside {
+  $kids = @([DS]::Children('Shell_TrayWnd'))
+  $line = ''
+  foreach ($cls in @('TrayNotifyWnd', 'TrayClockWClass', 'TrayInputIndicatorWClass')) {
+    $hit = @($kids | Where-Object { $_ -match ('\|' + $cls + '\|') })
+    if ($hit.Count -eq 0) { $line = $line + $cls + ': not a child of the taskbar | ' }
+    else {
+      foreach ($k in $hit) {
+        $f = $k.Split('|')
+        $line = $line + $cls + ': child handle ' + $f[0] + ' at ' + $f[4] + ', ' + $f[5]
+        $sub = @([DS]::ChildrenH([long]$f[0]))
+        $line = $line + ', its own children: ' + $sub.Count
+        if ($sub.Count -gt 0) { $line = $line + ' (' + (($sub | ForEach-Object { $_.Split('|')[2] + ' at ' + $_.Split('|')[4] + ' ' + $_.Split('|')[5] }) -join '; ') + ')' }
+        $line = $line + ' | '
+      }
+    }
+  }
+  return $line
+}
+
 Beat 'R0: this machine, and every display mode the driver reports'
 $k = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 Beat ('  registry ProductName: ' + $k.ProductName + ', DisplayVersion ' + $k.DisplayVersion + ', CurrentBuild ' + $k.CurrentBuild + ', UBR ' + $k.UBR)
@@ -266,6 +291,51 @@ Beat ('  the screen before anything: ' + $screenStart)
 Beat ('  the tray windows before anything: ' + [DS]::TrayWindows())
 Shot 'r0-start.png'
 
+Beat 'R0b: the app has to be on this machine before any size is measured'
+Beat ('  the start menu shortcut is there: ' + (Test-Path $lnk) + '; the install folder is there: ' + (Test-Path $appDir))
+if (-not (Test-Path $lnk)) {
+  if ($Root -and (Test-Path (Join-Path $Root 'Setup.cmd'))) {
+    Beat '  it is not installed here, so it is installed from the package first'
+    $io = Join-Path $OutDir 'settings-install-output.txt'
+    $ie = Join-Path $OutDir 'settings-install-error.txt'
+    $ip = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $Root 'Setup.cmd') + '" /install lite /quiet')) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru -NoNewWindow
+    $idone = $ip.WaitForExit(300000)
+    $icode = 'still running'
+    if ($idone) { $icode = $ip.ExitCode }
+    Beat ('  that install exited: ' + $idone + ', exit code ' + $icode)
+    if (-not $idone) { & taskkill /T /F /PID $ip.Id 2>&1 | ForEach-Object { Beat ('    taskkill: ' + [string]$_) } }
+    if (Test-Path $io) {
+      $il = @(Get-Content $io -ErrorAction SilentlyContinue)
+      Beat ('  what it printed, verbatim, the last 25 of ' + $il.Count + ' lines:')
+      $from2 = [math]::Max(0, $il.Count - 25)
+      for ($i2 = $from2; $i2 -lt $il.Count; $i2++) { Beat ('    ' + $il[$i2]) }
+    }
+    if (Test-Path $ie) { Beat '  its error stream, verbatim:'; foreach ($l in @(Get-Content $ie -ErrorAction SilentlyContinue)) { Beat ('    ' + $l) } }
+    Beat ('  the start menu shortcut is there now: ' + (Test-Path $lnk) + '; the install folder is there: ' + (Test-Path $appDir))
+  } else {
+    Beat '  no package root was given, so the app cannot be installed here and nothing below can be measured'
+    Beat 'done'
+    exit 0
+  }
+}
+if (-not (Test-Path $lnk)) { Beat '  still no start menu shortcut, so the app cannot be started and nothing below can be measured'; Beat 'done'; exit 0 }
+if (-not (Test-Path $settings)) {
+  Beat '  there is no settings file yet, so the app is started once to write one'
+  $lp0 = Start-Process -FilePath $lnk -PassThru
+  Beat ('  started the shortcut, pid ' + $lp0.Id)
+  $t1 = 0
+  while ($t1 -lt 60) { Start-Sleep -Seconds 1; $t1 = $t1 + 1; if ((App-Window) -ne '') { break } }
+  Beat ('  a window after ' + $t1 + ' s: ' + (App-Window))
+  Start-Sleep -Seconds 6
+  foreach ($p in App-Pids) { & taskkill /f /pid $p 2>&1 | ForEach-Object { Beat ('    taskkill the app: ' + [string]$_) } }
+  Start-Sleep -Seconds 3
+  Beat ('  the settings file is there now: ' + (Test-Path $settings))
+}
+if (Test-Path $settings) {
+  Beat ('  the whole settings file the app runs with [' + $settings + '], verbatim:')
+  Get-Content $settings | ForEach-Object { Beat ('    ' + $_) }
+} else { Beat ('  no settings file at ' + $settings) }
+
 $sizes = @(@(1024, 768), @(1366, 768), @(1600, 900), @(1920, 1080), @(1280, 800), @(2560, 1440))
 $summary = @()
 $n = 0
@@ -273,72 +343,135 @@ foreach ($sz in $sizes) {
   $n = $n + 1
   $w = [int]$sz[0]; $h = [int]$sz[1]
   Beat ('R' + $n + ': the desktop at ' + $w + 'x' + $h)
-  $set = [DS]::SetMode($w, $h)
-  Beat ('  ' + $set)
+  if (-not ($modes -contains ($w.ToString() + 'x' + $h))) {
+    Beat ('  the driver does not offer ' + $w + 'x' + $h + ', so nothing at this size was measured')
+    $summary = $summary + ('{0}x{1}: not offered by this display driver (it reports {2})' -f $w, $h, (($modes | Select-Object -Unique) -join ', '))
+    continue
+  }
+  Beat ('  ' + [DS]::SetMode($w, $h))
   Start-Sleep -Seconds 3
   $screen = [DS]::Screen()
   Beat ('  screen now: ' + $screen + ' (asked for ' + $w + 'x' + $h + ')')
   Beat ('  the taskbar: ' + [DS]::Probe('Shell_TrayWnd'))
-  Beat ('  the tray windows: ' + [DS]::TrayWindows())
+  Beat ('  the tray windows, top level: ' + [DS]::TrayWindows())
+  Beat ('  the tray inside the taskbar: ' + (Tray-Inside))
   Reset-Clean ('  a known state at ' + $screen)
   Beat ('  the taskbar with nothing running: ' + [DS]::Probe('Shell_TrayWnd'))
   Set-HideTaskbar $true
   Beat '  starting the app'
-  if (Test-Path $lnk) { $lp = Start-Process -FilePath $lnk -PassThru; Beat ('  started the shortcut, pid ' + $lp.Id) } else { Beat '  there is no start menu shortcut' }
+  $lp = Start-Process -FilePath $lnk -PassThru
+  Beat ('  started the shortcut, pid ' + $lp.Id)
   $t = 0
-  while ($t -lt 45) {
+  while ($t -lt 60) {
     Start-Sleep -Seconds 1
     $t = $t + 1
     if ((App-Window) -ne '') { break }
   }
   $aw = App-Window
   if ($aw -eq '') {
-    Beat '  no app window appeared within 45 s'
+    Beat '  no app window appeared within 60 s'
     $summary = $summary + ('{0}x{1}: no window' -f $w, $h)
-  } else {
-    $q = $aw.Split('|')
-    Beat ('  the app window after ' + $t + ' s: hwnd ' + $q[0] + ', title ' + $q[3] + ', rect ' + $q[4])
-    Beat ('  the screen is ' + $screen + ', so the window is ' + ([int](($q[4].Split(','))[2]) - [int](($q[4].Split(','))[0])) + ' wide and ' + ([int](($q[4].Split(','))[3]) - [int](($q[4].Split(','))[1])) + ' tall')
-    Start-Sleep -Seconds 8
-    Beat ('  the taskbar while the app runs: ' + [DS]::Probe('Shell_TrayWnd'))
-    Beat ('  the state files now: ' + (StateFiles).Count + '; watchdog processes: ' + (Watchdogs).Count)
-    LogGrep '  the desktop layer geometry the app itself logged' 'screen|resolution|geometry|surface|dock|taskbar|monitor|px'
-    Shot ('r' + $n + '-' + $w + 'x' + $h + '-dashboard.png')
-    $els = @(Get-AppElements)
-    Beat ('  accessibility elements with a name: ' + $els.Count)
-    $wr = $q[4].Split(',')
-    $wLeft = [int]$wr[0]; $wTop = [int]$wr[1]; $wRight = [int]$wr[2]; $wBottom = [int]$wr[3]
-    $side = @($els | Where-Object { $_.X -ge ($wLeft - 5) -and $_.X -lt ($wLeft + 260) } | Sort-Object Y)
-    Beat ('  elements in the sidebar column: ' + $side.Count + ', the window is ' + $wLeft + ',' + $wTop + ',' + $wRight + ',' + $wBottom)
-    $below = @()
-    foreach ($e in $side) {
-      $verdict = 'inside'
-      if ($e.Off) { $verdict = 'offscreen' }
-      elseif (($e.Y + $e.H) -gt $wBottom) { $verdict = 'below the window edge'; $below = $below + $e.Name }
-      Beat ('    [' + $e.Type + '] name [' + $e.Name + '] y ' + $e.Y + ' h ' + $e.H + ' -> ' + $verdict)
-    }
-    Beat ('  sidebar items below the visible edge: ' + $below.Count + ' (' + ($below -join '; ') + ')')
-    Beat '  reading the hide from the window handle, up to 25 s'
-    $t0 = Get-Date
-    $hid = $null
-    while (((Get-Date) - $t0).TotalSeconds -lt 25) {
-      if (-not [DS]::Visible('Shell_TrayWnd')) { $hid = [math]::Round(((Get-Date) - $t0).TotalSeconds, 2); break }
-      Start-Sleep -Milliseconds 250
-    }
-    Beat ('  the taskbar read hidden after ' + $hid + ' s, and now reads: ' + [DS]::Probe('Shell_TrayWnd'))
-    Shot ('r' + $n + '-' + $w + 'x' + $h + '-hidden.png')
     foreach ($p in App-Pids) { & taskkill /f /pid $p 2>&1 | ForEach-Object { Beat ('    taskkill the app: ' + [string]$_) } }
-    $t0 = Get-Date
-    $back = $null
-    while (((Get-Date) - $t0).TotalSeconds -lt 40) {
-      if ([DS]::Visible('Shell_TrayWnd')) { $back = [math]::Round(((Get-Date) - $t0).TotalSeconds, 2); break }
-      Start-Sleep -Milliseconds 250
-    }
-    Beat ('  the taskbar read visible again after ' + $back + ' s, and now reads: ' + [DS]::Probe('Shell_TrayWnd'))
-    Beat ('  state files after the restore: ' + (StateFiles).Count + '; watchdog processes: ' + (Watchdogs).Count)
-    Shot ('r' + $n + '-' + $w + 'x' + $h + '-restored.png')
-    $summary = $summary + ('{0}x{1} screen {2}: window {3}; hidden after {4} s; restored after {5} s; sidebar items below the edge: {6}' -f $w, $h, $screen, $q[4], $hid, $back, $below.Count)
+    if (-not [DS]::Visible('Shell_TrayWnd')) { Beat ('  the harness shows the taskbar: ' + [DS]::Show('Shell_TrayWnd')) }
+    foreach ($f in StateFiles) { Remove-Item $f.FullName -Force -ErrorAction SilentlyContinue }
+    Set-HideTaskbar $false
+    continue
   }
+  $q = $aw.Split('|')
+  $wr = $q[4].Split(',')
+  $wLeft = [int]$wr[0]; $wTop = [int]$wr[1]; $wRight = [int]$wr[2]; $wBottom = [int]$wr[3]
+  Beat ('  the app window after ' + $t + ' s: hwnd ' + $q[0] + ', title ' + $q[3] + ', rect ' + $q[4])
+  Beat ('  the screen is ' + $screen + ', so the window is ' + ($wRight - $wLeft) + ' wide and ' + ($wBottom - $wTop) + ' tall, its left edge at ' + $wLeft + ' and its bottom edge at ' + $wBottom)
+  LogGrep '  the desktop layer geometry the app itself logged' 'screen|resolution|geometry|surface|dock|taskbar|monitor|px|size'
+  Beat '  reading the hide from the taskbar handle, up to 25 s from the start of the app'
+  $t0 = Get-Date
+  $hid = $null
+  while (((Get-Date) - $t0).TotalSeconds -lt 25) {
+    if (-not [DS]::Visible('Shell_TrayWnd')) { $hid = [math]::Round(((Get-Date) - $t0).TotalSeconds, 2); break }
+    Start-Sleep -Milliseconds 250
+  }
+  Beat ('  the taskbar read hidden after ' + $hid + ' s, and now reads: ' + [DS]::Probe('Shell_TrayWnd'))
+  Beat ('  the state files now: ' + (StateFiles).Count + '; watchdog processes: ' + (Watchdogs).Count)
+  Shot ('r' + $n + '-' + $w + 'x' + $h + '-dashboard.png')
+  $els = @(Get-AppElements)
+  Beat ('  accessibility elements with a name: ' + $els.Count)
+  $side = @($els | Where-Object { $_.X -ge ($wLeft - 5) -and $_.X -lt ($wLeft + 260) } | Sort-Object Y)
+  Beat ('  elements in the sidebar column: ' + $side.Count + ', the window is ' + $wLeft + ',' + $wTop + ',' + $wRight + ',' + $wBottom)
+  $below = @()
+  foreach ($e in $side) {
+    $verdict = 'inside'
+    if ($e.Off) { $verdict = 'offscreen' }
+    elseif (($e.Y + $e.H) -gt $wBottom) { $verdict = 'below the window edge'; $below = $below + $e.Name }
+    Beat ('    [' + $e.Type + '] name [' + $e.Name + '] x ' + $e.X + ' y ' + $e.Y + ' h ' + $e.H + ' -> ' + $verdict)
+  }
+  Beat ('  sidebar items below the visible edge: ' + $below.Count + ' (' + ($below -join '; ') + ')')
+  $sw = 'the Settings page was not opened'
+  $settingsEl = $null
+  foreach ($e in $side) { if ($e.Name -match '(?i)^\s*settings\s*$|الإعدادات') { $settingsEl = $e; break } }
+  if ($settingsEl -eq $null) {
+    Beat '  no element in the sidebar column is named Settings, so the page was not opened'
+    $sw = 'no Settings item in the sidebar tree'
+  } elseif (($settingsEl.Y + $settingsEl.H) -gt $wBottom) {
+    Beat ('  the Settings item sits at y ' + $settingsEl.Y + ' h ' + $settingsEl.H + ' and the window bottom is ' + $wBottom + ', so it is below the visible edge and cannot be clicked')
+    $sw = 'the Settings item is below the visible edge at y ' + $settingsEl.Y + ' h ' + $settingsEl.H + ' (window bottom ' + $wBottom + ')'
+  } else {
+    $cx = $settingsEl.X + [int]($settingsEl.W / 2); $cy = $settingsEl.Y + [int]($settingsEl.H / 2)
+    Beat ('  clicking Settings at ' + $cx + ',' + $cy + ' (element at y ' + $settingsEl.Y + ' h ' + $settingsEl.H + ')')
+    [DS]::Click($cx, $cy)
+    Start-Sleep -Seconds 3
+    Shot ('r' + $n + '-' + $w + 'x' + $h + '-settings.png')
+    $els2 = @(Get-AppElements)
+    Beat ('  the page after the click, ' + $els2.Count + ' named elements, by y:')
+    $k2 = 0
+    foreach ($e in ($els2 | Sort-Object Y)) {
+      $k2 = $k2 + 1
+      if ($k2 -le 45) { Beat ('    [' + $e.Type + '] name [' + $e.Name + '] x ' + $e.X + ' y ' + $e.Y + ' ' + $e.W + 'x' + $e.H + ' offscreen ' + $e.Off + $(if ($e.State) { ' toggle ' + $e.State } else { '' })) }
+    }
+    $tg = $null
+    foreach ($e in $els2) { if ($e.State -and ($e.Name -match '(?i)taskbar|hide|إخفاء|شريط')) { $tg = $e; break } }
+    if ($tg -eq $null) {
+      Beat '  no switch whose name mentions the taskbar is on the page, so nothing was flipped'
+      $sw = 'the page opened, no switch named for the taskbar was found'
+    } else {
+      Beat ('  the switch: [' + $tg.Type + '] name [' + $tg.Name + '] reads ' + $tg.State + ' at ' + $tg.X + ',' + $tg.Y + ' ' + $tg.W + 'x' + $tg.H)
+      $tx = $tg.X + [int]($tg.W / 2); $ty = $tg.Y + [int]($tg.H / 2)
+      $was = [DS]::Visible('Shell_TrayWnd')
+      Beat ('  the taskbar reads visible=' + $was + ' before the click')
+      [DS]::Click($tx, $ty)
+      $t0 = Get-Date
+      $ch = $null
+      while (((Get-Date) - $t0).TotalSeconds -lt 20) {
+        if ([DS]::Visible('Shell_TrayWnd') -ne $was) { $ch = [math]::Round(((Get-Date) - $t0).TotalSeconds, 2); break }
+        Start-Sleep -Milliseconds 250
+      }
+      Beat ('  after one click the taskbar changed visibility after ' + $ch + ' s and reads: ' + [DS]::Probe('Shell_TrayWnd'))
+      Shot ('r' + $n + '-' + $w + 'x' + $h + '-switch1.png')
+      foreach ($e in @(Get-AppElements)) { if ($e.State -and ($e.Name -match '(?i)taskbar|hide|إخفاء|شريط')) { Beat ('  the switch now reads ' + $e.State); break } }
+      $was2 = [DS]::Visible('Shell_TrayWnd')
+      [DS]::Click($tx, $ty)
+      $t0 = Get-Date
+      $ch2 = $null
+      while (((Get-Date) - $t0).TotalSeconds -lt 30) {
+        if ([DS]::Visible('Shell_TrayWnd') -ne $was2) { $ch2 = [math]::Round(((Get-Date) - $t0).TotalSeconds, 2); break }
+        Start-Sleep -Milliseconds 250
+      }
+      Beat ('  after the second click the taskbar changed visibility after ' + $ch2 + ' s and reads: ' + [DS]::Probe('Shell_TrayWnd'))
+      Shot ('r' + $n + '-' + $w + 'x' + $h + '-switch2.png')
+      $sw = 'switch read ' + $tg.State + ', first click changed the taskbar after ' + $ch + ' s, second after ' + $ch2 + ' s'
+    }
+  }
+  Beat '  killing the app, then reading the restore from the taskbar handle, up to 40 s'
+  foreach ($p in App-Pids) { & taskkill /f /pid $p 2>&1 | ForEach-Object { Beat ('    taskkill the app: ' + [string]$_) } }
+  $t0 = Get-Date
+  $back = $null
+  while (((Get-Date) - $t0).TotalSeconds -lt 40) {
+    if ([DS]::Visible('Shell_TrayWnd')) { $back = [math]::Round(((Get-Date) - $t0).TotalSeconds, 2); break }
+    Start-Sleep -Milliseconds 250
+  }
+  Beat ('  the taskbar read visible again after ' + $back + ' s, and now reads: ' + [DS]::Probe('Shell_TrayWnd'))
+  Beat ('  state files after the restore: ' + (StateFiles).Count + '; watchdog processes: ' + (Watchdogs).Count)
+  Shot ('r' + $n + '-' + $w + 'x' + $h + '-restored.png')
+  $summary = $summary + ('{0}x{1} screen {2}: window {3}; hidden after {4} s; restored after {5} s; sidebar items below the edge: {6}; {7}' -f $w, $h, $screen, $q[4], $hid, $back, $below.Count, $sw)
   if (-not [DS]::Visible('Shell_TrayWnd')) { Beat ('  the harness shows the taskbar: ' + [DS]::Show('Shell_TrayWnd')) }
   foreach ($f in StateFiles) { Remove-Item $f.FullName -Force -ErrorAction SilentlyContinue }
   Set-HideTaskbar $false
