@@ -86,6 +86,18 @@ function Shot([string]$name) {
   Beat ('  captured ' + $p)
 }
 
+function ShotAround([string]$name, [int]$w, [int]$h, [int]$cx, [int]$cy) {
+  $x = $cx - [int]($w / 2)
+  $y = $cy - [int]($h / 2)
+  $bmp = New-Object System.Drawing.Bitmap($w, $h)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($x, $y, 0, 0, $bmp.Size)
+  $p = Join-Path $OutDir $name
+  $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose(); $bmp.Dispose()
+  Beat ('  captured ' + $w + 'x' + $h + ' around ' + $cx + ',' + $cy + ': ' + $p)
+}
+
 function ShotCorner([string]$name, [int]$w, [int]$h) {
   $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
   $x = $b.X + $b.Width - $w
@@ -231,6 +243,37 @@ Read-Desk 'A2b: the desktop with the overflow flyout opened'
 Log-Grep 'A2b: any tray line the app wrote when the flyout opened' 'tray'
 ShotCorner 'tray-overflow.png' 460 300
 Shot 'tray-overflow-full.png'
+
+  # The flyout hides an icon behind a chevron, so the only way to name what is in it is the tooltip Windows shows on
+  # hover. The cursor is moved over each icon in turn, the tooltip windows are read by class and text, and a crop of the
+  # screen around the cursor is kept, so the text and the picture are both evidence.
+  Beat '  A2b: the flyout window itself, as Windows reports it'
+  $fseen = 0
+  foreach ($f in [DW]::List()) {
+    $p = $f.Split('|')
+    if ($p[5] -ne 'visible') { continue }
+    if ($p[2] -match 'GlassWndClass|SunAwt|IME|MSCTF|Progman|WorkerW|Shell_TrayWnd') { continue }
+    $r = $p[4].Split(',')
+    if ([int]$r[2] -gt ($sb.Right - 460) -and [int]$r[1] -gt ($sb.Bottom - 280) -and [int]$r[3] -le $sb.Bottom) {
+      Beat ('    ' + $f)
+      $fseen = $fseen + 1
+    }
+  }
+  Beat ('    windows in that corner other than ours and the shell: ' + $fseen)
+  $hy = $sb.Bottom - 83
+  $hx = @(($sb.Right - 267), ($sb.Right - 228), ($sb.Right - 188))
+  for ($i = 0; $i -lt $hx.Count; $i++) {
+    [DW]::SetCursorPos($hx[$i], $hy)
+    Start-Sleep -Milliseconds 1500
+    Beat ('  hovering at ' + $hx[$i] + ',' + $hy + ' (icon ' + ($i + 1) + ' of ' + $hx.Count + ')')
+    $tips = @([DW]::List() | Where-Object { $_ -match '\|[^|]*[Tt]ooltip[^|]*\|' -and $_ -match '\|visible$' })
+    Beat ('    visible tooltip windows: ' + $tips.Count)
+    foreach ($t in $tips) { Beat ('      ' + $t) }
+    ShotAround ('hover-' + ($i + 1) + '.png') 360 150 $hx[$i] $hy
+  }
+  [DW]::Click($ox, $oy)
+  Start-Sleep -Seconds 2
+  Shot 'tray-overflow-closed.png'
 
 Beat 'A3: our window frames on a real application window'
 $np = $null
