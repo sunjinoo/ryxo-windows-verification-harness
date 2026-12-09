@@ -124,6 +124,28 @@ if ($tempCopies.Count -gt 0) {
   Beat '    none'
 }
 
+Beat '4b: the same plain copy again, now that the folder exists'
+if (Test-Path $cfg) {
+  $dst2 = Join-Path $cfg 'probe-copy-2.cmd'
+  $cout2 = Join-Path $OutDir 'copy2-output.txt'
+  $cerr2 = Join-Path $OutDir 'copy2-error.txt'
+  $copyCmd2 = 'copy /y "' + $setup + '" "' + $dst2 + '" & echo copy exit: %ERRORLEVEL% & if exist "' + $dst2 + '" (echo the file is there & dir "' + $dst2 + '") else (echo the file is NOT there)'
+  $cp2 = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $copyCmd2) -RedirectStandardOutput $cout2 -RedirectStandardError $cerr2 -PassThru -NoNewWindow
+  $null = $cp2.WaitForExit(60000)
+  Beat ('  the second copy exited: ' + $cp2.ExitCode)
+  Show-Text $cout2 'what the second copy printed'
+  Show-Text $cerr2 'its error stream'
+  if (Test-Path $dst2) {
+    Beat ('  probe-copy-2.cmd exists: True, ' + (Get-Item $dst2).Length + ' bytes')
+    Remove-Item $dst2 -Force -ErrorAction SilentlyContinue
+  } else {
+    Beat '  probe-copy-2.cmd exists: False'
+  }
+} else {
+  Beat ('  the folder still does not exist at ' + $cfg)
+}
+List-Folder $cfg 'settings folder at the very end'
+
 Beat '5: the whole setup log from that uninstall, not a tail'
 if (Test-Path $setupLog) {
   Beat ('  [' + $setupLog + '] ' + (Get-Item $setupLog).Length + ' bytes, verbatim:')
