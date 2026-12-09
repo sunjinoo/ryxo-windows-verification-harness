@@ -109,6 +109,8 @@ $R.jar_entry_present = Test-Path $java
 
 # ---------- 1: the baseline ----------
 Beat '1: baseline'
+$preBackup = Join-Path $env:APPDATA 'Ryxo\wallpaper-backup.txt'
+if (Test-Path $preBackup) { Remove-Item $preBackup -Force -ErrorAction SilentlyContinue; Beat "  removed a backup left by an earlier round at [$preBackup]" } else { Beat '  no backup left over from an earlier round' }
 $R.reg_baseline = Reg-Desktop 'HKCU\Control Panel\Desktop, before anything of ours runs'
 $R.baseline_path = Get-WallpaperPath
 $R.backup_baseline = Backup-State 'baseline'
@@ -158,6 +160,24 @@ $R.wallpaper_points_at_app = ($R.after_apply_path -match [regex]::Escape($env:AP
 Beat "  the wallpaper path moved: $($R.wallpaper_moved); it points at the app's own folders: $($R.wallpaper_points_at_app)"
 $R.backup_after_apply = Backup-State 'after the apply'
 
+# ---------- 3b: the same apply a second time ----------
+# This is the sequence that corrupted the buyer's backup on d49d828: apply, apply again, restore. The backup has to
+# keep recording the buyer's own picture through the second apply, not the app's picture.
+Beat "3b: Ryxo.cmd --apply-theme=$ThemeKey a second time"
+Clear-AppLog
+$ap2 = Start-Process -FilePath $cmd -ArgumentList @("--apply-theme=$ThemeKey") -WorkingDirectory $Root -PassThru
+$null = $ap2.WaitForExit(15000)
+Start-Sleep -Seconds $SettleSeconds
+$R.second_apply_app_lines = Wall-Lines
+Beat '  the app''s own lines, verbatim:'
+$R.second_apply_app_lines | ForEach-Object { Beat ('    ' + $_) }
+Save-AppLog 'second-apply'
+$R.reg_after_second_apply = Reg-Desktop 'HKCU\Control Panel\Desktop, after the second apply'
+$R.after_second_apply_path = Get-WallpaperPath
+$R.backup_after_second_apply = Backup-State 'after the second apply'
+$R.backup_still_original = ($R.backup_after_second_apply.exists -and (($R.backup_after_second_apply.contents -join ' ') -match 'img0'))
+Beat "  the backup still records the buyer's own picture: $($R.backup_still_original)"
+
 # ---------- 4: the desktop as it looks ----------
 Beat '4: the desktop, runner console out of the way'
 $R.desktop_after_apply = Save-Desktop 'desktop-after-apply.png'
@@ -189,6 +209,8 @@ $R.desktop_after_restore = Save-Desktop 'desktop-after-restore.png'
 
 # ---------- 6: a plain start, no UI at all ----------
 Beat '6: a plain start with the switch on and nothing else, registry read while it runs'
+Beat "  the settings the app will read, verbatim [$settingsFile]:"
+@(Get-Content $settingsFile) | ForEach-Object { Beat ('    ' + $_) }
 Clear-AppLog
 $sp = Start-Process -FilePath $cmd -WorkingDirectory $Root -PassThru
 $null = $sp.WaitForExit(15000)
