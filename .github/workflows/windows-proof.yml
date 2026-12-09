@@ -43,11 +43,16 @@ on:
         required: false
         type: string
         default: lite
+      guest_iso_url:
+        description: 'Direct URL of a Windows evaluation ISO for the guest-restart job (empty to skip)'
+        required: false
+        type: string
+        default: ''
       job:
         description: 'layer, marked, arabic, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, tray, window, windowearly, reboot, probe, trayfail, rebootguest, parse]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, parse]
         default: layer
 
 permissions:
@@ -89,7 +94,7 @@ jobs:
         shell: pwsh
         run: |
           $bad = 0
-          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/window-early-close-proof.ps1')) {
+          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/guest-windows-restart-proof.ps1', './ci/windows/window-early-close-proof.ps1')) {
             $errs = $null
             $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
             if ($errs) {
@@ -237,6 +242,14 @@ jobs:
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/tray-tooltip-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: 'A real Windows guest built from an evaluation ISO, then restarted for real'
+        if: ${{ inputs.job == 'guestinstall' }}
+        shell: pwsh
+        timeout-minutes: 70
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          ./ci/windows/guest-windows-restart-proof.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -IsoUrl '${{ inputs.guest_iso_url }}'
 
       - name: 'Can this machine host a Windows guest at all, and can it be restarted inside the job'
         if: ${{ inputs.job == 'rebootguest' }}
