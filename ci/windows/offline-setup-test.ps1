@@ -9,7 +9,8 @@ before anything is uploaded. Every line below is a reading, not a claim.
 param(
   [Parameter(Mandatory = $true)][string]$Root,
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
-  [switch]$ClearModulePath
+  [switch]$ClearModulePath,
+  [switch]$Quiet
 )
 
 $ErrorActionPreference = 'Continue'
@@ -122,8 +123,16 @@ try {
   $probe2 = & powershell -NoProfile -Command "if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) { 'Get-FileHash available' } else { 'Get-FileHash MISSING' }"
   Beat ('  after that, a child Windows PowerShell sees: ' + ($probe2 -join ' '))
 
-  Beat '2b: running Setup.cmd from inside the package, with 1 typed for Lite and Y to start it now, network blocked'
-  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '"')) -RedirectStandardInput $in -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -NoNewWindow
+  $setupArgs = @()
+  if ($Quiet) {
+    $setupArgs = @('/install', 'lite', '/quiet')
+    Beat '2b: running Setup.cmd /install lite /quiet from inside the package, no stdin, network blocked'
+  } else {
+    Beat '2b: running Setup.cmd through its menu, with 1 typed for Lite and Y to start it now, network blocked'
+  }
+  $argLine = ('"' + $setup + '"')
+  foreach ($a in $setupArgs) { $argLine = $argLine + ' ' + $a }
+  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $argLine) -RedirectStandardInput $in -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -NoNewWindow
   $waited = 0
   $printedOut = 0
   $printedErr = 0

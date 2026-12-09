@@ -22,7 +22,7 @@ on:
         description: 'layer, marked, or arabic'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet]
         default: layer
 
 permissions:
@@ -93,6 +93,14 @@ jobs:
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/offline-setup-test.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -ClearModulePath
+
+      - name: Setup.cmd /install lite /quiet with the network blocked
+        if: ${{ inputs.job == 'offline-quiet' }}
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          ./ci/windows/offline-setup-test.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Quiet
 
       - name: The installer, driven by input, then its own uninstall
         if: ${{ inputs.job == 'installer' }}
