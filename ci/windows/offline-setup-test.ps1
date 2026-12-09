@@ -362,6 +362,19 @@ if (Test-Path $lnk) {
   Beat '    no shortcut to start'
 }
 
+if ($win) {
+  Beat '  stopping the copy attempt A started, so attempt B is a start from nothing'
+  foreach ($jp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' })) {
+    try { $jp.Kill() } catch { }
+  }
+  for ($i = 0; $i -lt 20; $i++) {
+    if (-not (Test-Path $pidFile)) { break }
+    Start-Sleep -Seconds 2
+  }
+  if (Test-Path $pidFile) { Beat ('  desktop-layer.pid still there after stopping it: ' + ((Get-Content $pidFile) -join ' ')) } else { Beat '  desktop-layer.pid gone after stopping it' }
+  $win = $null
+}
+
 Beat ('  attempt B: the installed launcher with the working directory set to ' + $elsewhere)
 Beat '    this is the condition the old code failed under: the runtime check resolved against the current directory'
 if (Test-Path $cmd) {
@@ -423,7 +436,7 @@ if ($u) {
 
 Beat '9: what the uninstall left behind'
 $settled = $false
-for ($i = 0; $i -lt 60; $i++) {
+for ($i = 0; $i -lt 20; $i++) {
   if ((-not (Test-Path $appDir)) -and (-not (Test-Path $lnk)) -and (-not (Uninstall-Entry))) { $settled = $true; break }
   Start-Sleep -Seconds 3
 }
