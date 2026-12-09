@@ -60,6 +60,17 @@ jobs:
           "arabic: [$ar] $(@(Get-ChildItem $ar -Recurse -File).Count) files"
           if (-not (Test-Path (Join-Path $root 'Ryxo.cmd'))) { throw 'the zip has no Ryxo.cmd at its root' }
 
+      - name: The test script parses, before any run depends on it
+        shell: pwsh
+        run: |
+          $errs = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ./ci/windows/offline-setup-test.ps1), [ref]$null, [ref]$errs)
+          if ($errs) {
+            foreach ($e in $errs) { "PARSE ERROR line $($e.Extent.StartLineNumber): $($e.Message)" }
+            throw 'ci/windows/offline-setup-test.ps1 does not parse'
+          }
+          'ci/windows/offline-setup-test.ps1 parses'
+
       - name: The layer's own scene, the placement line, the two plain starts
         if: ${{ inputs.job == 'layer' }}
         shell: pwsh
@@ -97,7 +108,7 @@ jobs:
       - name: Setup.cmd /install lite /quiet with the network blocked
         if: ${{ inputs.job == 'offline-quiet' }}
         shell: pwsh
-        timeout-minutes: 30
+        timeout-minutes: 38
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/offline-setup-test.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Quiet

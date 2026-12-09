@@ -454,76 +454,6 @@ if ($setupExit -ne 0) {
   exit 0
 }
 
-Beat '3c: the working copy run on its own, on a fresh install, with nothing else in the chain'
-$cfgDir = Join-Path $env:APPDATA 'Ryxo'
-$copyPath = Join-Path $cfgDir 'ryxo-uninstall.cmd'
-if (Test-Path $copyPath) {
-  $c3out = Join-Path $OutDir 'copy-alone-output.txt'
-  $c3err = Join-Path $OutDir 'copy-alone-error.txt'
-  $c3line = '"' + $copyPath + '" /uninstall /quiet /from-copy'
-  Beat ('  command: ' + $c3line)
-  Beat ('  started from ' + $env:USERPROFILE + ', so its own folder is not its working directory')
-  $c3 = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $c3line) -WorkingDirectory $env:USERPROFILE -RedirectStandardOutput $c3out -RedirectStandardError $c3err -PassThru -NoNewWindow
-  $c3done = $c3.WaitForExit(180000)
-  Beat ('  the copy on its own exited: ' + $c3done + ', exit code ' + $(if ($c3done) { $c3.ExitCode } else { 'still running' }))
-  if (-not $c3done) { Stop-Tree $c3.Id 'the copy run on its own' }
-  Show-TextCapped $c3out 'what the copy on its own printed, verbatim'
-  Show-TextCapped $c3err 'its error stream, verbatim'
-  Beat ('  install folder gone after the copy ran alone: ' + (-not (Test-Path $appDir)))
-  Wait-For-CopyToGo $copyPath 20
-} else {
-  Beat ('  no working copy at ' + $copyPath + ', so this reading is not available')
-}
-
-Beat '3d: installing again from the package, so everything after this runs on a fresh install'
-$reOut = Join-Path $OutDir 'reinstall-output.txt'
-$reErr = Join-Path $OutDir 'reinstall-error.txt'
-$re = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '" /install lite /quiet')) -RedirectStandardOutput $reOut -RedirectStandardError $reErr -PassThru -NoNewWindow
-$reDone = $re.WaitForExit(300000)
-Beat ('  the second install exited: ' + $reDone + ', exit code ' + $(if ($reDone) { $re.ExitCode } else { 'still running' }))
-if (-not $reDone) { Stop-Tree $re.Id 'the second install' }
-Show-TextCapped $reOut 'what the second install printed, verbatim'
-Show-TextCapped $reErr 'its error stream, verbatim'
-$cfgAfterRe = @(Get-ChildItem $cfgDir -ErrorAction SilentlyContinue)
-Beat ('  [' + $cfgDir + '] after the second install: ' + $cfgAfterRe.Count + ' entries: ' + (($cfgAfterRe | ForEach-Object { $_.Name + ' (' + $_.Length + ' bytes, ' + $_.LastWriteTime.ToString('HH:mm:ss') + ')' }) -join ', '))
-Beat ('  the install folder is back: ' + (Test-Path (Join-Path $appDir 'Ryxo.cmd')))
-
-Beat '3e: the same uninstall, launched from a copy of Setup.cmd that lives outside the install folder'
-$outside = Join-Path $env:TEMP 'setup-outside.cmd'
-$installedSetup = Join-Path $appDir 'Setup.cmd'
-if (Test-Path $installedSetup) {
-  Copy-Item $installedSetup $outside -Force
-  Beat ('  copied the installed Setup.cmd to ' + $outside + ', ' + (Get-Item $outside).Length + ' bytes')
-  $e3out = Join-Path $OutDir 'outside-output.txt'
-  $e3err = Join-Path $OutDir 'outside-error.txt'
-  $e3line = '"' + $outside + '" /uninstall /quiet'
-  Beat ('  command: ' + $e3line)
-  $e3 = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $e3line) -WorkingDirectory $env:USERPROFILE -RedirectStandardOutput $e3out -RedirectStandardError $e3err -PassThru -NoNewWindow
-  $e3done = $e3.WaitForExit(180000)
-  Beat ('  the outside launcher exited: ' + $e3done + ', exit code ' + $(if ($e3done) { $e3.ExitCode } else { 'still running' }))
-  if (-not $e3done) { Stop-Tree $e3.Id 'the outside launcher' }
-  Show-TextCapped $e3out 'what the outside launcher printed, verbatim'
-  Show-TextCapped $e3err 'its error stream, verbatim'
-  Beat ('  install folder gone after the outside launcher: ' + (-not (Test-Path $appDir)))
-  Wait-For-CopyToGo $copyPath 20
-  Remove-Item $outside -Force -ErrorAction SilentlyContinue
-} else {
-  Beat ('  no installed Setup.cmd at ' + $installedSetup + ', so this reading is not available')
-}
-
-Beat '3f: installing again after the outside launcher, so the five steps still run on a fresh install'
-$reOut = Join-Path $OutDir 'reinstall2-output.txt'
-$reErr = Join-Path $OutDir 'reinstall2-error.txt'
-$re = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '" /install lite /quiet')) -RedirectStandardOutput $reOut -RedirectStandardError $reErr -PassThru -NoNewWindow
-$reDone = $re.WaitForExit(300000)
-Beat ('  the second install exited: ' + $reDone + ', exit code ' + $(if ($reDone) { $re.ExitCode } else { 'still running' }))
-if (-not $reDone) { Stop-Tree $re.Id 'the second install' }
-Show-TextCapped $reOut 'what the second install printed, verbatim'
-Show-TextCapped $reErr 'its error stream, verbatim'
-$cfgAfterRe = @(Get-ChildItem $cfgDir -ErrorAction SilentlyContinue)
-Beat ('  [' + $cfgDir + '] after the second install: ' + $cfgAfterRe.Count + ' entries: ' + (($cfgAfterRe | ForEach-Object { $_.Name + ' (' + $_.Length + ' bytes, ' + $_.LastWriteTime.ToString('HH:mm:ss') + ')' }) -join ', '))
-Beat ('  the install folder is back: ' + (Test-Path (Join-Path $appDir 'Ryxo.cmd')))
-
 Beat '4: what landed in the install folder'
 Beat ('  install folder exists: ' + (Test-Path $appDir))
 if (Test-Path $appDir) {
@@ -644,247 +574,231 @@ function Report-Attempt($w) {
   Beat ('    wallpaper: ' + (Reg-Wallpaper))
 }
 
-Beat '7: the app, from the copy Setup installed'
-$win = Wait-JavaWindow 10
-if ($win) {
-  Beat ('  a java window was already up when Setup finished, so Setup started it: ' + $win.Id + '|' + $win.MainWindowTitle + '|' + $win.ProcessName)
-} else {
-  Beat '  no java window within 10 s of Setup finishing, so Setup did not leave the app running'
-}
-$cmd = Join-Path $appDir 'Ryxo.cmd'
-$elsewhere = 'C:\Users\runneradmin'
+$appLog = Join-Path $env:APPDATA 'Ryxo\logs\ryxo.log'
+$copyFixed = Join-Path $env:APPDATA 'Ryxo\ryxo-uninstall.cmd'
+$startupDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
+$tmpLauncher = Join-Path $env:TEMP 'ryxo-uninstall-launcher.cmd'
+$script:removals = @()
+$script:installN = 0
 
-Beat '  attempt A: the Start menu entry, the way a buyer opens it'
-if (Test-Path $lnk) {
-  $null = Stop-Dialogs
-  try {
-    $lp = Start-Process -FilePath $lnk -PassThru
-    Beat ('    started the shortcut, pid ' + $lp.Id + ', working directory comes from the shortcut: ' + $appDir)
-  } catch {
-    Beat ('    starting the shortcut failed: ' + $_.Exception.Message)
-  }
-  $winA = Wait-JavaWindow 45
-  Report-Attempt $winA
-  if ($winA -and (-not $win)) { $win = $winA }
-} else {
-  Beat '    no shortcut to start'
+function Snapshot-RyxoProcesses([string]$label) {
+  Beat ('  ' + $label + ':')
+  $rows = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(java|javaw|wscript|cscript)\.exe$' })
+  Beat ('    java, javaw and script-host processes: ' + $rows.Count)
+  foreach ($r in $rows) { Beat ('    ' + $r.ProcessId + ' ' + $r.Name + ' parent ' + $r.ParentProcessId + ' :: ' + [string]$r.CommandLine) }
+  if (Test-Path $pidFile) { Beat ('    desktop-layer.pid: ' + ((Get-Content $pidFile) -join ' ')) } else { Beat '    desktop-layer.pid: not present' }
 }
 
-if ($win) {
-  Beat '  stopping the copy attempt A started, so attempt B is a start from nothing'
-  foreach ($jp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' })) {
-    try { $jp.Kill() } catch { }
-  }
-  for ($i = 0; $i -lt 20; $i++) {
-    if (-not (Test-Path $pidFile)) { break }
+function Install-Package([string]$label) {
+  Beat ($label)
+  $script:installN = $script:installN + 1
+  $o = Join-Path $OutDir ('install-' + $script:installN + '-output.txt')
+  $e = Join-Path $OutDir ('install-' + $script:installN + '-error.txt')
+  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '" /install lite /quiet')) -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -NoNewWindow
+  $done = $p.WaitForExit(300000)
+  $code = 'still running'
+  if ($done) { $code = $p.ExitCode }
+  Beat ('  install number ' + $script:installN + ' exited: ' + $done + ', exit code ' + $code)
+  if (-not $done) { Stop-Tree $p.Id 'the install' }
+  Show-TextCapped $o 'what the install printed, verbatim'
+  Show-TextCapped $e 'its error stream, verbatim'
+  Beat ('  Ryxo.cmd in the install folder: ' + (Test-Path (Join-Path $appDir 'Ryxo.cmd')))
+  Beat ('  the fixed-name uninstall copy is there: ' + (Test-Path $copyFixed))
+  return $code
+}
+
+function Start-App([string]$label) {
+  Beat ($label)
+  $already = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' })
+  if ($already.Count -eq 0) { $null = Stop-Dialogs }
+  if (-not (Test-Path $lnk)) { Beat ('  no start menu shortcut at ' + $lnk + ', so the app cannot be started the way a buyer starts it'); return $false }
+  $lp = Start-Process -FilePath $lnk -PassThru
+  Beat ('  started the Start menu shortcut, pid ' + $lp.Id + ', its working directory is the install folder')
+  $win = Wait-JavaWindow 60
+  if ($win) { Beat ('  a java window: ' + $win.Id + '|' + $win.MainWindowTitle + '|' + $win.ProcessName) } else { Beat '  no java window within 60 s' }
+  $vbs = @()
+  for ($i = 0; $i -lt 30; $i++) {
+    $vbs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(wscript|cscript)\.exe$' -and $_.CommandLine -match 'launch-hidden' })
+    if ($vbs.Count -gt 0) { break }
     Start-Sleep -Seconds 2
   }
-  if (Test-Path $pidFile) { Beat ('  desktop-layer.pid still there after stopping it: ' + ((Get-Content $pidFile) -join ' ')) } else { Beat '  desktop-layer.pid gone after stopping it' }
-  $win = $null
+  Beat ('  the app own bin\launch-hidden.vbs running under wscript: ' + $vbs.Count)
+  foreach ($v in $vbs) { Beat ('    ' + $v.ProcessId + ' ' + $v.Name + ' :: ' + [string]$v.CommandLine) }
+  $j = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' })
+  Beat ('  javaw or java processes: ' + $j.Count + ' (' + (($j | ForEach-Object { $_.Id }) -join ', ') + ')')
+  Beat ('  wallpaper while it runs: ' + (Reg-Wallpaper))
+  Beat ('  app is up with javaw and the launcher script both live: ' + (($j.Count -gt 0) -and ($vbs.Count -gt 0)))
+  return (($j.Count -gt 0) -and ($vbs.Count -gt 0))
 }
 
-Beat ('  attempt B: the installed launcher with the working directory set to ' + $elsewhere)
-Beat '    this is the condition the old code failed under: the runtime check resolved against the current directory'
-if (Test-Path $cmd) {
-  $null = Stop-Dialogs
-  $lp = Start-Process -FilePath $cmd -WorkingDirectory $elsewhere -PassThru
-  Beat ('    started ' + $cmd + ' from ' + $elsewhere + ', pid ' + $lp.Id)
-  $winB = Wait-JavaWindow 60
-  Report-Attempt $winB
-  if ($winB -and (-not $win)) { $win = $winB }
-} else {
-  Beat ('    no Ryxo.cmd at ' + $cmd)
+function Run-Removal([string]$label, [string]$cmdline, [string]$stem) {
+  Beat ($label)
+  Beat ('  command: ' + $cmdline)
+  $out = Join-Path $OutDir ($stem + '-output.txt')
+  $err = Join-Path $OutDir ($stem + '-error.txt')
+  Snapshot-RyxoProcesses 'before it starts'
+  $t0 = Get-Date
+  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $cmdline) -WorkingDirectory $env:USERPROFILE -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -NoNewWindow
+  $done = $p.WaitForExit(300000)
+  $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
+  $code = 'still running'
+  if ($done) { $code = $p.ExitCode }
+  Beat ('  it exited: ' + $done + ' after ' + $secs + ' s, exit code ' + $code)
+  if (-not $done) { Stop-Tree $p.Id 'the removal' }
+  Show-TextCapped $out 'what it printed, verbatim'
+  Show-TextCapped $err 'its error stream, verbatim'
+  $rawOut = ''
+  if (Test-Path $out) { $rawOut = [string](Get-Content $out -Raw) }
+  $tries = ([regex]::Matches($rawOut, 'trying again')).Count
+  Beat ('  the uninstaller printed "trying again" ' + $tries + ' times, so rd needed its retries: ' + ($tries -gt 0))
+  $stopped = ([regex]::Matches($rawOut, 'stopped the running copy')).Count
+  $none = ([regex]::Matches($rawOut, 'no running copy to stop')).Count
+  Beat ('  its own line about the running copy: stopped=' + $stopped + ', nothing-to-stop=' + $none)
+  $ulog = Join-Path $env:TEMP 'ryxo-setup.log'
+  if (Test-Path $ulog) {
+    Copy-Item $ulog (Join-Path $OutDir ($stem + '-setup.log')) -Force -ErrorAction SilentlyContinue
+    Beat ('  the uninstaller own log [' + $ulog + '], verbatim:')
+    Get-Content $ulog | ForEach-Object { Beat ('    ' + $_) }
+  } else {
+    Beat ('  no uninstaller log at ' + $ulog)
+  }
+  Snapshot-RyxoProcesses 'right after it returned'
+  $waited = 0
+  while ((Test-Path $appDir) -and ($waited -lt 60)) { Start-Sleep -Seconds 1; $waited = $waited + 1 }
+  Beat ('  the install folder was gone ' + $waited + ' s after it returned: ' + (-not (Test-Path $appDir)))
+  $script:removals += ($stem + ': exit code ' + $code + ', ran ' + $secs + ' s, folder gone ' + $waited + ' s after return')
+  return $code
 }
 
-Beat '  the Add or remove programs entry: what it launches'
-$u = Uninstall-Entry
-if ($u) {
-  Beat ('    DisplayIcon: ' + $u.DisplayIcon)
-  Beat ('    UninstallString: ' + $u.UninstallString)
-  Beat '    it has no launch action of its own; its only action is that uninstall, which step 8 runs'
-} else {
-  Beat '    no Add or remove entry'
+function Read-Leftovers([string]$label) {
+  Beat ($label)
+  Beat ('  install folder gone: ' + (-not (Test-Path $appDir)))
+  if (Test-Path $appDir) {
+    $left = @(Get-ChildItem $appDir -ErrorAction SilentlyContinue)
+    $lf = @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue)
+    Beat ('    it still holds ' + $left.Count + ' entries at the top and ' + $lf.Count + ' files: ' + (($left | ForEach-Object { $_.Name }) -join ', '))
+  }
+  Beat ('  start menu shortcut gone: ' + (-not (Test-Path $lnk)))
+  $desk = @()
+  foreach ($d in @((Join-Path $env:USERPROFILE 'Desktop'), 'C:\Users\Public\Desktop')) {
+    if (Test-Path $d) { $desk += @(Get-ChildItem $d -Filter '*Ryxo*' -ErrorAction SilentlyContinue | ForEach-Object { $d + '\' + $_.Name }) }
+  }
+  Beat ('  desktop shortcut gone: ' + ($desk.Count -eq 0) + ', Ryxo items on either desktop: ' + $desk.Count + $(if ($desk.Count -gt 0) { ' (' + ($desk -join ', ') + ')' } else { '' }))
+  Beat ('  add or remove entry gone: ' + (-not (Uninstall-Entry)))
+  $runEnd = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+  Beat ('  Run value gone: ' + (-not ($runEnd.PSObject.Properties.Name -contains 'Ryxo')) + ', the value now: [' + [string]$runEnd.Ryxo + ']')
+  $su = @(Get-ChildItem $startupDir -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Ryxo' })
+  Beat ('  Startup entry gone: ' + ($su.Count -eq 0) + ', [' + $startupDir + '] holds ' + $su.Count + ' named Ryxo')
+  Beat ('  wallpaper now: ' + (Reg-Wallpaper))
+  Beat ('  settings kept [' + $settings + ']: ' + (Test-Path $settings))
+  Beat ('  the fixed-name copy [' + $copyFixed + '] right after the removal is there: ' + (Test-Path $copyFixed) + $(if (Test-Path $copyFixed) { ', ' + (Get-Item $copyFixed).Length + ' bytes, ' + (Get-Item $copyFixed).LastWriteTime.ToString('HH:mm:ss.fff') } else { '' }))
+  Wait-For-CopyToGo $copyFixed 20
+  Beat ('  ryxo-uninstall.cmd gone within 20 s: ' + (-not (Test-Path $copyFixed)))
+  Beat ('  the temp launcher [' + $tmpLauncher + '] is there: ' + (Test-Path $tmpLauncher) + $(if (Test-Path $tmpLauncher) { ', ' + (Get-Item $tmpLauncher).Length + ' bytes, ' + (Get-Item $tmpLauncher).LastWriteTime.ToString('HH:mm:ss.fff') } else { '' }))
+  $tmpAny = @(Get-ChildItem $env:TEMP -Filter 'ryxo-uninstall*' -ErrorAction SilentlyContinue)
+  Beat ('  anything named ryxo-uninstall* in TEMP: ' + $tmpAny.Count + $(if ($tmpAny.Count -gt 0) { ' (' + (($tmpAny | ForEach-Object { $_.Name + ' ' + $_.Length + ' bytes' }) -join ', ') + ')' } else { '' }))
+  $j = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' })
+  $w = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(wscript|cscript)\.exe$' -and $_.CommandLine -match 'launch-hidden' })
+  Beat ('  java or javaw processes left: ' + $j.Count + ' (' + (($j | ForEach-Object { $_.Id }) -join ', ') + '), wscript running launch-hidden.vbs left: ' + $w.Count + ' (' + (($w | ForEach-Object { $_.ProcessId }) -join ', ') + ')')
+  $refs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and ($_.CommandLine -match [regex]::Escape($appDir)) })
+  if ($refs.Count -eq 0) { Beat '  no process command line mentions the install folder' } else { foreach ($r in $refs) { Beat ('    ' + $r.ProcessId + ' ' + $r.Name + ' :: ' + $r.CommandLine) } }
+  if (Test-Path $appLog) { Beat '  the app own log, last 15 lines:'; Get-Content $appLog -Tail 15 | ForEach-Object { Beat ('    ' + $_) } } else { Beat ('  no app log at ' + $appLog) }
 }
 
-$appLog = Join-Path $env:APPDATA 'Ryxo\logs\ryxo.log'
-Start-Sleep -Seconds 5
-if (Test-Path $appLog) {
-  Beat ('  the app own log [' + $appLog + '] ' + (Get-Item $appLog).Length + ' bytes, last 60 lines:')
-  Get-Content $appLog -Tail 60 | ForEach-Object { Beat ('    ' + $_) }
-} else { Beat ('  no app log at ' + $appLog) }
-$cfgDir = Join-Path $env:APPDATA 'Ryxo'
-if (Test-Path $cfgDir) {
-  Beat ('  what is in ' + $cfgDir + ':')
-  Get-ChildItem $cfgDir -ErrorAction SilentlyContinue | ForEach-Object { Beat ('    ' + $_.Name) }
-} else {
-  Beat ('  no settings folder at ' + $cfgDir)
+Beat '6b: any desktop shortcut, before the app is started'
+$deskBefore = @()
+foreach ($d in @((Join-Path $env:USERPROFILE 'Desktop'), 'C:\Users\Public\Desktop')) {
+  if (Test-Path $d) { $deskBefore += @(Get-ChildItem $d -Filter '*Ryxo*' -ErrorAction SilentlyContinue | ForEach-Object { $d + '\' + $_.Name }) }
 }
-$minimised = Minimise-Consoles
-Beat ('  console windows minimised for the shot: ' + $minimised)
-Start-Sleep -Seconds 3
-Shot 'installed-running.png'
-if (-not $win) {
-  Beat '  the app did not open, so nothing after this point is attempted'
+Beat ('  Ryxo items on the user desktop or the public desktop: ' + $deskBefore.Count + $(if ($deskBefore.Count -gt 0) { ' (' + ($deskBefore -join ', ') + ')' } else { ' (the package makes no desktop shortcut)' }))
+
+Beat '7: starting the app the way a buyer does, and leaving it running for the first removal'
+$appUp = Start-App '  from the Start menu shortcut'
+if (-not $appUp) {
+  Beat '  the app is not running with both javaw and the launcher script live, so no removal is tested with it running'
   Beat 'done'
   exit 0
 }
+$minimised = Minimise-Consoles
+Beat ('  console windows minimised for the shot: ' + $minimised)
+Start-Sleep -Seconds 2
+Shot 'app-running-before-removal.png'
 
-Beat '8: running the uninstall the way Add or remove programs does, with the app running'
-$runPre = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Ryxo
-Beat ('  the Run value just before the uninstall: [' + [string]$runPre + ']')
-$startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
-$startupPre = @(Get-ChildItem $startup -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Ryxo' })
-if ($startupPre.Count -gt 0) {
-  Beat ('  Startup folder just before the uninstall [' + $startup + ']: ' + (($startupPre | ForEach-Object { $_.Name }) -join ', '))
+Beat '8: removal 1 of 4, the working copy in the settings folder run on its own, with the app still running'
+if (Test-Path $copyFixed) {
+  $rc1 = Run-Removal '  the copy alone, /uninstall /quiet /from-copy' ('"' + $copyFixed + '" /uninstall /quiet /from-copy') 'removal1-copy-alone'
+  Shot 'after-removal-1.png'
+  Read-Leftovers '9: what removal 1 left behind'
 } else {
-  Beat ('  Startup folder just before the uninstall [' + $startup + ']: nothing named Ryxo')
-}
-if ($u) {
-  $us = [string]$u.UninstallString
-  Beat ('  command: ' + $us)
-  Report-Cwds '8a: before the uninstall' $appDir
-  $uout = Join-Path $OutDir 'uninstall-output.txt'
-  $uerr = Join-Path $OutDir 'uninstall-error.txt'
-  $up = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $us) -RedirectStandardOutput $uout -RedirectStandardError $uerr -PassThru -NoNewWindow
-  $udone = $up.WaitForExit(300000)
-  Beat ('  the uninstall launcher exited: ' + $udone + ', exit code ' + $(if ($udone) { $up.ExitCode } else { 'still running' }))
-  if (-not $udone) { Stop-Tree $up.Id 'the uninstall launcher' }
-  Show-TextCapped $uout 'what the uninstall printed, verbatim'
-  Beat '  its error stream below can only contain the launcher and the copy: the app was started by this script with no redirection, so its own output goes to the job log, not here'
-  Show-TextCapped $uerr 'its error stream, verbatim'
-  Report-Cwds '8b: right after the uninstall returned' $appDir
-} else {
-  Beat '  no UninstallString to run'
+  Beat ('  no working copy at ' + $copyFixed + ', so this removal is not available')
 }
 
-Beat '9: what the uninstall left behind'
-$waited = 0
-for ($i = 0; $i -lt 60; $i++) {
-  if (-not (Test-Path $appDir)) { break }
-  Start-Sleep -Seconds 3
-  $waited = $waited + 3
-}
-Beat ('  waited ' + $waited + ' s for the install folder to go, then read the disk again')
-Report-Cwds '9a: at the moment of the folder reading' $appDir
-Report-Windows '9b: the desktop at that moment'
-Report-ProcessList '9c: the process list at that moment'
-$settled = (-not (Test-Path $appDir)) -and (-not (Test-Path $lnk)) -and (-not (Uninstall-Entry))
-Beat ('  install folder gone: ' + (-not (Test-Path $appDir)))
-Beat ('  start menu shortcut gone: ' + (-not (Test-Path $lnk)))
-Beat ('  add or remove entry gone: ' + (-not (Uninstall-Entry)))
-$runEnd = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
-Beat ('  Run key entry named Ryxo gone: ' + (-not ($runEnd.PSObject.Properties.Name -contains 'Ryxo')))
-$runLeft = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Ryxo
-Beat ('  Run value after removal: [' + [string]$runLeft + ']')
-$startupPost = @(Get-ChildItem $startup -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Ryxo' })
-if ($startupPost.Count -gt 0) {
-  Beat ('  Startup folder after the uninstall: ' + (($startupPost | ForEach-Object { $_.Name }) -join ', '))
+Beat '10: removal 2 of 4, a launcher copied into TEMP, on a fresh install with the app running'
+$i2 = Install-Package '  installing again from the package'
+$up2 = Start-App '  starting the app again'
+if ($up2) {
+  $outside = Join-Path $env:TEMP 'setup-outside.cmd'
+  Copy-Item (Join-Path $appDir 'Setup.cmd') $outside -Force
+  Beat ('  copied the installed Setup.cmd to ' + $outside + ', ' + (Get-Item $outside).Length + ' bytes')
+  $rc2 = Run-Removal '  the launcher in TEMP, /uninstall /quiet' ('"' + $outside + '" /uninstall /quiet') 'removal2-temp-launcher'
+  Shot 'after-removal-2.png'
+  Read-Leftovers '  what removal 2 left behind'
+  Remove-Item $outside -Force -ErrorAction SilentlyContinue
 } else {
-  Beat '  Startup folder after the uninstall: nothing named Ryxo'
+  Beat '  the app is not running with both javaw and the launcher script live, so removal 2 is not tested'
 }
-Beat ('  settings kept [' + $settings + ']: ' + (Test-Path $settings))
-Beat ('  wallpaper now: ' + (Reg-Wallpaper))
-$alive = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' })
-Beat ('  java processes still running: ' + $alive.Count)
-Beat ('  cmd processes at this point: ' + @(Get-Process -Name cmd -ErrorAction SilentlyContinue).Count)
-Beat '  processes whose command line still mentions the install folder:'
-$refs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and ($_.CommandLine -match [regex]::Escape($appDir)) })
-if ($refs.Count -eq 0) {
-  Beat '    none'
+
+Beat '11: removal 3 of 4, the Add or remove path, on a fresh install with the app running'
+$i3 = Install-Package '  installing again from the package'
+$up3 = Start-App '  starting the app again'
+if ($up3) {
+  $u = Uninstall-Entry
+  if ($u) {
+    $us = [string]$u.UninstallString
+    Beat ('  the UninstallString, which is what Add or remove programs runs: ' + $us)
+    Report-Cwds '11a: before the removal' $appDir
+    $rc3 = Run-Removal '  the Add or remove path' $us 'removal3-add-or-remove'
+    Report-Cwds '11b: right after it returned' $appDir
+    Shot 'after-removal-3.png'
+    Read-Leftovers '12: what removal 3 left behind'
+  } else {
+    Beat '  no Add or remove entry to run'
+  }
 } else {
-  foreach ($r in $refs) { Beat ('    ' + $r.ProcessId + ' ' + $r.Name + ' :: ' + $r.CommandLine) }
+  Beat '  the app is not running with both javaw and the launcher script live, so removal 3 is not tested'
 }
-if (Test-Path $instLog) {
-  Beat ('  install log after the uninstall, last 25 lines:')
-  Get-Content $instLog -Tail 25 | ForEach-Object { Beat ('    ' + $_) }
-}
-$fixedCopy = Join-Path $env:APPDATA 'Ryxo\ryxo-uninstall.cmd'
-Beat ('  the fixed-name copy [' + $fixedCopy + '] right after the uninstall is there: ' + (Test-Path $fixedCopy) + $(if (Test-Path $fixedCopy) { ', ' + (Get-Item $fixedCopy).Length + ' bytes, ' + (Get-Item $fixedCopy).LastWriteTime.ToString('HH:mm:ss') } else { '' }))
-Wait-For-CopyToGo $fixedCopy 20
-Beat ('  everything was removed without help: ' + $settled)
-Beat '10: uninstalling again when nothing is installed'
+
+Beat '13: removal 4 of 4, the package launcher, a second uninstall with nothing installed'
 $pkgSetup = Join-Path $Root 'Setup.cmd'
-Beat ('  the installed Setup.cmd is gone: ' + (-not (Test-Path (Join-Path $appDir 'Setup.cmd'))))
 if (Test-Path $pkgSetup) {
-  $u2out = Join-Path $OutDir 'uninstall2-output.txt'
-  $u2err = Join-Path $OutDir 'uninstall2-error.txt'
-  Beat ('  command: ' + $pkgSetup + ' /uninstall /quiet')
-  $p2 = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $pkgSetup + '" /uninstall /quiet')) -RedirectStandardOutput $u2out -RedirectStandardError $u2err -PassThru -NoNewWindow
-  $d2 = $p2.WaitForExit(120000)
-  Beat ('  it exited: ' + $d2 + ', exit code ' + $(if ($d2) { $p2.ExitCode } else { 'still running' }))
-  if (-not $d2) { Stop-Tree $p2.Id 'the second uninstall launcher' }
-  Show-TextCapped $u2out 'what it printed, verbatim'
-  Show-TextCapped $u2err 'its error stream, verbatim'
+  $rc4 = Run-Removal '  the package launcher, second uninstall' ('"' + $pkgSetup + '" /uninstall /quiet') 'removal4-second'
+  Read-Leftovers '  what the second uninstall left behind'
 } else {
   Beat ('  no Setup.cmd in the package at ' + $pkgSetup)
 }
-Beat ('  install folder still gone: ' + (-not (Test-Path $appDir)))
-if (Test-Path $appDir) {
-  $left = @(Get-ChildItem $appDir -ErrorAction SilentlyContinue)
-  Beat ('  it still holds ' + $left.Count + ' entries at the top: ' + (($left | ForEach-Object { $_.Name }) -join ', '))
-  $leftFiles = @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue)
-  Beat ('  and ' + $leftFiles.Count + ' files under it')
-}
-Beat ('  start menu shortcut gone after both: ' + (-not (Test-Path $lnk)))
-Beat ('  add or remove entry gone after both: ' + (-not (Uninstall-Entry)))
-$startupBoth = @(Get-ChildItem $startup -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Ryxo' })
-if ($startupBoth.Count -gt 0) {
-  Beat ('  Startup folder after both uninstalls: ' + (($startupBoth | ForEach-Object { $_.Name }) -join ', '))
-} else {
-  Beat '  Startup folder after both uninstalls: nothing named Ryxo'
-}
-$runEnd2 = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
-Beat ('  Run key entry named Ryxo gone after both: ' + (-not ($runEnd2.PSObject.Properties.Name -contains 'Ryxo')))
-$javaLeft = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' })
-Beat ('  java processes still running after both: ' + $javaLeft.Count)
-Beat ('  wallpaper after both uninstalls: ' + (Reg-Wallpaper))
-$cfgNow = Join-Path $env:APPDATA 'Ryxo'
-if (Test-Path $cfgNow) {
-  $strays = @(Get-ChildItem $cfgNow -Filter 'ryxo-uninstall-*.cmd' -ErrorAction SilentlyContinue)
-  if ($strays.Count -gt 0) {
-    foreach ($st in $strays) { Beat ('  a leftover uninstall copy: ' + $st.Name + ' (' + $st.Length + ' bytes)') }
+
+Beat '14: a fresh install and a removal once more, to show it repeats'
+$i5 = Install-Package '  installing from the package again'
+$up5 = Start-App '  starting the app again'
+if ($up5) {
+  if (Test-Path $copyFixed) {
+    $rc5 = Run-Removal '  the copy alone again, /uninstall /quiet /from-copy' ('"' + $copyFixed + '" /uninstall /quiet /from-copy') 'removal5-repeat'
+    Read-Leftovers '  what the repeat removal left behind'
   } else {
-    Beat '  no ryxo-uninstall-*.cmd left in the settings folder'
-  }
-  Beat ('  what is in ' + $cfgNow + ' now: ' + ((Get-ChildItem $cfgNow -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', '))
-  $fixedAfterBoth = Join-Path $cfgNow 'ryxo-uninstall.cmd'
-  Beat ('  the fixed-name copy [' + $fixedAfterBoth + '] after both uninstalls is there: ' + (Test-Path $fixedAfterBoth) + $(if (Test-Path $fixedAfterBoth) { ', ' + (Get-Item $fixedAfterBoth).Length + ' bytes, ' + (Get-Item $fixedAfterBoth).LastWriteTime.ToString('HH:mm:ss') } else { '' }))
-} else {
-  Beat ('  no settings folder at ' + $cfgNow)
-}
-Beat '  can a copy be made into that folder at all:'
-$probeSrc = Join-Path $Root 'Setup.cmd'
-$probeDst = Join-Path $cfgNow 'probe-copy.cmd'
-if ((Test-Path $probeSrc) -and (Test-Path $cfgNow)) {
-  try {
-    Copy-Item $probeSrc $probeDst -Force -ErrorAction Stop
-    Beat ('    copied ' + $probeSrc + ' to ' + $probeDst + ': ' + (Test-Path $probeDst) + ', ' + (Get-Item $probeDst).Length + ' bytes')
-  } catch {
-    Beat ('    the copy failed: ' + $_.Exception.Message)
+    Beat ('  no working copy at ' + $copyFixed + ', so the repeat removal is not available')
   }
 } else {
-  Beat '    not attempted: package Setup.cmd present ' + (Test-Path $probeSrc) + ', settings folder present ' + (Test-Path $cfgNow)
+  Beat '  the app is not running with both javaw and the launcher script live, so the repeat removal is not tested'
 }
-$probeCmd = Join-Path $OutDir 'probe-copy-result.txt'
-$probeLine = ''
-if (Test-Path $probeDst) { $probeLine = 'exists, ' + (Get-Item $probeDst).Length + ' bytes' } else { $probeLine = 'does not exist' }
-Set-Content -Path $probeCmd -Value ('probe copy into the settings folder: ' + $probeLine)
-Beat ('    probe result: ' + $probeLine)
-if (Test-Path $appLog) {
-  Beat '  the app own log, last 15 lines:'
-  Get-Content $appLog -Tail 15 | ForEach-Object { Beat ('    ' + $_) }
-} else { Beat ('  no app log at ' + $appLog) }
-Shot 'after-uninstall.png'
-Show-SetupLog 'the log Setup writes, after the uninstall'
-Beat '11: the two last things, read once more'
-$fixedFinal = Join-Path $env:APPDATA 'Ryxo\ryxo-uninstall.cmd'
-Wait-For-CopyToGo $fixedFinal 20
-Beat ('  at the very end, the fixed-name copy is there: ' + (Test-Path $fixedFinal))
-$tmpLauncher = Join-Path $env:TEMP 'ryxo-uninstall-launcher.cmd'
-Beat ('  the temp launcher [' + $tmpLauncher + '] is there: ' + (Test-Path $tmpLauncher) + $(if (Test-Path $tmpLauncher) { ', ' + (Get-Item $tmpLauncher).Length + ' bytes, ' + (Get-Item $tmpLauncher).LastWriteTime.ToString('HH:mm:ss') } else { '' }))
-$tmpAny = @(Get-ChildItem $env:TEMP -Filter 'ryxo-uninstall*' -ErrorAction SilentlyContinue)
-Beat ('  anything named ryxo-uninstall* in TEMP: ' + $tmpAny.Count + $(if ($tmpAny.Count -gt 0) { ' (' + (($tmpAny | ForEach-Object { $_.Name + ' ' + $_.Length + ' bytes' }) -join ', ') + ')' } else { '' }))
-Beat '11b: removing the install folder by hand, with rmdir'
+
+Beat '15: the last things, read once more'
+Beat ('  the temp launcher [' + $tmpLauncher + '] is there: ' + (Test-Path $tmpLauncher) + $(if (Test-Path $tmpLauncher) { ', ' + (Get-Item $tmpLauncher).Length + ' bytes, ' + (Get-Item $tmpLauncher).LastWriteTime.ToString('HH:mm:ss.fff') } else { '' }))
+$tmpAny2 = @(Get-ChildItem $env:TEMP -Filter 'ryxo-uninstall*' -ErrorAction SilentlyContinue)
+Beat ('  anything named ryxo-uninstall* in TEMP: ' + $tmpAny2.Count + $(if ($tmpAny2.Count -gt 0) { ' (' + (($tmpAny2 | ForEach-Object { $_.Name + ' ' + $_.Length + ' bytes' }) -join ', ') + ')' } else { '' }))
+Beat ('  the settings folder [' + (Join-Path $env:APPDATA 'Ryxo') + '] holds: ' + ((Get-ChildItem (Join-Path $env:APPDATA 'Ryxo') -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', '))
+Shot 'final-desktop.png'
+Show-SetupLog 'the log Setup writes, at the end'
+Beat '16: removing the install folder by hand, with rmdir'
 if (Test-Path $appDir) {
   $rdOut = & cmd /c ('rmdir "' + $appDir + '" 2>&1')
   $rdCode = $LASTEXITCODE
@@ -898,5 +812,7 @@ if (Test-Path $appDir) {
 } else {
   Beat '  not attempted: the install folder is already gone'
 }
+Beat '17: every removal, side by side'
+foreach ($r in $script:removals) { Beat ('  ' + $r) }
 Beat 'done'
 exit 0
