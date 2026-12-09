@@ -108,6 +108,149 @@ function Stop-Tree([int]$rootPid, [string]$label) {
   Beat ('  java processes after the kill: ' + $javaNow.Count)
 }
 
+$script:probeTypesLoaded = $false
+function Initialize-ProbeTypes {
+  if ($script:probeTypesLoaded) { return $true }
+  $code = @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class ProcCwd {
+  [StructLayout(LayoutKind.Sequential)]
+  public struct PBI {
+    public IntPtr Reserved1;
+    public IntPtr PebBaseAddress;
+    public IntPtr Reserved2_0;
+    public IntPtr Reserved2_1;
+    public IntPtr UniqueProcessId;
+    public IntPtr Reserved3;
+  }
+  [DllImport("ntdll.dll")]
+  public static extern int NtQueryInformationProcess(IntPtr h, int cls, ref PBI pbi, int len, out int ret);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  public static extern IntPtr OpenProcess(int access, bool inherit, int pid);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  public static extern bool ReadProcessMemory(IntPtr h, IntPtr addr, byte[] buf, int size, out IntPtr read);
+  [DllImport("kernel32.dll")]
+  public static extern bool CloseHandle(IntPtr h);
+
+  public static string Get(int pid) {
+    IntPtr h = OpenProcess(0x1000 | 0x0010, false, pid);
+    if (h == IntPtr.Zero) { return null; }
+    try {
+      PBI pbi = new PBI();
+      int ret;
+      if (NtQueryInformationProcess(h, 0, ref pbi, Marshal.SizeOf(pbi), out ret) != 0) { return null; }
+      byte[] p8 = new byte[8];
+      IntPtr got;
+      if (!ReadProcessMemory(h, (IntPtr)(pbi.PebBaseAddress.ToInt64() + 0x20), p8, 8, out got)) { return null; }
+      long parms = BitConverter.ToInt64(p8, 0);
+      byte[] blk = new byte[0x48];
+      if (!ReadProcessMemory(h, (IntPtr)parms, blk, blk.Length, out got)) { return null; }
+      int len = (int)BitConverter.ToUInt16(blk, 0x38);
+      long buf = BitConverter.ToInt64(blk, 0x40);
+      if (len <= 0 || buf == 0) { return ""; }
+      byte[] str = new byte[len];
+      if (!ReadProcessMemory(h, (IntPtr)buf, str, len, out got)) { return null; }
+      return Encoding.Unicode.GetString(str);
+    } finally {
+      CloseHandle(h);
+    }
+  }
+}
+
+public static class WinList {
+  public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")]
+  public static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  public static extern int GetWindowTextW(IntPtr hWnd, StringBuilder s, int max);
+  [DllImport("user32.dll")]
+  public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")]
+  public static extern int GetWindowThreadProcessId(IntPtr hWnd, out int pid);
+
+  private static List<string> items;
+  private static bool Callback(IntPtr h, IntPtr l) {
+    if (!IsWindowVisible(h)) { return true; }
+    StringBuilder sb = new StringBuilder(512);
+    GetWindowTextW(h, sb, 512);
+    string t = sb.ToString();
+    if (t.Length == 0) { return true; }
+    int pid;
+    GetWindowThreadProcessId(h, out pid);
+    items.Add(pid.ToString() + "|" + t);
+    return true;
+  }
+  public static string[] List() {
+    items = new List<string>();
+    EnumWindows(new EnumProc(Callback), IntPtr.Zero);
+    return items.ToArray();
+  }
+}
+'@
+  try {
+    Add-Type -TypeDefinition $code -Language CSharp -ErrorAction Stop
+    $script:probeTypesLoaded = $true
+  } catch {
+    Beat ('  the cwd and window probes could not be compiled: ' + $_.Exception.Message)
+    $script:probeTypesLoaded = $false
+  }
+  return $script:probeTypesLoaded
+}
+
+function Report-Cwds([string]$label, [string]$folder) {
+  Beat ('  ' + $label + ': which processes have a current directory inside ' + $folder)
+  if (-not (Initialize-ProbeTypes)) { Beat '    not available'; return }
+  $root = $folder.TrimEnd('\')
+  $inside = 0
+  $unread = 0
+  $all = @(Get-Process -ErrorAction SilentlyContinue)
+  foreach ($pr in $all) {
+    $cwd = $null
+    try { $cwd = [ProcCwd]::Get($pr.Id) } catch { $cwd = $null }
+    if ($null -eq $cwd) { $unread = $unread + 1; continue }
+    if ($cwd -and ($cwd.TrimEnd('\') -ieq $root -or $cwd.StartsWith($root, [StringComparison]::OrdinalIgnoreCase))) {
+      Beat ('    inside it: ' + $pr.Id + ' ' + $pr.ProcessName + ' cwd=[' + $cwd + ']')
+      $inside = $inside + 1
+    }
+  }
+  Beat ('    processes with a cwd inside it: ' + $inside + ' of ' + $all.Count + '; cwd not readable: ' + $unread)
+}
+
+function Report-Windows([string]$label) {
+  Beat ('  ' + $label + ': every visible window on the desktop, with the process that owns it')
+  if (-not (Initialize-ProbeTypes)) { Beat '    not available'; return }
+  $rows = @()
+  try { $rows = [WinList]::List() } catch { Beat ('    the window list failed: ' + $_.Exception.Message); return }
+  Beat ('    visible windows: ' + $rows.Count)
+  foreach ($r in $rows) {
+    $bits = $r -split '\|', 2
+    $wid = [int]$bits[0]
+    $pname = '?'
+    $cmd = ''
+    try {
+      $wp = Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $wid) -ErrorAction SilentlyContinue
+      if ($wp) { $pname = $wp.Name; $cmd = [string]$wp.CommandLine }
+    } catch { }
+    $mark = ''
+    if ($bits[1] -match 'RYXO|Ryxo') { $mark = '   <== a RYXO window' }
+    Beat ('    ' + $wid + ' ' + $pname + ' | ' + $bits[1] + $mark)
+    if ($mark -and $cmd) { Beat ('        its command line: ' + $cmd) }
+  }
+}
+
+function Report-ProcessList([string]$label) {
+  Beat ('  ' + $label + ': every cmd, java and javaw process with its command line')
+  $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(cmd|java|javaw|conhost)\.exe$' })
+  Beat ('    how many: ' + $procs.Count)
+  foreach ($pr in $procs) {
+    Beat ('    ' + $pr.ProcessId + ' ' + $pr.Name + ' parent ' + $pr.ParentProcessId + ' :: ' + [string]$pr.CommandLine)
+  }
+}
+
 function Setup-Log-Paths {
   $out = @()
   foreach ($d in @($env:TEMP, $env:RUNNER_TEMP, (Join-Path $env:LOCALAPPDATA 'Temp'), 'C:\Windows\Temp')) {
@@ -519,6 +662,7 @@ if ($startupPre.Count -gt 0) {
 if ($u) {
   $us = [string]$u.UninstallString
   Beat ('  command: ' + $us)
+  Report-Cwds '8a: before the uninstall' $appDir
   $uout = Join-Path $OutDir 'uninstall-output.txt'
   $uerr = Join-Path $OutDir 'uninstall-error.txt'
   $up = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $us) -RedirectStandardOutput $uout -RedirectStandardError $uerr -PassThru -NoNewWindow
@@ -527,6 +671,7 @@ if ($u) {
   if (-not $udone) { Stop-Tree $up.Id 'the uninstall launcher' }
   Show-TextCapped $uout 'what the uninstall printed, verbatim'
   Show-TextCapped $uerr 'its error stream, verbatim'
+  Report-Cwds '8b: right after the uninstall returned' $appDir
 } else {
   Beat '  no UninstallString to run'
 }
@@ -539,6 +684,9 @@ for ($i = 0; $i -lt 60; $i++) {
   $waited = $waited + 3
 }
 Beat ('  waited ' + $waited + ' s for the install folder to go, then read the disk again')
+Report-Cwds '9a: at the moment of the folder reading' $appDir
+Report-Windows '9b: the desktop at that moment'
+Report-ProcessList '9c: the process list at that moment'
 $settled = (-not (Test-Path $appDir)) -and (-not (Test-Path $lnk)) -and (-not (Uninstall-Entry))
 Beat ('  install folder gone: ' + (-not (Test-Path $appDir)))
 Beat ('  start menu shortcut gone: ' + (-not (Test-Path $lnk)))
@@ -569,6 +717,8 @@ if (Test-Path $instLog) {
   Beat ('  install log after the uninstall, last 25 lines:')
   Get-Content $instLog -Tail 25 | ForEach-Object { Beat ('    ' + $_) }
 }
+$fixedCopy = Join-Path $env:APPDATA 'Ryxo\ryxo-uninstall.cmd'
+Beat ('  the fixed-name copy [' + $fixedCopy + '] is there: ' + (Test-Path $fixedCopy) + $(if (Test-Path $fixedCopy) { ', ' + (Get-Item $fixedCopy).Length + ' bytes, ' + (Get-Item $fixedCopy).LastWriteTime.ToString('HH:mm:ss') } else { '' }))
 Beat ('  everything was removed without help: ' + $settled)
 Beat '10: uninstalling again when nothing is installed'
 $pkgSetup = Join-Path $Root 'Setup.cmd'
@@ -615,6 +765,8 @@ if (Test-Path $cfgNow) {
     Beat '  no ryxo-uninstall-*.cmd left in the settings folder'
   }
   Beat ('  what is in ' + $cfgNow + ' now: ' + ((Get-ChildItem $cfgNow -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', '))
+  $fixedAfterBoth = Join-Path $cfgNow 'ryxo-uninstall.cmd'
+  Beat ('  the fixed-name copy [' + $fixedAfterBoth + '] after both uninstalls is there: ' + (Test-Path $fixedAfterBoth) + $(if (Test-Path $fixedAfterBoth) { ', ' + (Get-Item $fixedAfterBoth).Length + ' bytes, ' + (Get-Item $fixedAfterBoth).LastWriteTime.ToString('HH:mm:ss') } else { '' }))
 } else {
   Beat ('  no settings folder at ' + $cfgNow)
 }
@@ -642,4 +794,18 @@ if (Test-Path $appLog) {
 } else { Beat ('  no app log at ' + $appLog) }
 Shot 'after-uninstall.png'
 Show-SetupLog 'the log Setup writes, after the uninstall'
+Beat '11: removing the install folder by hand, with rmdir'
+if (Test-Path $appDir) {
+  $rdOut = & cmd /c ('rmdir "' + $appDir + '" 2>&1')
+  $rdCode = $LASTEXITCODE
+  Beat ('  rmdir exit code: ' + $rdCode)
+  if (@($rdOut).Count -eq 0) {
+    Beat '    rmdir said nothing'
+  } else {
+    foreach ($l in @($rdOut)) { Beat ('    rmdir: ' + [string]$l) }
+  }
+  Beat ('  the folder is there after rmdir: ' + (Test-Path $appDir))
+} else {
+  Beat '  not attempted: the install folder is already gone'
+}
 Beat 'done'
