@@ -82,7 +82,13 @@ function Show-TextCapped([string]$path, [string]$label) {
       $printed = $printed + $run
     }
     $i = $j + 1
-    if ($printed -gt 300) { Beat ('    ... printing stopped here; the file has ' + $lines.Count + ' lines'); break }
+    if ($printed -gt 300) {
+      Beat ('    ... printing stopped here; the file has ' + $lines.Count + ' lines, and its last 40 are:')
+      $tailStart = $lines.Count - 40
+      if ($tailStart -lt 0) { $tailStart = 0 }
+      for ($t = $tailStart; $t -lt $lines.Count; $t++) { Beat ('    ' + $lines[$t]) }
+      break
+    }
   }
 }
 
@@ -515,9 +521,7 @@ if ($u) {
   Beat ('  command: ' + $us)
   $uout = Join-Path $OutDir 'uninstall-output.txt'
   $uerr = Join-Path $OutDir 'uninstall-error.txt'
-  $uin = Join-Path $env:RUNNER_TEMP 'uninstall-answers.txt'
-  Set-Content -Path $uin -Value @('Y') -Encoding ASCII
-  $up = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $us) -RedirectStandardInput $uin -RedirectStandardOutput $uout -RedirectStandardError $uerr -PassThru -NoNewWindow
+  $up = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $us) -RedirectStandardOutput $uout -RedirectStandardError $uerr -PassThru -NoNewWindow
   $udone = $up.WaitForExit(300000)
   Beat ('  the uninstall launcher exited: ' + $udone + ', exit code ' + $(if ($udone) { $up.ExitCode } else { 'still running' }))
   if (-not $udone) { Stop-Tree $up.Id 'the uninstall launcher' }
@@ -553,6 +557,14 @@ Beat ('  settings kept [' + $settings + ']: ' + (Test-Path $settings))
 Beat ('  wallpaper now: ' + (Reg-Wallpaper))
 $alive = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' })
 Beat ('  java processes still running: ' + $alive.Count)
+Beat ('  cmd processes at this point: ' + @(Get-Process -Name cmd -ErrorAction SilentlyContinue).Count)
+Beat '  processes whose command line still mentions the install folder:'
+$refs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and ($_.CommandLine -match [regex]::Escape($appDir)) })
+if ($refs.Count -eq 0) {
+  Beat '    none'
+} else {
+  foreach ($r in $refs) { Beat ('    ' + $r.ProcessId + ' ' + $r.Name + ' :: ' + $r.CommandLine) }
+}
 if (Test-Path $instLog) {
   Beat ('  install log after the uninstall, last 25 lines:')
   Get-Content $instLog -Tail 25 | ForEach-Object { Beat ('    ' + $_) }
