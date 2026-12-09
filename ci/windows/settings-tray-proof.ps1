@@ -144,6 +144,12 @@ public static class DS {
     System.Threading.Thread.Sleep(80);
     mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
   }
+  public static void Wheel(int x, int y, int notches) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(300);
+    mouse_event(0x0800, 0, notches * 120, 0, IntPtr.Zero);
+    System.Threading.Thread.Sleep(300);
+  }
   public static void Hover(int x, int y) {
     SetCursorPos(x - 12, y - 6);
     System.Threading.Thread.Sleep(250);
@@ -393,8 +399,18 @@ foreach ($sz in $sizes) {
   Beat ('  the taskbar read hidden after ' + $hid + ' s, and now reads: ' + [DS]::Probe('Shell_TrayWnd'))
   Beat ('  the state files now: ' + (StateFiles).Count + '; watchdog processes: ' + (Watchdogs).Count)
   Shot ('r' + $n + '-' + $w + 'x' + $h + '-dashboard.png')
-  $els = @(Get-AppElements)
-  Beat ('  accessibility elements with a name: ' + $els.Count)
+  $els = @()
+  $t2 = 0
+  while ($t2 -lt 30) {
+    $els = @(Get-AppElements)
+    if ($els.Count -ge 100) { break }
+    Start-Sleep -Seconds 2
+    $t2 = $t2 + 2
+  }
+  Beat ('  the accessibility tree had ' + $els.Count + ' named elements after ' + $t2 + ' s of waiting')
+  if ($els.Count -eq 0) { Start-Sleep -Seconds 8; $els = @(Get-AppElements); Beat ('  read again after another 8 s: ' + $els.Count + ' named elements') }
+  Start-Sleep -Seconds 2
+  Shot ('r' + $n + '-' + $w + 'x' + $h + '-dashboard2.png')
   $side = @($els | Where-Object { $_.X -ge ($wLeft - 5) -and $_.X -lt ($wLeft + 260) } | Sort-Object Y)
   Beat ('  elements in the sidebar column: ' + $side.Count + ', the window is ' + $wLeft + ',' + $wTop + ',' + $wRight + ',' + $wBottom)
   $below = @()
@@ -407,7 +423,22 @@ foreach ($sz in $sizes) {
   Beat ('  sidebar items below the visible edge: ' + $below.Count + ' (' + ($below -join '; ') + ')')
   $sw = 'the Settings page was not opened'
   $settingsEl = $null
-  foreach ($e in $side) { if ($e.Name -match '(?i)^\s*settings\s*$|الإعدادات') { $settingsEl = $e; break } }
+  foreach ($e in $side) { if (($e.Type -match 'Button') -and ($e.Name -match '(?i)^\s*settings\s*$|الإعدادات')) { $settingsEl = $e; break } }
+  if (($settingsEl -ne $null) -and (($settingsEl.Y + $settingsEl.H) -gt $wBottom)) {
+    $preY = $settingsEl.Y
+    Beat ('  the Settings button is below the edge at y ' + $preY + ', so the wheel is tried: three notches down in the middle of the column')
+    [DS]::Wheel(($wLeft + 120), [int](($wTop + $wBottom) / 2), -3)
+    Start-Sleep -Seconds 2
+    $elsAfter = @(Get-AppElements)
+    $setAfter = $null
+    foreach ($e in $elsAfter) { if (($e.Type -match 'Button') -and ($e.Name -match '(?i)^\s*settings\s*$')) { $setAfter = $e; break } }
+    if ($setAfter -eq $null) { Beat ('  after the wheel the tree has ' + $elsAfter.Count + ' named elements and no Settings button') }
+    else {
+      Beat ('  after the wheel the Settings button is at y ' + $setAfter.Y + ' h ' + $setAfter.H + ' with the window bottom at ' + $wBottom + ': ' + $(if (($setAfter.Y + $setAfter.H) -gt $wBottom) { 'still below the visible edge' } else { 'inside the window now' }))
+      Shot ('r' + $n + '-' + $w + 'x' + $h + '-scrolled.png')
+      if (($setAfter.Y + $setAfter.H) -le $wBottom) { $settingsEl = $setAfter; $sw = 'reached only by scrolling: the button moved from y ' + $preY + ' to y ' + $setAfter.Y }
+    }
+  }
   if ($settingsEl -eq $null) {
     Beat '  no element in the sidebar column is named Settings, so the page was not opened'
     $sw = 'no Settings item in the sidebar tree'
