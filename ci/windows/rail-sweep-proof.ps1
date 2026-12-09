@@ -183,6 +183,16 @@ public static class DS {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
   public static bool Focus(long h) { return SetForegroundWindow(new IntPtr(h)); }
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  public static string Foreground() {
+    IntPtr h = GetForegroundWindow();
+    if (h == IntPtr.Zero) { return "no window holds the foreground"; }
+    StringBuilder c = new StringBuilder(256); GetClassNameW(h, c, 256);
+    StringBuilder t = new StringBuilder(256); GetWindowTextW(h, t, 256);
+    int pid; GetWindowThreadProcessId(h, out pid);
+    RECT r; GetWindowRect(h, out r);
+    return "hwnd " + h.ToInt64() + ", pid " + pid + ", class [" + c.ToString() + "], title [" + t.ToString() + "], rect " + r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom;
+  }
   public static void WheelOne(int x, int y, int dir) {
     SetCursorPos(x, y);
     System.Threading.Thread.Sleep(200);
@@ -434,6 +444,22 @@ foreach ($sz in ($Sizes -split ',')) {
   $prev = 0
   if (Test-Path $log) { $prev = (Get-Item $log).Length }
   $cx = $left + 120; $cy = [int](($top + $bottom) / 2)
+  Beat ('  the notch point is ' + $cx + ',' + $cy + '; the app window is hwnd ' + $q[0] + ', pid ' + $q[1])
+  [DS]::Focus([long]$q[0]) | Out-Null
+  Start-Sleep -Milliseconds 400
+  Beat ('  foreground before the notches: ' + [DS]::Foreground())
+  foreach ($wd in [DS]::Windows()) {
+    $f = $wd.Split('|')
+    if ($f[1] -eq $q[1]) { continue }
+    $rr = $f[4].Split(',')
+    if ($cx -ge [int]$rr[0] -and $cx -le [int]$rr[2] -and $cy -ge [int]$rr[1] -and $cy -le [int]$rr[3]) {
+      Beat ('  a window that is not the app covers the notch point: class [' + $f[2] + '] title [' + $f[3] + '] rect ' + $f[4] + ', pid ' + $f[1] + '; minimizing it now: ' + [DS]::ShowWindow([System.IntPtr][long]$f[0], 6))
+    }
+  }
+  Start-Sleep -Milliseconds 600
+  [DS]::Focus([long]$q[0]) | Out-Null
+  Start-Sleep -Milliseconds 400
+  Beat ('  foreground after clearing the point: ' + [DS]::Foreground())
   for ($i = 1; $i -le 3; $i++) {
     [DS]::WheelOne($cx, $cy, -1)
     Beat ('  notch ' + $i + ' sent at ' + (Get-Date -Format 'HH:mm:ss.fff') + ' at ' + $cx + ',' + $cy + ' (deltaY -120)')
