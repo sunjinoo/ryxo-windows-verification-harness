@@ -103,7 +103,7 @@ public static class RS {
 Add-Type -TypeDefinition $code -ReferencedAssemblies System.Drawing
 
 function Shot([string]$name) {
-  $sc = [DS.RS]::Screen().Split('x')
+  $sc = [RS]::Screen().Split('x')
   $b = New-Object System.Drawing.Bitmap([int]$sc[0], [int]$sc[1])
   $g = [System.Drawing.Graphics]::FromImage($b)
   $g.CopyFromScreen(0, 0, 0, 0, $b.Size)
@@ -117,7 +117,7 @@ Beat 'X0: this machine, the package, and where the app keeps its log'
 $k = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 Beat ('  registry ProductName: ' + $k.ProductName + ', DisplayVersion ' + $k.DisplayVersion + ', CurrentBuild ' + $k.CurrentBuild + ', UBR ' + $k.UBR)
 Beat ('  session: ' + (Get-Process -Id $PID).SessionId + ', UserInteractive ' + [Environment]::UserInteractive + ', explorer.exe ' + @(Get-Process explorer -ErrorAction SilentlyContinue).Count)
-Beat ('  screen: ' + [DS.Screen]::Screen())
+Beat ('  screen: ' + [RS]::Screen())
 Beat ('  package root: ' + $Root + '; Setup.cmd present: ' + (Test-Path (Join-Path $Root 'Setup.cmd')))
 $log = Join-Path $env:APPDATA 'Ryxo\logs\ryxo.log'
 $stateDir = Join-Path $env:APPDATA 'Ryxo'
@@ -130,9 +130,9 @@ Beat ('  the install exited: ' + $p.HasExited + ', exit code ' + $p.ExitCode)
 foreach ($l in @(Get-Content $io -ErrorAction SilentlyContinue | Select-Object -Last 8)) { Beat ('    out: ' + $l) }
 
 Beat 'X2: the desktop at 1280x800'
-Beat ('  ' + [DS.Screen]::SetMode(1280, 800))
+Beat ('  ' + [RS]::SetMode(1280, 800))
 Start-Sleep -Seconds 3
-Beat ('  screen now: ' + [DS.Screen]::Screen())
+Beat ('  screen now: ' + [RS]::Screen())
 
 Beat 'X3: start the app the way a buyer does, and wait for its window'
 $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Ryxo.lnk'
@@ -142,7 +142,7 @@ Beat ('  started the shortcut, pid ' + $sp.Id)
 $win = $null; $t = 0
 while ($t -lt 60) {
   Start-Sleep -Seconds 1; $t = $t + 1
-  $win = @([DS.RS]::All() | Where-Object { $_ -match 'GlassWndClass' -and $_ -match 'Ryxo' } | Select-Object -First 1)
+  $win = @([RS]::All() | Where-Object { $_ -match 'GlassWndClass' -and $_ -match 'Ryxo' } | Select-Object -First 1)
   if ($win.Count -gt 0 -and $win[0]) { break }
 }
 if (-not $win -or -not $win[0]) { Beat '  no app window appeared within 60 s'; Beat 'done'; exit 0 }
@@ -151,7 +151,7 @@ $left = [int]$r[0]; $top = [int]$r[1]; $right = [int]$r[2]; $bottom = [int]$r[3]
 Beat ('  the app window after ' + $t + ' s: hwnd ' + $q[0] + ', pid ' + $q[1] + ', class ' + $q[2] + ', title ' + $q[3] + ', rect ' + $q[4])
 Beat ('  window style ' + $q[5] + ', extended style ' + $q[6] + ', ' + $q[7])
 Start-Sleep -Seconds 6
-$settled = @([DS.RS]::All() | Where-Object { $_ -match 'GlassWndClass' -and $_ -match 'Ryxo' } | Select-Object -First 1)
+$settled = @([RS]::All() | Where-Object { $_ -match 'GlassWndClass' -and $_ -match 'Ryxo' } | Select-Object -First 1)
 if ($settled -and $settled[0]) {
   $q2 = $settled[0].Split('|'); $r2 = $q2[4].Split(',')
   Beat ('  the window once it settled: rect ' + $q2[4] + ', style ' + $q2[5] + ', extended style ' + $q2[6] + ', ' + $q2[7])
@@ -167,7 +167,7 @@ if (Test-Path $log) {
 } else { Beat '  the app log is not there yet' }
 
 Beat 'X4: every top-level window on the desktop, with rect, style, click-through, layered, visible'
-foreach ($w in [DS.RS]::All()) {
+foreach ($w in [RS]::All()) {
   $f = $w.Split('|')
   $ex = [Convert]::ToInt64($f[6], 16)
   $st = [Convert]::ToInt64($f[5], 16)
@@ -191,7 +191,7 @@ Beat ('  the cursor goes to ' + $cx + ',' + $cy + ' (window left ' + $left + ', 
 $prev = $before
 for ($i = 1; $i -le 3; $i++) {
   $tn = Get-Date
-  [DS.RS]::WheelOne($cx, $cy, -1)
+  [RS]::WheelOne($cx, $cy, -1)
   Beat ('  notch ' + $i + ' sent at ' + $tn.ToString('HH:mm:ss.fff') + ' (deltaY -120)')
   Start-Sleep -Seconds 2
   $now = 0
@@ -217,7 +217,7 @@ if (Test-Path $log) {
 }
 
 Beat 'X7: Tab once, then Page Down three times, with the app window focused'
-[DS.RS]::Focus([long]$q[0]) | Out-Null
+[RS]::Focus([long]$q[0]) | Out-Null
 Start-Sleep -Milliseconds 500
 $prev2 = 0
 if (Test-Path $log) { $prev2 = (Get-Item $log).Length }
@@ -280,7 +280,7 @@ if (Test-Path $log) {
 } else { Beat '  there is no log to copy' }
 
 Beat 'X9: every top-level window again, after the notches and the keys'
-foreach ($w in [DS.RS]::All()) {
+foreach ($w in [RS]::All()) {
   $f = $w.Split('|')
   $ex = [Convert]::ToInt64($f[6], 16)
   $ct = if (($ex -band 0x20) -ne 0) { 'click-through' } else { 'not-click-through' }
