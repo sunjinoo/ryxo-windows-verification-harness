@@ -201,6 +201,15 @@ public static class WinList {
   return $script:probeTypesLoaded
 }
 
+function Wait-For-CopyToGo([string]$copyPath, [int]$seconds) {
+  $waited = 0
+  while ((Test-Path $copyPath) -and ($waited -lt $seconds)) {
+    Start-Sleep -Seconds 1
+    $waited = $waited + 1
+  }
+  Beat ('  the fixed-name copy [' + $copyPath + '] gone after ' + $waited + ' s of waiting: ' + (-not (Test-Path $copyPath)))
+}
+
 function Report-Cwds([string]$label, [string]$folder) {
   Beat ('  ' + $label + ': which processes have a current directory inside ' + $folder)
   if (-not (Initialize-ProbeTypes)) { Beat '    not available'; return }
@@ -460,9 +469,32 @@ if (Test-Path $copyPath) {
   Show-TextCapped $c3out 'what the copy on its own printed, verbatim'
   Show-TextCapped $c3err 'its error stream, verbatim'
   Beat ('  install folder gone after the copy ran alone: ' + (-not (Test-Path $appDir)))
-  Beat ('  the fixed-name copy after it ran alone is there: ' + (Test-Path $copyPath))
+  Wait-For-CopyToGo $copyPath 20
 } else {
   Beat ('  no working copy at ' + $copyPath + ', so this reading is not available')
+}
+
+Beat '3e: the same uninstall, launched from a copy of Setup.cmd that lives outside the install folder'
+$outside = Join-Path $env:TEMP 'setup-outside.cmd'
+$installedSetup = Join-Path $appDir 'Setup.cmd'
+if (Test-Path $installedSetup) {
+  Copy-Item $installedSetup $outside -Force
+  Beat ('  copied the installed Setup.cmd to ' + $outside + ', ' + (Get-Item $outside).Length + ' bytes')
+  $e3out = Join-Path $OutDir 'outside-output.txt'
+  $e3err = Join-Path $OutDir 'outside-error.txt'
+  $e3line = '"' + $outside + '" /uninstall /quiet'
+  Beat ('  command: ' + $e3line)
+  $e3 = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $e3line) -WorkingDirectory $env:USERPROFILE -RedirectStandardOutput $e3out -RedirectStandardError $e3err -PassThru -NoNewWindow
+  $e3done = $e3.WaitForExit(180000)
+  Beat ('  the outside launcher exited: ' + $e3done + ', exit code ' + $(if ($e3done) { $e3.ExitCode } else { 'still running' }))
+  if (-not $e3done) { Stop-Tree $e3.Id 'the outside launcher' }
+  Show-TextCapped $e3out 'what the outside launcher printed, verbatim'
+  Show-TextCapped $e3err 'its error stream, verbatim'
+  Beat ('  install folder gone after the outside launcher: ' + (-not (Test-Path $appDir)))
+  Wait-For-CopyToGo $copyPath 20
+  Remove-Item $outside -Force -ErrorAction SilentlyContinue
+} else {
+  Beat ('  no installed Setup.cmd at ' + $installedSetup + ', so this reading is not available')
 }
 
 Beat '3d: installing again from the package, so everything after this runs on a fresh install'
@@ -753,7 +785,8 @@ if (Test-Path $instLog) {
   Get-Content $instLog -Tail 25 | ForEach-Object { Beat ('    ' + $_) }
 }
 $fixedCopy = Join-Path $env:APPDATA 'Ryxo\ryxo-uninstall.cmd'
-Beat ('  the fixed-name copy [' + $fixedCopy + '] is there: ' + (Test-Path $fixedCopy) + $(if (Test-Path $fixedCopy) { ', ' + (Get-Item $fixedCopy).Length + ' bytes, ' + (Get-Item $fixedCopy).LastWriteTime.ToString('HH:mm:ss') } else { '' }))
+Beat ('  the fixed-name copy [' + $fixedCopy + '] right after the uninstall is there: ' + (Test-Path $fixedCopy) + $(if (Test-Path $fixedCopy) { ', ' + (Get-Item $fixedCopy).Length + ' bytes, ' + (Get-Item $fixedCopy).LastWriteTime.ToString('HH:mm:ss') } else { '' }))
+Wait-For-CopyToGo $fixedCopy 20
 Beat ('  everything was removed without help: ' + $settled)
 Beat '10: uninstalling again when nothing is installed'
 $pkgSetup = Join-Path $Root 'Setup.cmd'
@@ -829,7 +862,11 @@ if (Test-Path $appLog) {
 } else { Beat ('  no app log at ' + $appLog) }
 Shot 'after-uninstall.png'
 Show-SetupLog 'the log Setup writes, after the uninstall'
-Beat '11: removing the install folder by hand, with rmdir'
+Beat '11: the two last things, read once more'
+$fixedFinal = Join-Path $env:APPDATA 'Ryxo\ryxo-uninstall.cmd'
+Wait-For-CopyToGo $fixedFinal 20
+Beat ('  at the very end, the fixed-name copy is there: ' + (Test-Path $fixedFinal))
+Beat '11b: removing the install folder by hand, with rmdir'
 if (Test-Path $appDir) {
   $rdOut = & cmd /c ('rmdir "' + $appDir + '" 2>&1')
   $rdCode = $LASTEXITCODE
