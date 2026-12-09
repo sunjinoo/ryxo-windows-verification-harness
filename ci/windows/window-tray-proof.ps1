@@ -331,6 +331,8 @@ public static class WT {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, IntPtr e);
   public static string Front(long h) { return "SetForegroundWindow: " + SetForegroundWindow(new IntPtr(h)); }
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  public static string Vis(long h) { return "IsWindowVisible: " + IsWindowVisible(new IntPtr(h)); }
   public static void RightClick(int x, int y) {
     SetCursorPos(x, y); System.Threading.Thread.Sleep(250);
     mouse_event(0x0008, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(90);
@@ -339,27 +341,62 @@ public static class WT {
 }
 '@ -Language CSharp -ErrorAction SilentlyContinue
 
+function Tray-Rect {
+  $kids = @([DS]::Children('Shell_TrayWnd'))
+  foreach ($k in $kids) {
+    $f = $k.Split('|')
+    if ($f[2] -eq 'TrayNotifyWnd') { return $f[4] }
+  }
+  return ''
+}
+
 function Get-TrayButtons {
   $out = @()
+  $tr = Tray-Rect
+  Beat ('  the notification area window itself: ' + $(if ($tr -ne '') { $tr } else { 'no TrayNotifyWnd child of the taskbar' }))
+  $trayLeft = 100000
+  if ($tr -ne '') { $trayLeft = [int]($tr.Split(',')[0]) }
   foreach ($cls in @('Shell_TrayWnd', 'TopLevelWindowForOverflowXamlIsland', 'NotifyIconOverflowWindow')) {
     $h = [WT]::Find($cls)
     if ($h -eq 0) { Beat ('  ' + $cls + ': absent'); continue }
     try {
       $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
       $all = $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-      $n = 0
+      $n = 0; $inTray = 0
       foreach ($el in $all) {
+        $r = $el.Current.BoundingRectangle
         $nm = $el.Current.Name
+        $n = $n + 1
+        $inside = ($cls -ne 'Shell_TrayWnd') -or ([int]$r.X -ge $trayLeft)
+        if (-not $inside) { continue }
+        $inTray = $inTray + 1
         if ($nm -and $nm -match '(?i)ryxo') {
-          $r = $el.Current.BoundingRectangle
           $out = $out + [pscustomobject]@{ Name = $nm; Type = $el.Current.ControlType.ProgrammaticName; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height; Off = $el.Current.IsOffscreen; Cls = $cls }
         }
-        $n = $n + 1
       }
-      Beat ('  ' + $cls + ': handle ' + $h + ', ' + $n + ' elements read, ' + $out.Count + ' of them named for Ryxo so far')
+      Beat ('  ' + $cls + ': handle ' + $h + ', ' + $n + ' elements read, ' + $inTray + ' of them inside the notification area, ' + $out.Count + ' named for Ryxo so far')
+      if ($cls -eq 'Shell_TrayWnd') {
+        $k = 0
+        foreach ($el in $all) { $r = $el.Current.BoundingRectangle; if (([int]$r.X -ge $trayLeft) -and $el.Current.Name) { $k = $k + 1; if ($k -le 15) { Beat ('    inside the notification area: [' + $el.Current.ControlType.ProgrammaticName + '] name [' + $el.Current.Name + '] at ' + [int]$r.X + ',' + [int]$r.Y + ' ' + [int]$r.Width + 'x' + [int]$r.Height) } } }
+        Beat ('    named elements inside the notification area: ' + $k)
+      }
+      if ($cls -ne 'Shell_TrayWnd') {
+        foreach ($el in $all) { $r = $el.Current.BoundingRectangle; if ($el.Current.Name) { Beat ('    in ' + $cls + ': [' + $el.Current.ControlType.ProgrammaticName + '] name [' + $el.Current.Name + '] at ' + [int]$r.X + ',' + [int]$r.Y + ' ' + [int]$r.Width + 'x' + [int]$r.Height) } }
+      }
     } catch { Beat ('  the tray tree in ' + $cls + ' could not be read: ' + $_.Exception.Message) }
   }
   return $out
+}
+
+function Wait-TrayIcon([int]$seconds) {
+  $t0 = Get-Date
+  while (((Get-Date) - $t0).TotalSeconds -lt $seconds) {
+    $b = @(Get-TrayButtons)
+    if ($b.Count -gt 0) { Beat ('  an icon named for Ryxo appeared inside the notification area after ' + [math]::Round(((Get-Date) - $t0).TotalSeconds, 1) + ' s'); return $b }
+    Start-Sleep -Seconds 2
+  }
+  Beat ('  no icon named for Ryxo appeared inside the notification area within ' + $seconds + ' s')
+  return @()
 }
 
 function Show-TrayButtons([string]$label) {
@@ -438,12 +475,22 @@ Beat ('  the scene, read from the accessibility tree: ' + (App-Scene))
 LogGrep '  the geometry the app itself logged' 'window|scene|stage|width|height|geometry|size'
 Shot 'w2-startup.png'
 
+Beat 'W2b: waiting for the tray icon before anything is closed'
+$tb0 = @(Wait-TrayIcon 24)
+foreach ($x in $tb0) { Beat ('  icon: [' + $x.Type + '] name [' + $x.Name + '] at ' + $x.X + ',' + $x.Y + ' ' + $x.W + 'x' + $x.H + ' in ' + $x.Cls + ' offscreen ' + $x.Off) }
+Shot 'w2b-tray-before-close.png'
+
 Beat 'W3: closing the window'
 $aw = App-Window
 if ($aw -eq '') { Beat '  there is no window to close, so nothing below this line measured anything'; Beat 'done'; exit 0 }
 $hw = [long]($aw.Split('|')[0])
 Beat ('  ' + [WT]::Close($hw))
+Start-Sleep -Milliseconds 700
+Shot 'w3-close-0s.png'
+Beat ('  one second after the close, the window handle visibility: ' + [WT]::Vis($hw))
 Start-Sleep -Seconds 4
+Shot 'w3-close-4s.png'
+Beat ('  four seconds after the close, the window handle visibility: ' + [WT]::Vis($hw))
 Beat ('  the app window after the close: [' + (App-Window) + ']')
 $pids = App-Pids
 Beat ('  the app process(es) after the close: ' + ($pids -join ','))
@@ -454,7 +501,7 @@ if ($tb.Count -gt 0) {
   $ic = $tb[0]
   Beat ('  hovering the icon named for Ryxo at ' + ($ic.X + [int]($ic.W / 2)) + ',' + ($ic.Y + [int]($ic.H / 2)))
   [DS]::Hover(($ic.X + [int]($ic.W / 2)), ($ic.Y + [int]($ic.H / 2)))
-  Start-Sleep -Milliseconds 1600
+  Start-Sleep -Seconds 3
   $tips = @(Read-Tooltip 'after hovering the icon')
   Shot 'w3-tooltip.png'
   Beat ('  tooltip text read: ' + $(if ($tips.Count -gt 0) { 'yes, above' } else { 'no tooltip window appeared' }))
