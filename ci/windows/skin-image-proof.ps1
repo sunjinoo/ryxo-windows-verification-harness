@@ -11,7 +11,6 @@ Nothing here asserts a pass. Every line is a reading.
 param(
   [string]$Root = '',
   [string]$Edition = 'lite',
-  [string]$Screen = '1920x1080',
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
   [string]$Screen = '1920x1080'
 )
