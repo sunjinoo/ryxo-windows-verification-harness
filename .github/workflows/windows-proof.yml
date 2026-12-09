@@ -22,7 +22,7 @@ on:
         description: 'layer, marked, or arabic'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic]
+        options: [layer, plain, marked, arabic, wallpaper]
         default: layer
 
 permissions:
@@ -68,6 +68,14 @@ jobs:
           $arabic = -join ([char[]]@(0x0645, 0x062C, 0x0644, 0x062F, 0x0020, 0x062C, 0x062F, 0x064A, 0x062F))
           $ar = Join-Path $env:RUNNER_TEMP "$arabic\pkg"
           ./ci/windows/layer-capture.ps1 -Root $root -ArabicRoot $ar -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: Does the wallpaper actually change, and does the buyer's own background come back
+        if: ${{ inputs.job == 'wallpaper' }}
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          ./ci/windows/wallpaper-test.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
       - name: Does the plain start paint its dashboard, at 3, 10 and 25 seconds
         if: ${{ inputs.job == 'plain' }}
