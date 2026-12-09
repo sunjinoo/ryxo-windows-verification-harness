@@ -101,7 +101,8 @@ public static class RS {
 Add-Type -TypeDefinition $code -ReferencedAssemblies System.Drawing
 
 function Shot([string]$name) {
-  $b = New-Object System.Drawing.Bitmap([DS.Screen].GetSystemMetrics(0), [DS.Screen].GetSystemMetrics(1))
+  $sc = [DS.RS]::Screen().Split('x')
+  $b = New-Object System.Drawing.Bitmap([int]$sc[0], [int]$sc[1])
   $g = [System.Drawing.Graphics]::FromImage($b)
   $g.CopyFromScreen(0, 0, 0, 0, $b.Size)
   $p = Join-Path $OutDir $name
