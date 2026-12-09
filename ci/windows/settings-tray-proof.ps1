@@ -336,7 +336,7 @@ if (-not (Test-Path $lnk)) {
     Beat '  it is not installed here, so it is installed from the package first'
     $io = Join-Path $OutDir 'settings-install-output.txt'
     $ie = Join-Path $OutDir 'settings-install-error.txt'
-    $ip = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $Root 'Setup.cmd') + '" /install lite /quiet')) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru -NoNewWindow
+    $ip = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $Root 'Setup.cmd') + '" /install ' + $Edition + ' /quiet')) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru -NoNewWindow
     $idone = $ip.WaitForExit(300000)
     $icode = 'still running'
     if ($idone) { $icode = $ip.ExitCode }
