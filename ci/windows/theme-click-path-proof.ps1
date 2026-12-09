@@ -235,8 +235,8 @@ function Dump([string]$tag) {
   return $e
 }
 function Detail-Markers($e) {
-  $mk = @($e | Where-Object { $_.Name -match '(?i)built-in theme|BUILT-IN THEME' })
-  $big = @($e | Where-Object { $_.Type -match 'Image' -and $_.W -ge 700 -and $_.H -ge 300 })
+  $mk = @($e | Where-Object { $_.Name -match '(?i)BUILT-IN THEME' })
+  $big = @($e | Where-Object { $_.Type -match 'Image' -and $_.W -ge 700 -and $_.H -ge 300 -and $_.Y -ge 0 -and $_.Y -le 760 -and $_.X -ge 0 -and $_.X -le 1280 })
   Beat ('  detail markers: lines saying BUILT-IN THEME ' + $mk.Count + ', pictures 700 by 300 or larger ' + $big.Count)
   foreach ($b in $big) { Beat ('    BIG PICTURE ' + $b.W + 'x' + $b.H + ' at ' + $b.X + ',' + $b.Y) }
   return ($mk.Count + $big.Count)
@@ -288,10 +288,10 @@ foreach ($pct in @(0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100)) {
   if ($pg) { try { $pg.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct); Start-Sleep -Seconds 2 } catch { } }
   $e = @(Get-Elements)
   $c1 = $null
-  foreach ($x in $e) { if ($x.Type -match 'Button' -and $x.W -ge 150 -and $x.Name -match '^\d{1,3}\.\s' -and $x.Y -ge ($top + 40) -and $x.Y -le ($bottom - 120)) { $c1 = $x; break } }
+  foreach ($x in $e) { if ($x.Type -match 'Button' -and $x.W -ge 150 -and $x.Name -match '^\d{1,3}\.\s' -and $x.Y -ge ($top + 120) -and ($x.Y + $x.H) -le ($bottom - 20)) { $c1 = $x; break } }
   if ($c1) {
     $p1 = $null
-    foreach ($im in @($e | Where-Object { $_.Type -match 'Image' -and $_.W -ge 100 -and $_.H -ge 50 -and $_.X -ge $c1.X -and $_.X -le ($c1.X + $c1.W) -and $_.Y -ge $c1.Y -and $_.Y -le ($c1.Y + $c1.H) } | Sort-Object Y, X)) { $p1 = $im; break }
+    foreach ($im in @($e | Where-Object { $_.Type -match 'Image' -and $_.W -ge 100 -and $_.H -ge 50 -and $_.X -ge $c1.X -and $_.X -le ($c1.X + $c1.W) -and $_.Y -ge $c1.Y -and ($_.Y + $_.H) -le ($c1.Y + $c1.H) } | Sort-Object Y, X)) { $p1 = $im; break }
     if ($p1) { $card = $c1; $pic = $p1; $atPct = $pct; break }
   }
 }
