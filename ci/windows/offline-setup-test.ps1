@@ -474,6 +474,19 @@ if (Test-Path $copyPath) {
   Beat ('  no working copy at ' + $copyPath + ', so this reading is not available')
 }
 
+Beat '3d: installing again from the package, so everything after this runs on a fresh install'
+$reOut = Join-Path $OutDir 'reinstall-output.txt'
+$reErr = Join-Path $OutDir 'reinstall-error.txt'
+$re = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '" /install lite /quiet')) -RedirectStandardOutput $reOut -RedirectStandardError $reErr -PassThru -NoNewWindow
+$reDone = $re.WaitForExit(300000)
+Beat ('  the second install exited: ' + $reDone + ', exit code ' + $(if ($reDone) { $re.ExitCode } else { 'still running' }))
+if (-not $reDone) { Stop-Tree $re.Id 'the second install' }
+Show-TextCapped $reOut 'what the second install printed, verbatim'
+Show-TextCapped $reErr 'its error stream, verbatim'
+$cfgAfterRe = @(Get-ChildItem $cfgDir -ErrorAction SilentlyContinue)
+Beat ('  [' + $cfgDir + '] after the second install: ' + $cfgAfterRe.Count + ' entries: ' + (($cfgAfterRe | ForEach-Object { $_.Name + ' (' + $_.Length + ' bytes, ' + $_.LastWriteTime.ToString('HH:mm:ss') + ')' }) -join ', '))
+Beat ('  the install folder is back: ' + (Test-Path (Join-Path $appDir 'Ryxo.cmd')))
+
 Beat '3e: the same uninstall, launched from a copy of Setup.cmd that lives outside the install folder'
 $outside = Join-Path $env:TEMP 'setup-outside.cmd'
 $installedSetup = Join-Path $appDir 'Setup.cmd'
@@ -497,9 +510,9 @@ if (Test-Path $installedSetup) {
   Beat ('  no installed Setup.cmd at ' + $installedSetup + ', so this reading is not available')
 }
 
-Beat '3d: installing again from the package, so everything after this runs on a fresh install'
-$reOut = Join-Path $OutDir 'reinstall-output.txt'
-$reErr = Join-Path $OutDir 'reinstall-error.txt'
+Beat '3f: installing again after the outside launcher, so the five steps still run on a fresh install'
+$reOut = Join-Path $OutDir 'reinstall2-output.txt'
+$reErr = Join-Path $OutDir 'reinstall2-error.txt'
 $re = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '" /install lite /quiet')) -RedirectStandardOutput $reOut -RedirectStandardError $reErr -PassThru -NoNewWindow
 $reDone = $re.WaitForExit(300000)
 Beat ('  the second install exited: ' + $reDone + ', exit code ' + $(if ($reDone) { $re.ExitCode } else { 'still running' }))
