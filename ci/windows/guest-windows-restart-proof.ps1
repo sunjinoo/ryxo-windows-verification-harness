@@ -126,6 +126,20 @@ if (-not $ready) {
   Beat 'done'
   exit 0
 }
+Beat 'H5b: WINDOWS 11, read from inside the guest'
+$gv = Invoke-Command -VMName $vm -Credential $cred -ScriptBlock {
+  $x = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+  $o = Get-CimInstance Win32_OperatingSystem
+  'ProductName: ' + $x.ProductName
+  'DisplayVersion: ' + $x.DisplayVersion
+  'CurrentBuild: ' + $x.CurrentBuild + '.' + $x.UBR
+  'Caption: ' + $o.Caption
+  'Version: ' + $o.Version
+  'OSArchitecture: ' + $o.OSArchitecture
+  'InstallDate: ' + $o.InstallDate
+  'LastBootUpTime: ' + $o.LastBootUpTime
+}
+foreach ($l in $gv) { Beat ('  ' + [string]$l) }
 Beat ('  the guest operating system, read inside it: ' + (Invoke-Command -VMName $vm -Credential $cred -ScriptBlock { $x = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'; "$($x.ProductName) $($x.DisplayVersion) build $($x.CurrentBuild).$($x.UBR)" }))
 $boot0 = Invoke-Command -VMName $vm -Credential $cred -ScriptBlock { [math]::Round(((Get-CimInstance Win32_OperatingSystem).LastBootUpTime | Out-Null); 0) }
 Invoke-Command -VMName $vm -Credential $cred -ScriptBlock { $null } | Out-Null
@@ -203,6 +217,18 @@ $r2 = Invoke-Command -VMName $vm -Credential $cred -ScriptBlock {
   $out
 }
 foreach ($l in $r2) { Beat ('    ' + [string]$l) }
+
+Beat 'H9b: the app log across the restart, in one piece, and a second checkpoint'
+$whole = Invoke-Command -VMName $vm -Credential $cred -ScriptBlock {
+  $log = Join-Path $env:APPDATA 'Ryxo\logs\ryxo.log'
+  if (-not (Test-Path $log)) { return @('there is no app log inside the guest') }
+  @(Get-Content $log | Select-Object -Last 40)
+}
+Beat ('  the last ' + @($whole).Count + ' lines of the app log after the restart, verbatim:')
+foreach ($l in $whole) { Beat ('    ' + [string]$l) }
+$t6 = Get-Date
+Checkpoint-VM -Name $vm -SnapshotName 'after-restart-proven'
+Beat ('  the second checkpoint took ' + (Elapsed $t6) + ' s; checkpoints now: ' + @(Get-VMSnapshot -VMName $vm).Count)
 
 Beat 'H10: what is left'
 Beat ('  the guest state: ' + (Get-VM -Name $vm).State + '; checkpoints: ' + @(Get-VMSnapshot -VMName $vm).Count)
