@@ -59,6 +59,49 @@ function Show-Text([string]$path, [string]$label) {
   $clean -split '\r?\n' | ForEach-Object { Beat ('    ' + $_) }
 }
 
+function Show-TextCapped([string]$path, [string]$label) {
+  if (-not (Test-Path $path)) { Beat ('  ' + $label + ': no file at ' + $path); return }
+  $raw = Get-Content $path -Raw
+  if ($null -eq $raw) { $raw = '' }
+  $clean = $raw -replace "$([char]27)\[[0-9;]*[A-Za-z]", ''
+  $lines = @($clean -split '\r?\n')
+  Beat ('  ' + $label + ' (' + $lines.Count + ' lines):')
+  $printed = 0
+  $i = 0
+  while ($i -lt $lines.Count) {
+    $j = $i
+    while (($j + 1 -lt $lines.Count) -and ($lines[$j + 1] -eq $lines[$i])) { $j = $j + 1 }
+    $run = $j - $i + 1
+    if ($run -gt 5) {
+      for ($k = 0; $k -lt 5; $k++) { Beat ('    ' + $lines[$i]) }
+      Beat ('    ... that same line runs from line ' + ($i + 1) + ' to line ' + ($j + 1) + ': ' + $run + ' times')
+      Beat ('    ... the last one: ' + $lines[$j])
+      $printed = $printed + 7
+    } else {
+      for ($k = $i; $k -le $j; $k++) { Beat ('    ' + $lines[$k]) }
+      $printed = $printed + $run
+    }
+    $i = $j + 1
+    if ($printed -gt 300) { Beat ('    ... printing stopped here; the file has ' + $lines.Count + ' lines'); break }
+  }
+}
+
+function Stop-Tree([int]$rootPid, [string]$label) {
+  $cmdBefore = @(Get-Process -Name cmd -ErrorAction SilentlyContinue).Count
+  Beat ('  ' + $label + ': ending the process tree of pid ' + $rootPid + ', cmd processes now ' + $cmdBefore)
+  try {
+    $out = & taskkill /T /F /PID $rootPid 2>&1
+    foreach ($l in @($out)) { Beat ('    taskkill: ' + [string]$l) }
+  } catch {
+    Beat ('    taskkill failed: ' + $_.Exception.Message)
+  }
+  Start-Sleep -Seconds 6
+  $cmdAfter = @(Get-Process -Name cmd -ErrorAction SilentlyContinue).Count
+  Beat ('  cmd processes after the kill: ' + $cmdAfter + ', so ' + ($cmdBefore - $cmdAfter) + ' were ended')
+  $javaNow = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' })
+  Beat ('  java processes after the kill: ' + $javaNow.Count)
+}
+
 function Setup-Log-Paths {
   $out = @()
   foreach ($d in @($env:TEMP, $env:RUNNER_TEMP, (Join-Path $env:LOCALAPPDATA 'Temp'), 'C:\Windows\Temp')) {
@@ -187,7 +230,10 @@ try {
     try {
       if (Test-Path $o) {
         $linesOut = @(Get-Content $o -ErrorAction SilentlyContinue)
-        while ($printedOut -lt $linesOut.Count) { Beat ('    [setup] ' + $linesOut[$printedOut]); $printedOut = $printedOut + 1 }
+        while ($printedOut -lt $linesOut.Count) {
+          if ($printedOut -lt 1500) { Beat ('    [setup] ' + $linesOut[$printedOut]) }
+          $printedOut = $printedOut + 1
+        }
       }
       if (Test-Path $e) {
         $linesErr = @(Get-Content $e -ErrorAction SilentlyContinue)
@@ -199,8 +245,7 @@ try {
   $exitedOnItsOwn = $p.HasExited
   if (-not $exitedOnItsOwn) {
     Beat '  Setup did not exit within 300 s, so it is being stopped; a hang is a reading too'
-    try { $p.Kill() } catch { Beat ('  could not stop it: ' + $_.Exception.Message) }
-    Start-Sleep -Seconds 3
+    Stop-Tree $p.Id 'the install launcher'
   }
   $done = $exitedOnItsOwn
   Beat ('  Setup exited on its own: ' + $done + ', exit code ' + $(if ($p.HasExited) { $p.ExitCode } else { 'not readable' }))
@@ -217,8 +262,8 @@ try {
   Beat ('  the block was on for the whole install: ' + $blocked + '; the network is back: ' + $back)
 }
 
-Show-Text $o 'what Setup printed, verbatim'
-Show-Text $e 'its error stream, verbatim'
+Show-TextCapped $o 'what Setup printed, verbatim'
+Show-TextCapped $e 'its error stream, verbatim'
 if (Test-Path $instLog) {
   Beat ('  install log [' + $instLog + '], verbatim:')
   Get-Content $instLog | ForEach-Object { Beat ('    ' + $_) }
@@ -475,8 +520,9 @@ if ($u) {
   $up = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $us) -RedirectStandardInput $uin -RedirectStandardOutput $uout -RedirectStandardError $uerr -PassThru -NoNewWindow
   $udone = $up.WaitForExit(300000)
   Beat ('  the uninstall launcher exited: ' + $udone + ', exit code ' + $(if ($udone) { $up.ExitCode } else { 'still running' }))
-  Show-Text $uout 'what the uninstall printed, verbatim'
-  Show-Text $uerr 'its error stream, verbatim'
+  if (-not $udone) { Stop-Tree $up.Id 'the uninstall launcher' }
+  Show-TextCapped $uout 'what the uninstall printed, verbatim'
+  Show-TextCapped $uerr 'its error stream, verbatim'
 } else {
   Beat '  no UninstallString to run'
 }
@@ -522,8 +568,9 @@ if (Test-Path $pkgSetup) {
   $p2 = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $pkgSetup + '" /uninstall /quiet')) -RedirectStandardOutput $u2out -RedirectStandardError $u2err -PassThru -NoNewWindow
   $d2 = $p2.WaitForExit(120000)
   Beat ('  it exited: ' + $d2 + ', exit code ' + $(if ($d2) { $p2.ExitCode } else { 'still running' }))
-  Show-Text $u2out 'what it printed, verbatim'
-  Show-Text $u2err 'its error stream, verbatim'
+  if (-not $d2) { Stop-Tree $p2.Id 'the second uninstall launcher' }
+  Show-TextCapped $u2out 'what it printed, verbatim'
+  Show-TextCapped $u2err 'its error stream, verbatim'
 } else {
   Beat ('  no Setup.cmd in the package at ' + $pkgSetup)
 }
