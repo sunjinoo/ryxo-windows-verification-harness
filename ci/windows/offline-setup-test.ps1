@@ -899,3 +899,4 @@ if (Test-Path $appDir) {
   Beat '  not attempted: the install folder is already gone'
 }
 Beat 'done'
+exit 0
