@@ -51,16 +51,47 @@ foreach ($exe in @('qemu-system-x86_64.exe', 'VBoxManage.exe', 'vmrun.exe')) {
 Beat ('  bcdedit hypervisorlaunchtype:')
 & bcdedit /enum '{current}' 2>&1 | ForEach-Object { if ($_ -match 'hypervisorlaunchtype|identifier|description') { Beat ('    ' + [string]$_) } }
 
-Beat 'G2: the one attempt, made by asking for the hypervisor feature itself'
+Beat 'G2: the attempt, made by actually creating a guest and starting it'
+$vmName = 'ryxo-guest-attempt'
+try { Remove-VM -Name $vmName -Force -ErrorAction SilentlyContinue } catch { }
+$made = $false
+try {
+  New-VM -Name $vmName -MemoryStartupBytes 2GB -NoVHD -Generation 2 -ErrorAction Stop | Out-Null
+  $made = $true
+  Beat '  New-VM succeeded: a generation 2 guest was created with 2 GB and no disk'
+} catch {
+  Beat ('  New-VM failed: ' + $_.Exception.Message.Split([Environment]::NewLine)[0])
+}
+if ($made) {
+  try {
+    Start-VM -Name $vmName -ErrorAction Stop | Out-Null
+    Beat '  Start-VM returned without an error'
+    Start-Sleep -Seconds 20
+    $vm = Get-VM -Name $vmName -ErrorAction SilentlyContinue
+    Beat ('  the guest state 20 s after Start-VM: ' + $(if ($vm -eq $null) { 'the guest object is gone' } else { [string]$vm.State }))
+    Beat ('  the guest uptime: ' + $(if ($vm -eq $null) { 'not readable' } else { [string]$vm.Uptime }))
+  } catch {
+    Beat ('  Start-VM failed: ' + $_.Exception.Message.Split([Environment]::NewLine)[0])
+  }
+  try {
+    Stop-VM -Name $vmName -Force -ErrorAction SilentlyContinue | Out-Null
+    Remove-VM -Name $vmName -Force -ErrorAction SilentlyContinue
+    Beat '  the guest object was removed again'
+  } catch { Beat ('  the guest could not be removed: ' + $_.Exception.Message.Split([Environment]::NewLine)[0]) }
+}
+Beat ('  Hyper-V event log, the last 10 entries that mention the hypervisor or a virtual machine:')
+try { Get-WinEvent -LogName 'Microsoft-Windows-Hyper-V-Worker-Admin' -MaxEvents 10 -ErrorAction Stop | ForEach-Object { Beat ('    ' + $_.TimeCreated.ToString('HH:mm:ss') + ' id ' + $_.Id + ' ' + ($_.Message -replace "`r?`n", ' ').Substring(0, [math]::Min(180, ($_.Message -replace "`r?`n", ' ').Length))) } } catch { Beat ('    the Hyper-V worker log could not be read: ' + $_.Exception.Message.Split([Environment]::NewLine)[0]) }
+
+Beat 'G2b: the hypervisor feature as the image reports it'
 $r = $null
 try {
-  $r = Enable-WindowsOptionalFeature -Online -FeatureName 'Microsoft-Hyper-V-Hypervisor' -All -NoRestart -ErrorAction Stop
+  $r = Enable-WindowsOptionalFeature -Online -FeatureName 'Microsoft-Hyper-V' -All -NoRestart -ErrorAction Stop
   Beat ('  Enable-WindowsOptionalFeature returned: RestartNeeded ' + $r.RestartNeeded)
 } catch {
   Beat ('  Enable-WindowsOptionalFeature failed: ' + $_.Exception.Message.Split([Environment]::NewLine)[0])
 }
 $after = 'not read'
-try { $after = [string](Get-WindowsOptionalFeature -Online -FeatureName 'Microsoft-Hyper-V-Hypervisor' -ErrorAction Stop).State } catch { $after = 'not read: ' + $_.Exception.Message.Split([Environment]::NewLine)[0] }
+try { $after = [string](Get-WindowsOptionalFeature -Online -FeatureName 'Microsoft-Hyper-V' -ErrorAction Stop).State } catch { $after = 'not read: ' + $_.Exception.Message.Split([Environment]::NewLine)[0] }
 Beat ('  Microsoft-Hyper-V-Hypervisor now reads: ' + $after)
 $bcd = @(& bcdedit /enum '{current}' 2>&1)
 $hl = @($bcd | Where-Object { $_ -match 'hypervisorlaunchtype' })
