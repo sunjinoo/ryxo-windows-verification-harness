@@ -318,15 +318,26 @@ if (Test-Path $appLog) {
 }
 if ($m1 -gt 0) { Beat '  RESULT: the click opened the theme detail' } else { Beat '  RESULT: the click did not open the theme detail' }
 
-Beat 'C5: the Theme Studio page, everything on it'
+Beat 'C5: the Theme Studio page, everything on it, from a fresh start'
+foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+Start-Sleep -Seconds 3
+$sp3 = Start-Process -FilePath $lnk -PassThru
+$aw3 = ''; $t3 = 0
+while ($t3 -lt 40 -and -not $aw3) { Start-Sleep -Seconds 1; $t3++; $aw3 = App-Window }
+Beat ('  the app window exists again after ' + $t3 + ' s: [' + $aw3 + ']')
+Start-Sleep -Seconds 5
 $els = @(Get-Elements)
 $nav = $null
 foreach ($e in $els) { if ($e.Type -match 'ToggleButton|Button' -and $e.Name -and $e.Name.Trim() -eq 'Theme Studio') { $nav = $e; break } }
-if ($nav) { [DS]::Click($nav.X + [int]($nav.W / 2), $nav.Y + [int]($nav.H / 2)); Start-Sleep -Seconds 4 } else { Beat '  no Theme Studio rail button' }
+if ($nav) {
+  Beat ('  clicking the Theme Studio rail item at ' + ($nav.X + [int]($nav.W / 2)) + ',' + ($nav.Y + [int]($nav.H / 2)) + ' (' + $nav.W + 'x' + $nav.H + ')')
+  [DS]::Click($nav.X + [int]($nav.W / 2), $nav.Y + [int]($nav.H / 2))
+  Start-Sleep -Seconds 5
+} else { Beat '  no Theme Studio rail button was found' }
 Shot ('clickpath-' + $Edition + '-3-studio.png')
 $els3 = @(Get-Elements)
 Beat ('  the studio page: named elements ' + $els3.Count)
-$rail = @($els3 | Where-Object { $_.Type -match 'ToggleButton|Button' -and $_.X -lt 500 })
+$rail = @($els3 | Where-Object { $_.X -lt 500 })
 $content = @($els3 | Where-Object { $_.X -ge 500 })
 Beat ('  elements in the rail: ' + $rail.Count + '; elements in the content area: ' + $content.Count)
 foreach ($e in ($content | Sort-Object Y, X)) {
@@ -334,8 +345,8 @@ foreach ($e in ($content | Sort-Object Y, X)) {
   Beat ('    content: y=' + $e.Y + ' x=' + $e.X + ' ' + $e.W + 'x' + $e.H + ' ' + $t2 + ' [' + (Clean-Name $e.Name) + ']')
 }
 if ($content.Count -eq 0) { Beat '  the content area holds nothing at all: no text, no picture, no control' }
-Beat ('  the app log after opening the studio:')
-if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Select-Object -Last 10)) { Beat ('    log: ' + $l) } }
+Beat '  the app log after opening the studio:'
+if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Select-Object -Last 12)) { Beat ('    log: ' + $l) } }
 
 Beat 'C6: done; the app stopped'
 foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
