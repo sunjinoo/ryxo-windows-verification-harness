@@ -42,7 +42,7 @@ on:
         description: 'layer, marked, arabic, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, tray, probe, parse]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, tray, reboot, probe, parse]
         default: layer
 
 permissions:
@@ -189,6 +189,26 @@ jobs:
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/taskbar-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: Does this hosted runner survive a reboot inside the job
+        if: ${{ inputs.job == 'reboot' }}
+        shell: pwsh
+        run: |
+          "session " + (Get-Process -Id $PID).SessionId + ", UserInteractive " + [Environment]::UserInteractive + ", explorer processes " + @(Get-Process explorer -ErrorAction SilentlyContinue).Count
+          "boot time before: " + (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+          "uptime before: " + ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalSeconds + " s"
+          "calling shutdown /r /t 0 /f now"
+          shutdown /r /t 0 /f
+          Start-Sleep -Seconds 40
+          "this line after the reboot should never print"
+          "boot time now: " + (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+
+      - name: After the reboot, if the job is still alive
+        if: ${{ inputs.job == 'reboot' }}
+        shell: pwsh
+        run: |
+          "boot time after: " + (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+          "uptime after: " + ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalSeconds + " s"
 
       - name: The notification area, the tooltip, and the overflow flyout, with the app running
         if: ${{ inputs.job == 'tray' }}
