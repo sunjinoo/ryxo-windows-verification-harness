@@ -434,6 +434,37 @@ function App-Scene {
   return ('window ' + $wpx + 'x' + $hpx + ' at ' + $r[0] + ',' + $r[1] + '; ' + $scene)
 }
 
+function Open-Overflow {
+  $h = [WT]::Find('Shell_TrayWnd')
+  if ($h -eq 0) { Beat '  there is no taskbar to open the overflow panel from'; return }
+  try {
+    $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+    $all = $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($el in $all) {
+      if ($el.Current.Name -match '(?i)show hidden icons') {
+        $r = $el.Current.BoundingRectangle
+        $cx = [int]($r.X + $r.Width / 2); $cy = [int]($r.Y + $r.Height / 2)
+        Beat ('  clicking the Show Hidden Icons chevron at ' + $cx + ',' + $cy)
+        [DS]::Click($cx, $cy)
+        Start-Sleep -Seconds 2
+        return
+      }
+    }
+    Beat '  no element named Show Hidden Icons is in the taskbar, so the overflow panel was not opened'
+  } catch { Beat ('  the chevron could not be read: ' + $_.Exception.Message) }
+}
+
+function Ensure-TrayIcon([string]$where) {
+  $b = @(Get-TrayButtons)
+  if ($b.Count -gt 0) { return $b }
+  Beat ('  ' + $where + ': nothing named for Ryxo in the notification area, so the overflow panel is opened')
+  Open-Overflow
+  Shot ('overflow-' + ($where -replace '[^A-Za-z0-9]', '') + '.png')
+  $b = @(Get-TrayButtons)
+  Beat ('  ' + $where + ': after opening the overflow panel, ' + $b.Count + ' element(s) named for Ryxo')
+  return $b
+}
+
 Beat 'W0: this machine, read from it'
 $k = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 Beat ('  registry ProductName: ' + $k.ProductName + ', DisplayVersion ' + $k.DisplayVersion + ', CurrentBuild ' + $k.CurrentBuild + ', UBR ' + $k.UBR)
@@ -477,6 +508,7 @@ Shot 'w2-startup.png'
 
 Beat 'W2b: waiting for the tray icon before anything is closed'
 $tb0 = @(Wait-TrayIcon 24)
+if ($tb0.Count -eq 0) { Open-Overflow; Shot 'w2b-overflow.png'; $tb0 = @(Get-TrayButtons); Beat ('  after opening the overflow panel: ' + $tb0.Count + ' element(s) named for Ryxo') }
 foreach ($x in $tb0) { Beat ('  icon: [' + $x.Type + '] name [' + $x.Name + '] at ' + $x.X + ',' + $x.Y + ' ' + $x.W + 'x' + $x.H + ' in ' + $x.Cls + ' offscreen ' + $x.Off) }
 Shot 'w2b-tray-before-close.png'
 
@@ -510,7 +542,7 @@ if ($tb.Count -gt 0) {
 }
 
 Beat 'W4: reopening the window from the notification area'
-$tb = @(Get-TrayButtons)
+$tb = @(Ensure-TrayIcon 'W4')
 if ($tb.Count -eq 0) { Beat '  no icon named for Ryxo, so the reopen could not be attempted' }
 else {
   $ic = $tb[0]; $cx = $ic.X + [int]($ic.W / 2); $cy = $ic.Y + [int]($ic.H / 2)
@@ -530,7 +562,7 @@ for ($c = 1; $c -le 5; $c++) {
   Beat ('  cycle ' + $c + ': closing the window')
   Beat ('    ' + [WT]::Close([long]($aw.Split('|')[0])))
   Start-Sleep -Seconds 3
-  $tb = @(Get-TrayButtons)
+  $tb = @(Ensure-TrayIcon ('cycle ' + $c))
   Beat ('    window after the close: [' + (App-Window) + ']; app processes: ' + ((App-Pids) -join ',') + '; icons named for Ryxo: ' + $tb.Count)
   if ($tb.Count -gt 0) {
     $ic = $tb[0]; $cx = $ic.X + [int]($ic.W / 2); $cy = $ic.Y + [int]($ic.H / 2)
@@ -545,7 +577,7 @@ for ($c = 1; $c -le 5; $c++) {
 }
 
 Beat 'W6: the explicit Exit from the notification area'
-$tb = @(Get-TrayButtons)
+$tb = @(Ensure-TrayIcon 'W6')
 if ($tb.Count -eq 0) { Beat '  no icon named for Ryxo, so Exit could not be reached through the tray' }
 else {
   $ic = $tb[0]; $cx = $ic.X + [int]($ic.W / 2); $cy = $ic.Y + [int]($ic.H / 2)
