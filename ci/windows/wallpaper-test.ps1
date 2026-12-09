@@ -110,7 +110,15 @@ $R.jar_entry_present = Test-Path $java
 # ---------- 1: the baseline ----------
 Beat '1: baseline'
 $preBackup = Join-Path $env:APPDATA 'Ryxo\wallpaper-backup.txt'
-if (Test-Path $preBackup) { Remove-Item $preBackup -Force -ErrorAction SilentlyContinue; Beat "  removed a backup left by an earlier round at [$preBackup]" } else { Beat '  no backup left over from an earlier round' }
+# Nothing is deleted by hand here. The backup is recorded exactly as found, and then the precondition for the healing
+# check is planted: the build before this one could leave a backup that records a path inside our own wallpapers
+# folder, which made the restore put the app's own picture back instead of the buyer's. Plant that, the way the old
+# build left it, so this round can show the app clears it.
+$R.backup_at_start = Backup-State 'at the start of this round, before anything of ours runs'
+$badBackup = Join-Path $env:APPDATA 'Ryxo\wallpapers\07.jpg'
+New-Item -ItemType Directory -Force -Path (Split-Path $preBackup) | Out-Null
+Set-Content -LiteralPath $preBackup -Value $badBackup -Encoding ASCII
+$R.backup_planted = Backup-State 'planted by the harness as the precondition: a backup recording a path inside our own wallpapers folder'
 $R.reg_baseline = Reg-Desktop 'HKCU\Control Panel\Desktop, before anything of ours runs'
 $R.baseline_path = Get-WallpaperPath
 $R.backup_baseline = Backup-State 'baseline'
@@ -159,6 +167,8 @@ $R.wallpaper_moved = ($R.after_apply_path -ne $R.baseline_path)
 $R.wallpaper_points_at_app = ($R.after_apply_path -match [regex]::Escape($env:APPDATA)) -or ($R.after_apply_path -match 'Ryxo')
 Beat "  the wallpaper path moved: $($R.wallpaper_moved); it points at the app's own folders: $($R.wallpaper_points_at_app)"
 $R.backup_after_apply = Backup-State 'after the apply'
+$R.backup_healed = ($R.backup_after_apply.exists -and (($R.backup_after_apply.contents -join ' ') -match 'img0') -and -not (($R.backup_after_apply.contents -join ' ') -match 'wallpapers'))
+Beat "  the backup now records the buyer's own picture and no longer a path inside our wallpapers folder: $($R.backup_healed)"
 
 # ---------- 3b: the same apply a second time ----------
 # This is the sequence that corrupted the buyer's backup on d49d828: apply, apply again, restore. The backup has to
