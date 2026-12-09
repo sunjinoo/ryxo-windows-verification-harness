@@ -76,6 +76,8 @@ public static class RS {
     SetCursorPos(x, y);
     for (int i = 0; i < Math.Abs(notches); i++) { mouse_event(0x0800, 0, 0, (notches < 0 ? -120 : 120), IntPtr.Zero); }
   }
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  public static bool Focus(long h) { return SetForegroundWindow(new IntPtr(h)); }
   public static void WheelOne(int x, int y, int dir) {
     SetCursorPos(x, y);
     mouse_event(0x0800, 0, 0, (dir < 0 ? -120 : 120), IntPtr.Zero);
@@ -157,6 +159,13 @@ if ($settled -and $settled[0]) {
 }
 Shot 'x3-dashboard.png'
 
+Beat 'X3b: the app SURFACES block it writes at show, verbatim, before anything is touched'
+if (Test-Path $log) {
+  $sn = @(Select-String -Path $log -Pattern 'SURFACES')
+  Beat ('  ' + $sn.Count + ' lines in the app log contain SURFACES')
+  foreach ($l in $sn) { Beat ('    ' + $l.Line) }
+} else { Beat '  the app log is not there yet' }
+
 Beat 'X4: every top-level window on the desktop, with rect, style, click-through, layered, visible'
 foreach ($w in [DS.RS]::All()) {
   $f = $w.Split('|')
@@ -200,19 +209,77 @@ for ($i = 1; $i -le 3; $i++) {
   Shot ('x6-notch-' + $i + '.png')
 }
 
-Beat 'X7: the whole log copied out, so it survives this runner'
+Beat 'X6b: every SCROLL and RAILWHEEL line in the log so far, verbatim, whole path included'
+if (Test-Path $log) {
+  $sc = @(Select-String -Path $log -Pattern 'SCROLL|RAILWHEEL')
+  Beat ('  ' + $sc.Count + ' lines match SCROLL or RAILWHEEL after the three notches')
+  foreach ($l in $sc) { Beat ('    ' + $l.Line) }
+}
+
+Beat 'X7: Tab once, then Page Down three times, with the app window focused'
+[DS.RS]::Focus([long]$q[0]) | Out-Null
+Start-Sleep -Milliseconds 500
+$prev2 = 0
+if (Test-Path $log) { $prev2 = (Get-Item $log).Length }
+[System.Windows.Forms.SendKeys]::SendWait('{TAB}')
+Beat ('  Tab sent at ' + (Get-Date -Format 'HH:mm:ss.fff'))
+Start-Sleep -Seconds 2
+$now2 = 0; if (Test-Path $log) { $now2 = (Get-Item $log).Length }
+Beat ('  the log is now ' + $now2 + ' bytes, ' + ($now2 - $prev2) + ' bytes added since Tab')
+if ($now2 -gt $prev2) {
+  $fs = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite'); $fs.Position = $prev2
+  $sr = New-Object System.IO.StreamReader($fs); $added = $sr.ReadToEnd(); $sr.Close(); $fs.Close()
+  foreach ($l in ($added -split "`r?`n")) { if ($l.Trim() -ne '') { Beat ('    added: ' + $l) } }
+}
+$prev2 = $now2
+for ($k = 1; $k -le 3; $k++) {
+  [System.Windows.Forms.SendKeys]::SendWait('{PGDN}')
+  Beat ('  Page Down ' + $k + ' sent at ' + (Get-Date -Format 'HH:mm:ss.fff'))
+  Start-Sleep -Seconds 2
+  $now3 = 0; if (Test-Path $log) { $now3 = (Get-Item $log).Length }
+  Beat ('  the log is now ' + $now3 + ' bytes, ' + ($now3 - $prev2) + ' bytes added since that press')
+  if ($now3 -gt $prev2) {
+    $fs = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite'); $fs.Position = $prev2
+    $sr = New-Object System.IO.StreamReader($fs); $added = $sr.ReadToEnd(); $sr.Close(); $fs.Close()
+    foreach ($l in ($added -split "`r?`n")) { if ($l.Trim() -ne '') { Beat ('    added: ' + $l) } }
+  }
+  $prev2 = $now3
+}
+Shot 'x7-after-keys.png'
+Beat '  where the Settings item is now, read from the accessibility tree'
+try {
+  Add-Type -AssemblyName UIAutomationClient
+  Add-Type -AssemblyName UIAutomationTypes
+  $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+  $found = $false
+  foreach ($ap in @(Get-Process javaw, java -ErrorAction SilentlyContinue)) {
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $ap.Id)
+    foreach ($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
+      foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        if ($el.Current.ControlType.ProgrammaticName -match 'Button' -and $el.Current.Name -match '^\s*Settings\s*$') {
+          $r = $el.Current.BoundingRectangle
+          $found = $true
+          Beat ('    Settings button at y ' + [int]$r.Y + ' h ' + [int]$r.Height + ', x ' + [int]$r.X + '; the app window bottom is ' + $bottom + ': ' + $(if (([int]$r.Y + [int]$r.Height) -le $bottom) { 'inside the window now' } else { 'still below the visible edge' }))
+        }
+      }
+    }
+  }
+  if (-not $found) { Beat '    no Button named Settings was found in the app tree' }
+} catch { Beat ('    the accessibility tree could not be read: ' + $_.Exception.Message) }
+
+Beat 'X8: the whole log copied out, so it survives this runner'
 if (Test-Path $log) {
   $dst = Join-Path $OutDir 'ryxo-app-log.txt'
   Copy-Item $log $dst -Force
   Beat ('  copied ' + (Get-Item $dst).Length + ' bytes to ' + $dst)
-  $all = @(Select-String -Path $log -Pattern 'SCROLL|RAILWHEEL')
-  Beat ('  the whole log: ' + @(Get-Content $log).Count + ' lines, ' + $all.Count + ' of them contain SCROLL or RAILWHEEL')
+  $all = @(Select-String -Path $log -Pattern 'SCROLL|RAILWHEEL|RAILKEY|SURFACES')
+  Beat ('  the whole log: ' + @(Get-Content $log).Count + ' lines, ' + $all.Count + ' of them contain SCROLL, RAILWHEEL, RAILKEY or SURFACES')
   foreach ($l in $all) { Beat ('    whole-log: ' + $l.Line) }
   Beat '  the last 25 lines of the whole log, verbatim:'
   foreach ($l in @(Get-Content $log | Select-Object -Last 25)) { Beat ('    tail: ' + $l) }
 } else { Beat '  there is no log to copy' }
 
-Beat 'X8: every top-level window again, after the notches'
+Beat 'X9: every top-level window again, after the notches and the keys'
 foreach ($w in [DS.RS]::All()) {
   $f = $w.Split('|')
   $ex = [Convert]::ToInt64($f[6], 16)
@@ -220,5 +287,5 @@ foreach ($w in [DS.RS]::All()) {
   $ly = if (($ex -band 0x80000) -ne 0) { 'layered' } else { 'not-layered' }
   Beat ('  class [' + $f[2] + '] title [' + $f[3] + '] pid ' + $f[1] + ' rect ' + $f[4] + ' style ' + $f[5] + ' exstyle ' + $f[6] + ' ' + $ct + ' ' + $ly + ' ' + $f[7])
 }
-Shot 'x8-after.png'
+Shot 'x9-after.png'
 Beat 'done'
