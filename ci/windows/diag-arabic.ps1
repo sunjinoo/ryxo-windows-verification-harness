@@ -147,6 +147,35 @@ if ($R.java_present) {
   Beat "  exit $($R.java_version_exit): $($R.java_version_output -join ' | ')"
 } else { Beat "  runtime missing at [$java]" }
 
+# ---------- D2. the same runtime, started from an ASCII working directory ----------
+# The runtime fails on its own, from the Arabic folder, with no launcher and no arguments. This asks which of the two
+# paths involved is the one that breaks it: the exe's own path, or the folder it is started in. Nothing but the
+# working directory changes here: same java.exe, same -version, same Arabic folder on disk.
+Beat 'D2: the Arabic folder''s own java.exe -version, with the process working directory set to C:\'
+if ($R.java_present) {
+  $cwdOut = Join-Path $OutDir 'cwd-ascii-stdout.txt'
+  $cwdErr = Join-Path $OutDir 'cwd-ascii-stderr.txt'
+  $R.cwd_ascii_workdir = 'C:\'
+  $p2 = Start-Process -FilePath $java -ArgumentList '-version' -WorkingDirectory 'C:\' -PassThru -WindowStyle Hidden -RedirectStandardOutput $cwdOut -RedirectStandardError $cwdErr
+  $null = $p2.WaitForExit(60000)
+  Start-Sleep -Seconds 1
+  $R.cwd_ascii_exit = $p2.ExitCode
+  $R.cwd_ascii_stdout = @(Get-Content $cwdOut -ErrorAction SilentlyContinue)
+  $R.cwd_ascii_stderr = @(Get-Content $cwdErr -ErrorAction SilentlyContinue)
+  Beat "  working directory given: C:\; exit $($R.cwd_ascii_exit)"
+  Beat "  stdout [$($R.cwd_ascii_stdout -join ' | ')]"
+  Beat "  stderr [$($R.cwd_ascii_stderr -join ' | ')]"
+} else { Beat '  no runtime to run' }
+
+# What the volume answers when the folder is asked for its short name, which is what the launcher's short-form route
+# depends on. Empty means the volume has short names switched off and that route has nothing to work with.
+try {
+  $fso = New-Object -ComObject Scripting.FileSystemObject
+  $R.root_short_path = [string]$fso.GetFolder($Root).ShortPath
+  $R.root_long_path = [string]$fso.GetFolder($Root).Path
+} catch { $R.root_short_path_error = $_.ToString() }
+Beat "  short name for [$Root]: [$($R.root_short_path)] (long path [$($R.root_long_path)])"
+
 # ---------- E. the console launcher, whose output can be captured ----------
 Beat 'E: bin\ryxo.bat with its output on screen, captured to a file'
 $bat = Join-Path $Root 'bin\ryxo.bat'
