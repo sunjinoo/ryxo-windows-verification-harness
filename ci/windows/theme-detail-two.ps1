@@ -12,7 +12,7 @@ param(
   [string]$Root = '',
   [string]$Edition = 'lite',
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
-  [string]$Screen = '1920x1080',
+  [string]$Screen = '1920x1080'
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
