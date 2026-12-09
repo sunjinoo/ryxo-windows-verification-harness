@@ -444,6 +444,40 @@ if ($setupExit -ne 0) {
   exit 0
 }
 
+Beat '3c: the working copy run on its own, on a fresh install, with nothing else in the chain'
+$cfgDir = Join-Path $env:APPDATA 'Ryxo'
+$copyPath = Join-Path $cfgDir 'ryxo-uninstall.cmd'
+if (Test-Path $copyPath) {
+  $c3out = Join-Path $OutDir 'copy-alone-output.txt'
+  $c3err = Join-Path $OutDir 'copy-alone-error.txt'
+  $c3line = '"' + $copyPath + '" /uninstall /quiet /from-copy'
+  Beat ('  command: ' + $c3line)
+  Beat ('  started from ' + $env:USERPROFILE + ', so its own folder is not its working directory')
+  $c3 = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $c3line) -WorkingDirectory $env:USERPROFILE -RedirectStandardOutput $c3out -RedirectStandardError $c3err -PassThru -NoNewWindow
+  $c3done = $c3.WaitForExit(180000)
+  Beat ('  the copy on its own exited: ' + $c3done + ', exit code ' + $(if ($c3done) { $c3.ExitCode } else { 'still running' }))
+  if (-not $c3done) { Stop-Tree $c3.Id 'the copy run on its own' }
+  Show-TextCapped $c3out 'what the copy on its own printed, verbatim'
+  Show-TextCapped $c3err 'its error stream, verbatim'
+  Beat ('  install folder gone after the copy ran alone: ' + (-not (Test-Path $appDir)))
+  Beat ('  the fixed-name copy after it ran alone is there: ' + (Test-Path $copyPath))
+} else {
+  Beat ('  no working copy at ' + $copyPath + ', so this reading is not available')
+}
+
+Beat '3d: installing again from the package, so everything after this runs on a fresh install'
+$reOut = Join-Path $OutDir 'reinstall-output.txt'
+$reErr = Join-Path $OutDir 'reinstall-error.txt'
+$re = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '" /install lite /quiet')) -RedirectStandardOutput $reOut -RedirectStandardError $reErr -PassThru -NoNewWindow
+$reDone = $re.WaitForExit(300000)
+Beat ('  the second install exited: ' + $reDone + ', exit code ' + $(if ($reDone) { $re.ExitCode } else { 'still running' }))
+if (-not $reDone) { Stop-Tree $re.Id 'the second install' }
+Show-TextCapped $reOut 'what the second install printed, verbatim'
+Show-TextCapped $reErr 'its error stream, verbatim'
+$cfgAfterRe = @(Get-ChildItem $cfgDir -ErrorAction SilentlyContinue)
+Beat ('  [' + $cfgDir + '] after the second install: ' + $cfgAfterRe.Count + ' entries: ' + (($cfgAfterRe | ForEach-Object { $_.Name + ' (' + $_.Length + ' bytes, ' + $_.LastWriteTime.ToString('HH:mm:ss') + ')' }) -join ', '))
+Beat ('  the install folder is back: ' + (Test-Path (Join-Path $appDir 'Ryxo.cmd')))
+
 Beat '4: what landed in the install folder'
 Beat ('  install folder exists: ' + (Test-Path $appDir))
 if (Test-Path $appDir) {
@@ -670,6 +704,7 @@ if ($u) {
   Beat ('  the uninstall launcher exited: ' + $udone + ', exit code ' + $(if ($udone) { $up.ExitCode } else { 'still running' }))
   if (-not $udone) { Stop-Tree $up.Id 'the uninstall launcher' }
   Show-TextCapped $uout 'what the uninstall printed, verbatim'
+  Beat '  its error stream below can only contain the launcher and the copy: the app was started by this script with no redirection, so its own output goes to the job log, not here'
   Show-TextCapped $uerr 'its error stream, verbatim'
   Report-Cwds '8b: right after the uninstall returned' $appDir
 } else {
