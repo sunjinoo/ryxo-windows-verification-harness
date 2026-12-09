@@ -8,7 +8,8 @@ before anything is uploaded. Every line below is a reading, not a claim.
 #>
 param(
   [Parameter(Mandatory = $true)][string]$Root,
-  [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots')
+  [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
+  [switch]$ClearModulePath
 )
 
 $ErrorActionPreference = 'Continue'
@@ -111,9 +112,14 @@ try {
   $probe = & powershell -NoProfile -Command "if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) { 'Get-FileHash available' } else { 'Get-FileHash MISSING' }"
   Beat ('  with the environment this step passes down: ' + ($probe -join ' '))
   $savedModulePath = $env:PSModulePath
-  Remove-Item Env:\PSModulePath -ErrorAction SilentlyContinue
+  if ($ClearModulePath) {
+    Remove-Item Env:\PSModulePath -ErrorAction SilentlyContinue
+    Beat '  PSModulePath removed for this run, which is what a buyer double-clicking Setup gets'
+  } else {
+    Beat '  PSModulePath left exactly as this step has it, nothing cleared'
+  }
   $probe2 = & powershell -NoProfile -Command "if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) { 'Get-FileHash available' } else { 'Get-FileHash MISSING' }"
-  Beat ('  with PSModulePath removed, which is what a buyer double-clicking Setup gets: ' + ($probe2 -join ' '))
+  Beat ('  after that, a child Windows PowerShell sees: ' + ($probe2 -join ' '))
 
   Beat '2b: running Setup.cmd from inside the package, with 1 typed for Lite and Y to start it now, network blocked'
   $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '"')) -RedirectStandardInput $in -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -NoNewWindow
