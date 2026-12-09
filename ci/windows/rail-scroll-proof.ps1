@@ -100,7 +100,7 @@ public static class RS {
   }
 }
 '@
-Add-Type -TypeDefinition $code -ReferencedAssemblies System.Drawing
+Add-Type -TypeDefinition $code
 
 function Shot([string]$name) {
   $sc = [RS]::Screen().Split('x')
