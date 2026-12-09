@@ -95,7 +95,8 @@ Beat '  network before the block:'
 $null = Probe-Network '  github reachable'
 
 $in = Join-Path $env:RUNNER_TEMP 'answers.txt'
-Set-Content -Path $in -Value @('1', 'Y', 'Y') -Encoding ASCII
+$answers = @('1') + @('Y') * 30
+Set-Content -Path $in -Value $answers -Encoding ASCII
 $o = Join-Path $OutDir 'installer-output.txt'
 $e = Join-Path $OutDir 'installer-error.txt'
 $blocked = $false
@@ -123,8 +124,20 @@ try {
 
   Beat '2b: running Setup.cmd from inside the package, with 1 typed for Lite and Y to start it now, network blocked'
   $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '"')) -RedirectStandardInput $in -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -NoNewWindow
-  $done = $p.WaitForExit(900000)
-  Beat ('  Setup exited on its own: ' + $done + ', exit code ' + $(if ($done) { $p.ExitCode } else { 'still running' }))
+  $waited = 0
+  while ((-not $p.HasExited) -and ($waited -lt 300)) {
+    Start-Sleep -Seconds 10
+    $waited = $waited + 10
+    if (($waited % 30) -eq 0) { Beat ('  Setup is still running at ' + $waited + ' s') }
+  }
+  $exitedOnItsOwn = $p.HasExited
+  if (-not $exitedOnItsOwn) {
+    Beat '  Setup did not exit within 300 s, so it is being stopped; a hang is a reading too'
+    try { $p.Kill() } catch { Beat ('  could not stop it: ' + $_.Exception.Message) }
+    Start-Sleep -Seconds 3
+  }
+  $done = $exitedOnItsOwn
+  Beat ('  Setup exited on its own: ' + $done + ', exit code ' + $(if ($p.HasExited) { $p.ExitCode } else { 'not readable' }))
   $installed = Test-Path (Join-Path $appDir 'Ryxo.cmd')
   Beat ('  Ryxo.cmd in the install folder while the network is still blocked: ' + $installed)
   if ($savedModulePath) { $env:PSModulePath = $savedModulePath }
