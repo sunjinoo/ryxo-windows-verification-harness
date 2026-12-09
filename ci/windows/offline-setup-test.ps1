@@ -288,6 +288,8 @@ if ($u) {
 }
 $runAfter = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
 Beat ('  Run key entry named Ryxo: ' + [bool]($runAfter.PSObject.Properties.Name -contains 'Ryxo'))
+$runVal = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Ryxo
+Beat ('  the Run value itself: ' + [string]$runVal)
 
 function Minimise-Consoles {
   $n = 0
@@ -342,47 +344,45 @@ if ($win) {
   Beat '  no java window within 10 s of Setup finishing, so Setup did not leave the app running'
 }
 $cmd = Join-Path $appDir 'Ryxo.cmd'
+$elsewhere = 'C:\Users\runneradmin'
 
-if (-not $win) {
-  Beat '  attempt A: the Start menu shortcut, which is what a buyer double-clicks'
-  if (Test-Path $lnk) {
-    $null = Stop-Dialogs
-    try {
-      $lp = Start-Process -FilePath $lnk -PassThru
-      Beat ('    started the shortcut, pid ' + $lp.Id)
-    } catch {
-      Beat ('    starting the shortcut failed: ' + $_.Exception.Message)
-    }
-    $win = Wait-JavaWindow 45
-    Report-Attempt $win
-  } else {
-    Beat '    no shortcut to start'
+Beat '  attempt A: the Start menu entry, the way a buyer opens it'
+if (Test-Path $lnk) {
+  $null = Stop-Dialogs
+  try {
+    $lp = Start-Process -FilePath $lnk -PassThru
+    Beat ('    started the shortcut, pid ' + $lp.Id + ', working directory comes from the shortcut: ' + $appDir)
+  } catch {
+    Beat ('    starting the shortcut failed: ' + $_.Exception.Message)
   }
+  $winA = Wait-JavaWindow 45
+  Report-Attempt $winA
+  if ($winA -and (-not $win)) { $win = $winA }
+} else {
+  Beat '    no shortcut to start'
 }
 
-if (-not $win -and (Test-Path $cmd)) {
-  Beat '  attempt B: Ryxo.cmd with the working directory the shortcut uses'
+Beat ('  attempt B: the installed launcher with the working directory set to ' + $elsewhere)
+Beat '    this is the condition the old code failed under: the runtime check resolved against the current directory'
+if (Test-Path $cmd) {
   $null = Stop-Dialogs
-  $lp = Start-Process -FilePath $cmd -WorkingDirectory $appDir -PassThru
-  Beat ('    started ' + $cmd + ' from ' + $appDir + ', pid ' + $lp.Id)
-  $win = Wait-JavaWindow 45
-  Report-Attempt $win
+  $lp = Start-Process -FilePath $cmd -WorkingDirectory $elsewhere -PassThru
+  Beat ('    started ' + $cmd + ' from ' + $elsewhere + ', pid ' + $lp.Id)
+  $winB = Wait-JavaWindow 60
+  Report-Attempt $winB
+  if ($winB -and (-not $win)) { $win = $winB }
+} else {
+  Beat ('    no Ryxo.cmd at ' + $cmd)
 }
 
-if (-not $win -and (Test-Path $cmd)) {
-  Beat '  attempt C: Ryxo.cmd from a working directory that is not the install folder'
-  $null = Stop-Dialogs
-  $launchOut = Join-Path $OutDir 'app-launch-output.txt'
-  $launchErr = Join-Path $OutDir 'app-launch-error.txt'
-  $lp = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -RedirectStandardOutput $launchOut -RedirectStandardError $launchErr -PassThru -NoNewWindow
-  Beat ('    started cmd /c ' + $cmd + ' with the current directory ' + (Get-Location) + ', pid ' + $lp.Id)
-  $win = Wait-JavaWindow 45
-  Report-Attempt $win
-  if (-not $win) {
-    Beat ('    the launcher exited: ' + $lp.HasExited + ', exit code ' + $(if ($lp.HasExited) { $lp.ExitCode } else { 'still running' }))
-    Show-Text $launchOut 'what the launcher printed, verbatim'
-    Show-Text $launchErr 'its error stream, verbatim'
-  }
+Beat '  the Add or remove programs entry: what it launches'
+$u = Uninstall-Entry
+if ($u) {
+  Beat ('    DisplayIcon: ' + $u.DisplayIcon)
+  Beat ('    UninstallString: ' + $u.UninstallString)
+  Beat '    it has no launch action of its own; its only action is that uninstall, which step 8 runs'
+} else {
+  Beat '    no Add or remove entry'
 }
 
 $appLog = Join-Path $env:APPDATA 'Ryxo\logs\ryxo.log'
@@ -398,6 +398,11 @@ $minimised = Minimise-Consoles
 Beat ('  console windows minimised for the shot: ' + $minimised)
 Start-Sleep -Seconds 3
 Shot 'installed-running.png'
+if (-not $win) {
+  Beat '  the app did not open, so nothing after this point is attempted'
+  Beat 'done'
+  exit 0
+}
 
 Beat '8: running the uninstall the way Add or remove programs does, with the app running'
 if ($u) {
@@ -427,6 +432,8 @@ Beat ('  start menu shortcut gone: ' + (-not (Test-Path $lnk)))
 Beat ('  add or remove entry gone: ' + (-not (Uninstall-Entry)))
 $runEnd = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
 Beat ('  Run key entry named Ryxo gone: ' + (-not ($runEnd.PSObject.Properties.Name -contains 'Ryxo')))
+$runLeft = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Ryxo
+Beat ('  Run value after removal: [' + [string]$runLeft + ']')
 Beat ('  settings kept [' + $settings + ']: ' + (Test-Path $settings))
 Beat ('  wallpaper now: ' + (Reg-Wallpaper))
 $alive = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' })
@@ -436,6 +443,23 @@ if (Test-Path $instLog) {
   Get-Content $instLog -Tail 25 | ForEach-Object { Beat ('    ' + $_) }
 }
 Beat ('  everything was removed without help: ' + $settled)
+Beat '10: uninstalling again when nothing is installed'
+$pkgSetup = Join-Path $Root 'Setup.cmd'
+Beat ('  the installed Setup.cmd is gone: ' + (-not (Test-Path (Join-Path $appDir 'Setup.cmd'))))
+if (Test-Path $pkgSetup) {
+  $u2out = Join-Path $OutDir 'uninstall2-output.txt'
+  $u2err = Join-Path $OutDir 'uninstall2-error.txt'
+  Beat ('  command: ' + $pkgSetup + ' /uninstall /quiet')
+  $p2 = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $pkgSetup + '" /uninstall /quiet')) -RedirectStandardOutput $u2out -RedirectStandardError $u2err -PassThru -NoNewWindow
+  $d2 = $p2.WaitForExit(120000)
+  Beat ('  it exited: ' + $d2 + ', exit code ' + $(if ($d2) { $p2.ExitCode } else { 'still running' }))
+  Show-Text $u2out 'what it printed, verbatim'
+  Show-Text $u2err 'its error stream, verbatim'
+} else {
+  Beat ('  no Setup.cmd in the package at ' + $pkgSetup)
+}
+Beat ('  install folder still gone: ' + (-not (Test-Path $appDir)))
+Beat ('  wallpaper after both uninstalls: ' + (Reg-Wallpaper))
 Shot 'after-uninstall.png'
 Show-SetupLog 'the log Setup writes, after the uninstall'
 Beat 'done'
