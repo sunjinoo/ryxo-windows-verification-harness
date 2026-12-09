@@ -68,7 +68,17 @@ foreach ($at in ($AtSeconds | Sort-Object)) {
   Beat ("t{0}s: window {1}; rect {2}; painted {3}% of the client area" -f $at, $(if ($m.window -eq 'NONE') { 'NONE' } else { 'present' }), $m.rect, $m.painted_percent)
 }
 $lines = AppLines
-$interesting = @($lines | Where-Object { $_ -cmatch 'starting on|window shown|dashboard|Exception|ERROR|desktop layer' })
+$settingsFile = Join-Path $env:APPDATA 'Ryxo\settings-lite.json'
+if (Test-Path $settingsFile) {
+  Beat "settings the app used [$settingsFile], verbatim:"
+  Get-Content $settingsFile | ForEach-Object { Beat ('  ' + $_) }
+  Copy-Item $settingsFile (Join-Path $OutDir 'settings-lite.json.txt') -Force -ErrorAction SilentlyContinue
+} else {
+  Beat "no settings file at [$settingsFile]"
+}
+$fullLog = Join-Path $OutDir 'app-log-full.txt'
+$lines | Set-Content -Path $fullLog -Encoding UTF8
+$interesting = @($lines | Where-Object { $_ -cmatch 'starting on|window shown|dashboard|Exception|ERROR|desktop layer|settings loaded|background' })
 Beat "app log lines of interest ($($interesting.Count)):"
 $interesting | Select-Object -Last 25 | ForEach-Object { Beat ('  ' + $_) }
 $result | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $OutDir 'plain-start.json') -Encoding UTF8

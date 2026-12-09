@@ -82,10 +82,25 @@ function Save-Desktop([string]$name) {
 $settingsDir = Join-Path $env:APPDATA 'Ryxo'
 New-Item -ItemType Directory -Force -Path $settingsDir | Out-Null
 $settingsFile = Join-Path $settingsDir 'settings-lite.json'
-@{ ui = @{ closeToTray = $false } } | ConvertTo-Json -Depth 5 | Set-Content -Path $settingsFile -Encoding UTF8
 $R.settings_file = $settingsFile
-$R.settings_written = @(Get-Content $settingsFile)
-Beat "  settings written to [$settingsFile]: $($R.settings_written -join ' ')"
+if (Test-Path $settingsFile) {
+  $R.settings_before = @(Get-Content $settingsFile)
+  Beat "  settings before this script touched them [$settingsFile], verbatim:"
+  $R.settings_before | ForEach-Object { Beat ('    ' + $_) }
+} else {
+  Beat "  no settings file yet at [$settingsFile]"
+}
+# Merge, never replace: a settings file carrying only closeToTray would switch the desktop layer off by omission and
+# then a skipped wallpaper call would look like a missing one.
+$cfg = $null
+if (Test-Path $settingsFile) { try { $cfg = Get-Content $settingsFile -Raw | ConvertFrom-Json } catch { $cfg = $null } }
+if (-not $cfg) { $cfg = New-Object psobject }
+if (-not ($cfg.PSObject.Properties.Name -contains 'ui')) { $cfg | Add-Member -NotePropertyName ui -NotePropertyValue (New-Object psobject) -Force }
+$cfg.ui | Add-Member -NotePropertyName closeToTray -NotePropertyValue $false -Force
+$cfg | ConvertTo-Json -Depth 10 | Set-Content -Path $settingsFile -Encoding UTF8
+$R.settings_after = @(Get-Content $settingsFile)
+Beat "  settings now [$settingsFile], verbatim:"
+$R.settings_after | ForEach-Object { Beat ('    ' + $_) }"
 
 $cmd = Join-Path $Root 'Ryxo.cmd'
 $java = Join-Path $Root 'runtime\bin\java.exe'
