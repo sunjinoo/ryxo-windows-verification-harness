@@ -22,7 +22,7 @@ on:
         description: 'layer, marked, or arabic'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline]
         default: layer
 
 permissions:
@@ -77,6 +77,14 @@ jobs:
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/wallpaper-test.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: Setup.cmd from inside the package, installed with the network blocked
+        if: ${{ inputs.job == 'offline' }}
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          ./ci/windows/offline-setup-test.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
       - name: The installer, driven by input, then its own uninstall
         if: ${{ inputs.job == 'installer' }}

@@ -1,0 +1,224 @@
+<#
+Setup.cmd inside the package, installed with the network genuinely gone.
+
+The requirement this proves is the one written down: each edition is one self-contained download, and Setup installs from
+the copy it sits in, with no download at install time. So the install runs with all outbound traffic blocked at the
+firewall, the block is proven by a request that fails while it is on, and the network is restored in a finally block
+before anything is uploaded. Every line below is a reading, not a claim.
+#>
+param(
+  [Parameter(Mandatory = $true)][string]$Root,
+  [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots')
+)
+
+$ErrorActionPreference = 'Continue'
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$Hb = Join-Path $OutDir 'heartbeat.txt'
+
+function Beat([string]$m) {
+  $line = '[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m
+  Add-Content -Path $Hb -Value $line
+  Write-Host $line
+}
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);'
+
+function Shot([string]$name) {
+  $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size)
+  $p = Join-Path $OutDir $name
+  $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose()
+  $bmp.Dispose()
+  Beat ('  captured ' + $p)
+}
+
+function Reg-Wallpaper {
+  $k = Get-ItemProperty 'HKCU:\Control Panel\Desktop' -ErrorAction SilentlyContinue
+  return [string]$k.WallPaper
+}
+
+function Uninstall-Entry {
+  $p = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ryxo'
+  if (-not (Test-Path $p)) { return $null }
+  return Get-ItemProperty $p -ErrorAction SilentlyContinue
+}
+
+function Show-Text([string]$path, [string]$label) {
+  if (-not (Test-Path $path)) { Beat ('  ' + $label + ': no file at ' + $path); return }
+  $raw = Get-Content $path -Raw
+  if ($null -eq $raw) { $raw = '' }
+  $clean = $raw -replace "$([char]27)\[[0-9;]*[A-Za-z]", ''
+  Beat ('  ' + $label + ':')
+  $clean -split '\r?\n' | ForEach-Object { Beat ('    ' + $_) }
+}
+
+function Probe-Network([string]$label) {
+  $ok = $false
+  $detail = ''
+  try {
+    $r = Invoke-WebRequest -Uri 'https://api.github.com/zen' -TimeoutSec 12 -UseBasicParsing
+    $ok = $true
+    $detail = 'HTTP ' + $r.StatusCode + ' ' + $r.Content
+  } catch {
+    $detail = $_.Exception.Message
+  }
+  Beat ('  ' + $label + ': reachable=' + $ok + ' (' + $detail + ')')
+  return $ok
+}
+
+$appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
+$lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Ryxo.lnk'
+$settings = Join-Path $env:APPDATA 'Ryxo\settings-lite.json'
+$pidFile = Join-Path $env:APPDATA 'Ryxo\desktop-layer.pid'
+$instLog = Join-Path $env:LOCALAPPDATA 'Ryxo-install.log'
+$setup = Join-Path $Root 'Setup.cmd'
+
+Beat '0: the package we are installing from, and the machine before anything runs'
+Beat ('  package root: ' + $Root)
+Beat ('  Setup.cmd present in the package: ' + (Test-Path $setup))
+if (Test-Path $setup) {
+  Beat ('  Setup.cmd bytes: ' + (Get-Item $setup).Length + ', sha256 ' + (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower())
+}
+Beat ('  install folder exists: ' + (Test-Path $appDir))
+Beat ('  start menu shortcut exists: ' + (Test-Path $lnk))
+Beat ('  add or remove entry exists: ' + [bool](Uninstall-Entry))
+Beat ('  wallpaper: ' + (Reg-Wallpaper))
+$runBefore = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+Beat ('  Run key entry named Ryxo: ' + [bool]($runBefore.PSObject.Properties.Name -contains 'Ryxo'))
+Beat '  network before the block:'
+$null = Probe-Network '  github reachable'
+
+$in = Join-Path $env:RUNNER_TEMP 'answers.txt'
+Set-Content -Path $in -Value @('1', 'Y', 'Y') -Encoding ASCII
+$o = Join-Path $OutDir 'installer-output.txt'
+$e = Join-Path $OutDir 'installer-error.txt'
+$blocked = $false
+$installed = $false
+try {
+  Beat '1: blocking all outbound traffic at the firewall'
+  Set-NetFirewallProfile -Profile Domain, Public, Private -DefaultOutboundAction Block -ErrorAction Stop
+  $blocked = $true
+  Start-Sleep -Seconds 2
+  Beat '  network with the block on (this request has to fail for the install to prove anything):'
+  $still = Probe-Network '  github reachable'
+
+  Beat '2: running Setup.cmd from inside the package, with 1 typed for Lite and Y to start it now, network blocked'
+  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '"')) -RedirectStandardInput $in -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -NoNewWindow
+  $done = $p.WaitForExit(900000)
+  Beat ('  Setup exited on its own: ' + $done + ', exit code ' + $(if ($done) { $p.ExitCode } else { 'still running' }))
+  $installed = Test-Path (Join-Path $appDir 'Ryxo.cmd')
+  Beat ('  Ryxo.cmd in the install folder while the network is still blocked: ' + $installed)
+} finally {
+  Beat '3: restoring the network'
+  Set-NetFirewallProfile -Profile Domain, Public, Private -DefaultOutboundAction Allow -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 3
+  $back = Probe-Network '  github reachable again'
+  Beat ('  the block was on for the whole install: ' + $blocked + '; the network is back: ' + $back)
+}
+
+Show-Text $o 'what Setup printed, verbatim'
+Show-Text $e 'its error stream, verbatim'
+if (Test-Path $instLog) {
+  Beat ('  install log [' + $instLog + '], verbatim:')
+  Get-Content $instLog | ForEach-Object { Beat ('    ' + $_) }
+}
+
+Beat '4: what landed in the install folder'
+Beat ('  install folder exists: ' + (Test-Path $appDir))
+if (Test-Path $appDir) {
+  $files = @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue)
+  Beat ('  files under it: ' + $files.Count)
+  Get-ChildItem $appDir -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($_.PSIsContainer) { Beat ('    ' + $_.Name + '\') } else { Beat ('    ' + $_.Name + ' (' + $_.Length + ' bytes)') }
+  }
+  Beat ('  Ryxo.cmd present: ' + (Test-Path (Join-Path $appDir 'Ryxo.cmd')))
+  $ed = Join-Path $appDir 'installed-edition.txt'
+  if (Test-Path $ed) { Beat ('  installed-edition.txt: ' + ((Get-Content $ed) -join ' ')) }
+  Beat ('  Setup.cmd copied into the folder: ' + (Test-Path (Join-Path $appDir 'Setup.cmd')))
+}
+
+Beat '5: the start menu entry'
+Beat ('  shortcut exists: ' + (Test-Path $lnk))
+if (Test-Path $lnk) {
+  $sh = New-Object -ComObject WScript.Shell
+  $sc = $sh.CreateShortcut($lnk)
+  Beat ('    target: ' + $sc.TargetPath)
+  Beat ('    arguments: ' + $sc.Arguments)
+  Beat ('    working directory: ' + $sc.WorkingDirectory)
+  Beat ('    icon: ' + $sc.IconLocation)
+}
+
+Beat '6: the add or remove entry'
+$u = Uninstall-Entry
+if ($u) {
+  Beat ('    DisplayName: ' + $u.DisplayName)
+  Beat ('    DisplayVersion: ' + $u.DisplayVersion)
+  Beat ('    Publisher: ' + $u.Publisher)
+  Beat ('    InstallLocation: ' + $u.InstallLocation)
+  Beat ('    DisplayIcon: ' + $u.DisplayIcon)
+  Beat ('    UninstallString: ' + $u.UninstallString)
+} else {
+  Beat '    nothing under HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ryxo'
+}
+$runAfter = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+Beat ('  Run key entry named Ryxo: ' + [bool]($runAfter.PSObject.Properties.Name -contains 'Ryxo'))
+
+Beat '7: the app Setup started'
+$win = $null
+for ($i = 0; $i -lt 40; $i++) {
+  $win = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'Ryxo*' } | Select-Object -First 1
+  if ($win) { break }
+  Start-Sleep -Seconds 2
+}
+if ($win) { Beat ('  window: ' + $win.Id + '|' + $win.MainWindowTitle + '|' + $win.ProcessName) } else { Beat '  no Ryxo window appeared within 80 s' }
+if (Test-Path $pidFile) { Beat ('  desktop-layer.pid: ' + ((Get-Content $pidFile) -join ' ')) } else { Beat '  desktop-layer.pid: not present' }
+Beat ('  wallpaper while it runs: ' + (Reg-Wallpaper))
+$console = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'hosted-compute-agent*' } | Select-Object -First 1
+if ($console) { $null = [W.U]::ShowWindow($console.MainWindowHandle, 6); Beat '  runner console minimised for the shot' }
+Start-Sleep -Seconds 2
+Shot 'installed-running.png'
+
+Beat '8: running the uninstall the way Add or remove programs does, with the app running'
+if ($u) {
+  $us = [string]$u.UninstallString
+  Beat ('  command: ' + $us)
+  $uout = Join-Path $OutDir 'uninstall-output.txt'
+  $uerr = Join-Path $OutDir 'uninstall-error.txt'
+  $uin = Join-Path $env:RUNNER_TEMP 'uninstall-answers.txt'
+  Set-Content -Path $uin -Value @('Y') -Encoding ASCII
+  $up = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $us) -RedirectStandardInput $uin -RedirectStandardOutput $uout -RedirectStandardError $uerr -PassThru -NoNewWindow
+  $udone = $up.WaitForExit(300000)
+  Beat ('  the uninstall launcher exited: ' + $udone + ', exit code ' + $(if ($udone) { $up.ExitCode } else { 'still running' }))
+  Show-Text $uout 'what the uninstall printed, verbatim'
+  Show-Text $uerr 'its error stream, verbatim'
+} else {
+  Beat '  no UninstallString to run'
+}
+
+Beat '9: what the uninstall left behind'
+$settled = $false
+for ($i = 0; $i -lt 60; $i++) {
+  if ((-not (Test-Path $appDir)) -and (-not (Test-Path $lnk)) -and (-not (Uninstall-Entry))) { $settled = $true; break }
+  Start-Sleep -Seconds 3
+}
+Beat ('  install folder gone: ' + (-not (Test-Path $appDir)))
+Beat ('  start menu shortcut gone: ' + (-not (Test-Path $lnk)))
+Beat ('  add or remove entry gone: ' + (-not (Uninstall-Entry)))
+$runEnd = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+Beat ('  Run key entry named Ryxo gone: ' + (-not ($runEnd.PSObject.Properties.Name -contains 'Ryxo')))
+Beat ('  settings kept [' + $settings + ']: ' + (Test-Path $settings))
+Beat ('  wallpaper now: ' + (Reg-Wallpaper))
+$alive = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' })
+Beat ('  java processes still running: ' + $alive.Count)
+if (Test-Path $instLog) {
+  Beat ('  install log after the uninstall, last 25 lines:')
+  Get-Content $instLog -Tail 25 | ForEach-Object { Beat ('    ' + $_) }
+}
+Beat ('  everything was removed without help: ' + $settled)
+Shot 'after-uninstall.png'
+Beat 'done'
