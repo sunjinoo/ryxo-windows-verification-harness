@@ -141,7 +141,7 @@ function Read-LaunchDebug([string]$label) {
     $c | ForEach-Object { Beat ('      ' + $_) }
     return $c
   }
-  Beat "    $label: no ryxo-launch-debug.txt in [$(Get-PublicDir)]"
+  Beat "    ${label}: no ryxo-launch-debug.txt in [$(Get-PublicDir)]"
   return @()
 }
 
