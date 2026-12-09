@@ -318,6 +318,25 @@ if (Test-Path $appLog) {
 }
 if ($m1 -gt 0) { Beat '  RESULT: the click opened the theme detail' } else { Beat '  RESULT: the click did not open the theme detail' }
 
+Beat 'C4b: if that did not open it, try the other ways a person could click the same card'
+$ways = @()
+$ways += @{ n = 'a second single click on the same point'; x = $cx; y = $cy; d = $false }
+$ways += @{ n = 'a double click on the same point'; x = $cx; y = $cy; d = $true }
+$ways += @{ n = 'a single click 30 px right and 20 px down inside the mockup'; x = ($cx + 30); y = ($cy + 20); d = $false }
+if ($card) { $ways += @{ n = 'a single click on the card name text'; x = ($card.X + [int]($card.W / 2)); y = ($card.Y + $card.H - 8); d = $false } }
+foreach ($w in $ways) {
+  if ($m1 -gt 0) { break }
+  [DS]::Click($w.x, $w.y)
+  if ($w.d) { Start-Sleep -Milliseconds 120; [DS]::Click($w.x, $w.y) }
+  Start-Sleep -Seconds 4
+  $ee = @(Get-Elements); $mm = Detail-Markers $ee
+  Beat ('  ' + $w.n + ' at ' + $w.x + ',' + $w.y + ': detail markers ' + $mm + ', elements ' + $ee.Count)
+  if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Select-Object -Last 4)) { Beat ('    log: ' + $l) } }
+  if ($mm -gt 0) { Beat ('  RESULT: ' + $w.n + ' opened the theme detail'); $m1 = $mm }
+}
+Shot ('clickpath-' + $Edition + '-2b-after-ways.png')
+if ($m1 -eq 0) { Beat '  RESULT: none of those clicks opened the theme detail on this edition' }
+
 Beat 'C5: the Theme Studio page, everything on it, from a fresh start'
 foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
 Start-Sleep -Seconds 3
