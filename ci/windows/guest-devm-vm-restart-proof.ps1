@@ -73,12 +73,53 @@ if ($vhdx.Count -eq 0) { Beat '  there is no vhdx in the archive, so there is no
 $disk = $vhdx[0].FullName
 Beat ('  the guest disk: ' + $disk + ', ' + [math]::Round($vhdx[0].Length / 1GB, 1) + ' GB on disk')
 
+Beat 'V2b: give the account a password inside my own copy of the disk, before its first boot, because Microsoft ships this image with no password and PowerShell Direct refuses a blank one'
+$mountedHere = $false
+try {
+  $vhd = Mount-VHD -Path $disk -Passthru -ErrorAction Stop
+  $mountedHere = $true
+  Start-Sleep -Seconds 4
+  $pt = @(Get-Disk -Number $vhd.DiskNumber | Get-Partition | Where-Object { $_.Size -gt 20GB } | Sort-Object Size -Descending) | Select-Object -First 1
+  if (-not $pt) { throw 'no partition larger than 20 GB was found on the guest disk' }
+  Beat ('  the largest partition on the guest disk: number ' + $pt.PartitionNumber + ', ' + [math]::Round($pt.Size / 1GB, 1) + ' GB')
+  $letter = $pt.DriveLetter
+  if (-not $letter -or $letter -eq [char]0) {
+    $free = @('R','S','T','U','V','W','X','Y','Z') | Where-Object { -not (Test-Path ($_ + ':\')) } | Select-Object -First 1
+    Set-Partition -DiskNumber $vhd.DiskNumber -PartitionNumber $pt.PartitionNumber -NewDriveLetter $free -ErrorAction Stop
+    Start-Sleep -Seconds 3
+    $letter = (Get-Partition -DiskNumber $vhd.DiskNumber -PartitionNumber $pt.PartitionNumber).DriveLetter
+    Beat ('  the partition had no letter, so it was given ' + $letter)
+  }
+  $root = [string]$letter + ':\'
+  Beat ('  the Windows volume is ' + $root + '; the SAM is there: ' + (Test-Path ($root + 'Windows\System32\config\SAM')))
+  $startup = Join-Path ($root + 'ProgramData\Microsoft\Windows\Start Menu\Programs\Startup') 'ryxo-guest-setup.cmd'
+  New-Item -ItemType Directory -Force -Path (Split-Path $startup) | Out-Null
+  $lines = @()
+  $lines += '@echo off'
+  $lines += 'net user ' + $GuestUser + ' "' + $GuestPass + '"'
+  $lines += 'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" /v AutoAdminLogon /t REG_SZ /d 1 /f'
+  $lines += 'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" /v DefaultUserName /t REG_SZ /d ' + $GuestUser + ' /f'
+  $lines += 'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" /v DefaultPassword /t REG_SZ /d "' + $GuestPass + '" /f'
+  $lines += 'echo ready %DATE% %TIME% > C:\ryxo-guest-ready.txt'
+  $lines += 'del "%~f0"'
+  Set-Content -Path $startup -Value $lines -Encoding ascii
+  Beat ('  wrote the startup script ' + $startup + ', ' + (Get-Item $startup).Length + ' bytes; it sets the password for ' + $GuestUser + ', turns autologon on, writes C:\ryxo-guest-ready.txt and deletes itself')
+  Dismount-VHD -Path $disk -ErrorAction Stop
+  $mountedHere = $false
+  Beat '  the disk was dismounted again, ready to boot'
+} catch {
+  Beat ('  the disk could not be prepared offline: ' + $_.Exception.Message.Split([Environment]::NewLine)[0])
+} finally {
+  if ($mountedHere) { try { Dismount-VHD -Path $disk -ErrorAction SilentlyContinue } catch { } }
+}
+
 Beat 'V3: the guest itself, from the image Microsoft shipped'
 $vm = 'ryxo-guest-vm'
 Remove-VM -Name $vm -Force -ErrorAction SilentlyContinue
 $gen = 1
 try {
   New-VM -Name $vm -MemoryStartupBytes 8GB -VHDPath $disk -Generation 2 -SwitchName ((Get-VMSwitch | Select-Object -First 1).Name) -ErrorAction Stop | Out-Null
+  $gen = 2
   Beat '  a generation 2 guest was created from the image'
 } catch {
   Beat ('  generation 2 failed: ' + $_.Exception.Message.Split([Environment]::NewLine)[0] + '; trying generation 1')
