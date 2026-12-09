@@ -179,9 +179,34 @@ public static class DS {
     }
     return string.Join(" | ", found.ToArray());
   }
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+  public static bool Focus(long h) { return SetForegroundWindow(new IntPtr(h)); }
+  public static void WheelOne(int x, int y, int dir) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(200);
+    mouse_event(0x0800, 0, 0, (dir < 0 ? -120 : 120), IntPtr.Zero);
+  }
+  private static List<string> allw;
+  private static bool AllCb(IntPtr h, IntPtr l) {
+    StringBuilder c = new StringBuilder(256); GetClassNameW(h, c, 256);
+    StringBuilder t = new StringBuilder(256); GetWindowTextW(h, t, 256);
+    int pid; GetWindowThreadProcessId(h, out pid);
+    RECT r; GetWindowRect(h, out r);
+    long style = GetWindowLongPtr(h, -16).ToInt64();
+    long ex = GetWindowLongPtr(h, -20).ToInt64();
+    allw.Add(h.ToInt64() + "|" + pid + "|" + c.ToString() + "|" + t.ToString() + "|" + r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom + "|" + style.ToString("X8") + "|" + ex.ToString("X8") + "|" + (IsWindowVisible(h) ? "visible" : "hidden"));
+    return true;
+  }
+  public static string[] AllWindows() {
+    allw = new List<string>();
+    EnumWindows(new EnumProc(AllCb), IntPtr.Zero);
+    return allw.ToArray();
+  }
 }
 '@
 Add-Type -TypeDefinition $code -Language CSharp -ErrorAction SilentlyContinue
+try { $null = [DS]::Screen(); Beat ('  the win32 helper compiled: the screen reads ' + [DS]::Screen()) } catch { Beat ('  the win32 helper did NOT compile: ' + $_.Exception.Message) }
 
 function Shot([string]$name) {
   $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -294,29 +319,6 @@ function Get-ScrollFacts {
     }
   } catch { Beat ('  the scroll facts could not be read: ' + $_.Exception.Message) }
   return $out
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
-  public static bool Focus(long h) { return SetForegroundWindow(new IntPtr(h)); }
-  public static void WheelOne(int x, int y, int dir) {
-    SetCursorPos(x, y);
-    System.Threading.Thread.Sleep(200);
-    mouse_event(0x0800, 0, 0, (dir < 0 ? -120 : 120), IntPtr.Zero);
-  }
-  private static List<string> allw;
-  private static bool AllCb(IntPtr h, IntPtr l) {
-    StringBuilder c = new StringBuilder(256); GetClassNameW(h, c, 256);
-    StringBuilder t = new StringBuilder(256); GetWindowTextW(h, t, 256);
-    int pid; GetWindowThreadProcessId(h, out pid);
-    RECT r; GetWindowRect(h, out r);
-    long style = GetWindowLongPtr(h, -16).ToInt64();
-    long ex = GetWindowLongPtr(h, -20).ToInt64();
-    allw.Add(h.ToInt64() + "|" + pid + "|" + c.ToString() + "|" + t.ToString() + "|" + r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom + "|" + style.ToString("X8") + "|" + ex.ToString("X8") + "|" + (IsWindowVisible(h) ? "visible" : "hidden"));
-    return true;
-  }
-  public static string[] AllWindows() {
-    allw = new List<string>();
-    EnumWindows(new EnumProc(AllCb), IntPtr.Zero);
-    return allw.ToArray();
   }
 }
 
