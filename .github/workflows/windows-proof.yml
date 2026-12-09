@@ -1,0 +1,95 @@
+name: windows-proof
+
+# One RYXO Windows package, tested on a GitHub-hosted Windows runner. No application source lives in this repository:
+# the package arrives as a download, and the scripts here only start it, read its log and capture the screen.
+#
+# The runner gives a real interactive desktop session (Progman present, real icons, a taskbar), which is what the
+# desktop-layer evidence needs; a service session would have no desktop at all.
+
+on:
+  workflow_dispatch:
+    inputs:
+      package_url:
+        description: 'URL of the Windows package zip to test'
+        required: true
+        type: string
+      package_sha256:
+        description: 'SHA-256 the zip must match (empty to skip the check)'
+        required: false
+        type: string
+        default: ''
+      job:
+        description: 'layer, marked, or arabic'
+        required: true
+        type: choice
+        options: [layer, marked, arabic]
+        default: layer
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ inputs.job }} on the downloaded package
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the package and check its hash
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $zip = Join-Path $env:RUNNER_TEMP 'ryxo-package.zip'
+          Invoke-WebRequest -Uri '${{ inputs.package_url }}' -OutFile $zip -MaximumRetryCount 3
+          "bytes:  $((Get-Item $zip).Length)"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "sha256: $hash"
+          $want = '${{ inputs.package_sha256 }}'.Trim().ToLower()
+          if ($want -and $hash -ne $want) { throw "hash mismatch: expected $want, got $hash" }
+          if (-not $want) { "no hash was given, so this run proves nothing about which bytes were tested" }
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          Expand-Archive -Path $zip -DestinationPath $root -Force
+          $arabic = -join ([char[]]@(0x0645, 0x062C, 0x0644, 0x062F, 0x0020, 0x062C, 0x062F, 0x064A, 0x062F))
+          $ar = Join-Path $env:RUNNER_TEMP "$arabic\pkg"
+          New-Item -ItemType Directory -Force -Path $ar | Out-Null
+          Expand-Archive -Path $zip -DestinationPath $ar -Force
+          "plain:  [$root] $(@(Get-ChildItem $root -Recurse -File).Count) files"
+          "arabic: [$ar] $(@(Get-ChildItem $ar -Recurse -File).Count) files"
+          if (-not (Test-Path (Join-Path $root 'Ryxo.cmd'))) { throw 'the zip has no Ryxo.cmd at its root' }
+
+      - name: The layer's own scene, the placement line, the two plain starts
+        if: ${{ inputs.job == 'layer' }}
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          $arabic = -join ([char[]]@(0x0645, 0x062C, 0x0644, 0x062F, 0x0020, 0x062C, 0x062F, 0x064A, 0x062F))
+          $ar = Join-Path $env:RUNNER_TEMP "$arabic\pkg"
+          ./ci/windows/layer-capture.ps1 -Root $root -ArabicRoot $ar -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: A first start of a copy that carries mark-of-the-web, watched every 10 s
+        if: ${{ inputs.job == 'marked' }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          ./ci/windows/motw-watch.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: Why an Arabic-named folder fails, if it does
+        if: ${{ inputs.job == 'arabic' }}
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          $arabic = -join ([char[]]@(0x0645, 0x062C, 0x0644, 0x062F, 0x0020, 0x062C, 0x062F, 0x064A, 0x062F))
+          $ar = Join-Path $env:RUNNER_TEMP "$arabic\pkg"
+          ./ci/windows/diag-arabic.ps1 -Root $ar -ControlRoot $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-${{ inputs.job }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn
