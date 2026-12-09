@@ -109,7 +109,7 @@ try {
 
   Beat '2: what the Windows PowerShell a child process gets can see, before and after clearing PSModulePath'
   $probe = & powershell -NoProfile -Command "if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) { 'Get-FileHash available' } else { 'Get-FileHash MISSING' }"
-  Beat ('  with this step\'s environment: ' + ($probe -join ' '))
+  Beat ('  with the environment this step passes down: ' + ($probe -join ' '))
   $savedModulePath = $env:PSModulePath
   Remove-Item Env:\PSModulePath -ErrorAction SilentlyContinue
   $probe2 = & powershell -NoProfile -Command "if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) { 'Get-FileHash available' } else { 'Get-FileHash MISSING' }"
