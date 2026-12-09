@@ -52,7 +52,7 @@ jobs:
   test:
     name: ${{ inputs.job }} on the downloaded package
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 
@@ -146,10 +146,54 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/desktop-layer-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
+      - name: The app's own OS reading, against the registry it reads
+        if: ${{ inputs.job == 'offline-quiet' }}
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $k = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+          "registry ProductName:    $($k.ProductName)"
+          "registry DisplayVersion: $($k.DisplayVersion)"
+          "registry CurrentBuild:   $($k.CurrentBuild)"
+          "registry UBR:            $($k.UBR)"
+          "registry EditionID:      $($k.EditionID)"
+          $log = Join-Path $env:APPDATA 'Ryxo\logs\ryxo.log'
+          "app log: $log"
+          "app log present: $(Test-Path $log)"
+          if (Test-Path $log) {
+            "app log bytes: $((Get-Item $log).Length)"
+            $lines = @(Get-Content $log -ErrorAction SilentlyContinue)
+            "app log lines: $($lines.Count)"
+            $start = @($lines | Where-Object { $_ -match 'starting on' })
+            "lines containing 'starting on': $($start.Count)"
+            foreach ($l in $start) { "app line, verbatim: $l" }
+            if ($start.Count -gt 0) {
+              $last = [string]$start[-1]
+              "the last app line contains DisplayVersion $($k.DisplayVersion): $($last.Contains([string]$k.DisplayVersion))"
+              "the last app line contains CurrentBuild $($k.CurrentBuild): $($last.Contains([string]$k.CurrentBuild))"
+              "the last app line contains ProductName '$($k.ProductName)': $($last.Contains([string]$k.ProductName))"
+              "the last app line contains 'Windows Server 2022': $($last.Contains('Windows Server 2022'))"
+            }
+            "every app log line mentioning Windows, 24H2 or a build number, verbatim:"
+            $hit = @($lines | Where-Object { $_ -match 'Windows|24H2|26100' })
+            "  matching lines: $($hit.Count)"
+            $from = [math]::Max(0, $hit.Count - 30)
+            for ($i = $from; $i -lt $hit.Count; $i++) { "  $($hit[$i])" }
+          }
+
+      - name: 'Lite edition: the same four removal methods, side by side with Max and Infinity'
+        if: ${{ inputs.job == 'offline-quiet' }}
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          ./ci/windows/edition-proof.ps1 -Root $root -Edition lite -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
       - name: 'Max edition: install, launch, uninstall, install again'
         if: ${{ inputs.job == 'offline-quiet' && inputs.package_url_max != '' }}
         shell: pwsh
-        timeout-minutes: 20
+        timeout-minutes: 25
         run: |
           $ProgressPreference = 'SilentlyContinue'
           $zip = Join-Path $env:RUNNER_TEMP 'ryxo-max.zip'
@@ -169,7 +213,7 @@ jobs:
       - name: 'Infinity edition: install, launch, uninstall, install again'
         if: ${{ inputs.job == 'offline-quiet' && inputs.package_url_infinity != '' }}
         shell: pwsh
-        timeout-minutes: 20
+        timeout-minutes: 25
         run: |
           $ProgressPreference = 'SilentlyContinue'
           $zip = Join-Path $env:RUNNER_TEMP 'ryxo-infinity.zip'
