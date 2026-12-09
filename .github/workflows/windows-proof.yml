@@ -22,7 +22,7 @@ on:
         description: 'layer, marked, or arabic'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper]
+        options: [layer, plain, marked, arabic, wallpaper, installer]
         default: layer
 
 permissions:
@@ -37,6 +37,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Download the package and check its hash
+        if: ${{ inputs.job != 'installer' }}
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
@@ -76,6 +77,13 @@ jobs:
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/wallpaper-test.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: The installer, driven by input, then its own uninstall
+        if: ${{ inputs.job == 'installer' }}
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          ./ci/windows/installer-test.ps1 -Url '${{ inputs.package_url }}' -Sha256 '${{ inputs.package_sha256 }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
       - name: Does the plain start paint its dashboard, at 3, 10 and 25 seconds
         if: ${{ inputs.job == 'plain' }}
