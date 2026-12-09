@@ -148,7 +148,7 @@ function Read-LaunchDebug([string]$label) {
 $repA = @()
 for ($n = 1; $n -le 2; $n++) {
   Clear-Logs
-  Beat "A$n: starting Ryxo.cmd from the Arabic path, as a double-click does (start $n of 2)"
+  Beat "A${n}: starting Ryxo.cmd from the Arabic path, as a double-click does (start $n of 2)"
   $ticks = Watch-Start $Root ("arabic{0}" -f $n) $StartSeconds
   $R["start{0}_ticks" -f $n] = $ticks
   $w = Get-RyxoWindow
