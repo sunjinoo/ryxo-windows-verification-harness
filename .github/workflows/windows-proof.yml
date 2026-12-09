@@ -138,7 +138,7 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/offline-setup-test.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Quiet
 
-      - name: The desktop layer on the real desktop: taskbar, forced kill, tray, GPU, monitors
+      - name: 'The desktop layer on the real desktop: taskbar, forced kill, tray, GPU, monitors'
         if: ${{ inputs.job == 'offline-quiet' }}
         shell: pwsh
         timeout-minutes: 20
@@ -146,7 +146,7 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/desktop-layer-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
-      - name: Max edition: install, launch, uninstall, install again
+      - name: 'Max edition: install, launch, uninstall, install again'
         if: ${{ inputs.job == 'offline-quiet' && inputs.package_url_max != '' }}
         shell: pwsh
         timeout-minutes: 20
@@ -166,7 +166,7 @@ jobs:
           "extracted: $(@(Get-ChildItem $root -Recurse -File).Count) files"
           ./ci/windows/edition-proof.ps1 -Root $root -Edition max -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
-      - name: Infinity edition: install, launch, uninstall, install again
+      - name: 'Infinity edition: install, launch, uninstall, install again'
         if: ${{ inputs.job == 'offline-quiet' && inputs.package_url_infinity != '' }}
         shell: pwsh
         timeout-minutes: 20
