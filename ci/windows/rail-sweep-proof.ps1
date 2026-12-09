@@ -401,10 +401,21 @@ foreach ($sz in ($Sizes -split ',')) {
   $t = 0
   while ($t -lt 60) { Start-Sleep -Seconds 1; $t = $t + 1; $aw = App-Window; if ($aw -ne '') { break } }
   if ($aw -eq '') { Beat '  no app window appeared within 60 s'; continue }
+  Beat ('  the window handle exists after ' + $t + ' s; now waiting for the app itself to say the window is shown, so a notch cannot land in the middle of its startup')
+  $tw = 0
+  $shown = $false
+  while ($tw -lt 120) {
+    Start-Sleep -Seconds 1; $tw = $tw + 1
+    if (Test-Path $log) {
+      $hits = @(Select-String -Path $log -Pattern 'window shown|RAILGEOM settled|RAILGEOM startup' -ErrorAction SilentlyContinue)
+      if ($hits.Count -ge 2) { $shown = $true; break }
+    }
+  }
+  Beat ('  the app said its window was shown after ' + $tw + ' s more: ' + $shown)
   $q = $aw.Split('|'); $r = $q[4].Split(',')
   $left = [int]$r[0]; $top = [int]$r[1]; $right = [int]$r[2]; $bottom = [int]$r[3]
   Beat ('  the app window after ' + $t + ' s: hwnd ' + $q[0] + ', pid ' + $q[1] + ', rect ' + $q[4])
-  Start-Sleep -Seconds 8
+  Start-Sleep -Seconds 4
   $aw2 = App-Window
   if ($aw2 -ne '') {
     $q2 = $aw2.Split('|'); $r2 = $q2[4].Split(',')

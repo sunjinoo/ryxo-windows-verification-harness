@@ -32,10 +32,16 @@ Beat ('  host: ' + $k.ProductName + ' build ' + $k.CurrentBuild + '.' + $k.UBR +
 foreach ($d in Get-PSDrive -PSProvider FileSystem) {
   if ($d.Free -ne $null) { Beat ('  drive ' + $d.Name + ': free ' + [math]::Round($d.Free / 1GB, 1) + ' GB') }
 }
-$work = 'C:\ryxo-vm'
+$best = $null
+foreach ($d in Get-PSDrive -PSProvider FileSystem) {
+  if ($d.Free -eq $null) { continue }
+  if ($best -eq $null -or $d.Free -gt $best.Free) { $best = $d }
+}
+if ($best -eq $null) { Beat '  no writable volume was found, so the image has nowhere to go'; Beat 'done'; exit 0 }
+$work = $best.Name + ':\ryxo-vm'
 New-Item -ItemType Directory -Force -Path $work | Out-Null
-$freeC = [math]::Round((Get-PSDrive -Name C).Free / 1GB, 1)
-Beat ('  the image needs about 65 GB on C: (a 23 GB zip and a 40 GB disk); C: has ' + $freeC + ' GB free')
+Beat ('  the image needs about 65 GB on one volume (a 23 GB zip and the unpacked disk); the volume with the most free space is ' + $best.Name + ': with ' + [math]::Round($best.Free / 1GB, 1) + ' GB, so the image goes to ' + $work)
+if ($best.Free -lt 65GB) { Beat '  that is not enough for both the zip and the unpacked disk, so nothing is downloaded'; Beat 'done'; exit 0 }
 
 Beat 'V1: Microsoft''s own prebuilt Windows 11 evaluation VM, from its stable short link'
 $zip = Join-Path $work 'windev.zip'
