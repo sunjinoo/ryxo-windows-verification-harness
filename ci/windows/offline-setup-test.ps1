@@ -333,6 +333,12 @@ function Report-Attempt($w) {
       Beat '    no dialog window either'
     }
   }
+  $dash = @($jws | Where-Object { $_.MainWindowTitle -like 'Ryxo - *Edition*' })
+  if ($dash.Count -gt 0) {
+    Beat ('    a dashboard window is among them: ' + (($dash | ForEach-Object { $_.Id + '|' + $_.MainWindowTitle }) -join ' ; '))
+  } else {
+    Beat '    no dashboard window among them'
+  }
   if (Test-Path $pidFile) { Beat ('    desktop-layer.pid: ' + ((Get-Content $pidFile) -join ' ')) } else { Beat '    desktop-layer.pid: not present' }
   Beat ('    wallpaper: ' + (Reg-Wallpaper))
 }
