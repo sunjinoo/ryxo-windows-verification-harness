@@ -393,7 +393,7 @@ try {
 $spT = $null
 if ($pgT) { $spT = $pgT.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) }
 
-$card = $null; $cardImg = $null; $atPct = -1
+$card = $null; $atPct = -1
 foreach ($pct in @(0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100)) {
   if ($spT) { try { $spT.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct); Start-Sleep -Seconds 2 } catch { } }
   $e = @(Get-Elements)
@@ -401,20 +401,15 @@ foreach ($pct in @(0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100)) {
   foreach ($wd in [DS]::Windows()) { $f = $wd.Split('|'); if ($f[1] -eq $q[1] -and $f[3] -match 'Ryxo') { $win = $f } }
   $topY = 150; $botY = 950
   if ($win) { $r2 = $win[4].Split(','); $topY = [int]$r2[1] + 60; $botY = [int]$r2[3] - 60 }
-  $cands = @($e | Where-Object { $_.Name -match '^\d{1,3}\.\s' -and $_.Y -ge $topY -and $_.Y -le $botY -and $_.W -gt 60 })
-  if ($cands.Count -gt 0) {
-    $card = $cands[0]; $atPct = $pct
-    $imgs = @($e | Where-Object { $_.Type -match 'Image' -and $_.W -ge 100 -and $_.H -ge 60 -and [math]::Abs($_.Y - $card.Y) -le 170 -and [math]::Abs($_.X - $card.X) -le 130 } | Sort-Object Y, X)
-    if ($imgs.Count -gt 0) { $cardImg = $imgs[0] }
-    break
-  }
+  $cands = @($e | Where-Object { $_.Type -match 'Button' -and $_.W -ge 150 -and $_.Name -match '^\d{1,3}\.\s' -and $_.Y -ge $topY -and $_.Y -le $botY } | Sort-Object Y, X)
+  if ($cands.Count -gt 0) { $card = $cands[0]; $atPct = $pct; break }
 }
 if ($card) {
-  Beat ('  a theme card is on screen at ' + $atPct + ' percent scroll: [' + (Clean-Name $card.Name) + '] at ' + $card.X + ',' + $card.Y + '; its picture: ' + ($(if ($cardImg) { $cardImg.W.ToString() + 'x' + $cardImg.H.ToString() + ' at ' + $cardImg.X + ',' + $cardImg.Y } else { 'none found' })))
+  Beat ('  a theme card button is on screen at ' + $atPct + ' percent scroll: [' + (Clean-Name $card.Name) + '] ' + $card.W + 'x' + $card.H + ' at ' + $card.X + ',' + $card.Y)
   Shot ('skinimage-' + $Edition + '-4-theme-grid.png')
   $before = ((@(Get-Elements) | ForEach-Object { $_.Type + '|' + $_.Name } | Sort-Object) -join "`n")
   $n0 = @(Get-Elements).Count
-  if ($cardImg) { $null = Click-Item $cardImg 'the theme card picture' } else { $null = Click-Item $card 'the theme card name' }
+  $null = Click-Item $card 'the theme card button'
   Log-Added 'after clicking the theme card'
   Start-Sleep -Seconds 2
   Shot ('skinimage-' + $Edition + '-5-theme-detail.png')
