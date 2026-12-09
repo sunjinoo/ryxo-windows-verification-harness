@@ -334,6 +334,18 @@ foreach ($w in $ways) {
   if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Select-Object -Last 4)) { Beat ('    log: ' + $l) } }
   if ($mm -gt 0) { Beat ('  RESULT: ' + $w.n + ' opened the theme detail'); $m1 = $mm }
 }
+Beat 'C4c: the card has keyboard focus after those clicks, so try the keys a person would press on it'
+foreach ($k in @(@{ n = 'Enter'; k = '{ENTER}' }, @{ n = 'Space'; k = ' ' })) {
+  if ($m1 -gt 0) { break }
+  if ($card) { [DS]::Focus([int64]$q[0]) | Out-Null }
+  Start-Sleep -Milliseconds 400
+  [System.Windows.Forms.SendKeys]::SendWait($k.k)
+  Start-Sleep -Seconds 4
+  $ee2 = @(Get-Elements); $mm2 = Detail-Markers $ee2
+  Beat ('  pressing ' + $k.n + ' on the focused card: detail markers ' + $mm2 + ', elements ' + $ee2.Count)
+  if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Select-Object -Last 4)) { Beat ('    log: ' + $l) } }
+  if ($mm2 -gt 0) { Beat ('  RESULT: pressing ' + $k.n + ' on the focused card opened the theme detail'); $m1 = $mm2 }
+}
 Shot ('clickpath-' + $Edition + '-2b-after-ways.png')
 if ($m1 -eq 0) { Beat '  RESULT: none of those clicks opened the theme detail on this edition' }
 
