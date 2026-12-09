@@ -429,6 +429,15 @@ if (-not $win) {
 }
 
 Beat '8: running the uninstall the way Add or remove programs does, with the app running'
+$runPre = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Ryxo
+Beat ('  the Run value just before the uninstall: [' + [string]$runPre + ']')
+$startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
+$startupPre = @(Get-ChildItem $startup -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Ryxo' })
+if ($startupPre.Count -gt 0) {
+  Beat ('  Startup folder just before the uninstall [' + $startup + ']: ' + (($startupPre | ForEach-Object { $_.Name }) -join ', '))
+} else {
+  Beat ('  Startup folder just before the uninstall [' + $startup + ']: nothing named Ryxo')
+}
 if ($u) {
   $us = [string]$u.UninstallString
   Beat ('  command: ' + $us)
@@ -461,6 +470,12 @@ $runEnd = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 Beat ('  Run key entry named Ryxo gone: ' + (-not ($runEnd.PSObject.Properties.Name -contains 'Ryxo')))
 $runLeft = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Ryxo
 Beat ('  Run value after removal: [' + [string]$runLeft + ']')
+$startupPost = @(Get-ChildItem $startup -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Ryxo' })
+if ($startupPost.Count -gt 0) {
+  Beat ('  Startup folder after the uninstall: ' + (($startupPost | ForEach-Object { $_.Name }) -join ', '))
+} else {
+  Beat '  Startup folder after the uninstall: nothing named Ryxo'
+}
 Beat ('  settings kept [' + $settings + ']: ' + (Test-Path $settings))
 Beat ('  wallpaper now: ' + (Reg-Wallpaper))
 $alive = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' })
@@ -494,6 +509,12 @@ if (Test-Path $appDir) {
 }
 Beat ('  start menu shortcut gone after both: ' + (-not (Test-Path $lnk)))
 Beat ('  add or remove entry gone after both: ' + (-not (Uninstall-Entry)))
+$startupBoth = @(Get-ChildItem $startup -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Ryxo' })
+if ($startupBoth.Count -gt 0) {
+  Beat ('  Startup folder after both uninstalls: ' + (($startupBoth | ForEach-Object { $_.Name }) -join ', '))
+} else {
+  Beat '  Startup folder after both uninstalls: nothing named Ryxo'
+}
 $runEnd2 = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
 Beat ('  Run key entry named Ryxo gone after both: ' + (-not ($runEnd2.PSObject.Properties.Name -contains 'Ryxo')))
 $javaLeft = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' })
