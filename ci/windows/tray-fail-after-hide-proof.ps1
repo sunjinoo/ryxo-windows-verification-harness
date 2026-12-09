@@ -483,39 +483,16 @@ if (Test-Path $io) { foreach ($l in @(Get-Content $io -ErrorAction SilentlyConti
 if (Test-Path $ie) { foreach ($l in @(Get-Content $ie -ErrorAction SilentlyContinue)) { Beat ('    stderr: ' + $l) } }
 Beat ('  the shortcut: ' + (Test-Path $lnk) + '; the install folder: ' + (Test-Path $appDir))
 
-Beat 'T2: take the tray class out of the installed copy, so the tray cannot be created when the app starts'
-Beat '  the package itself cannot be edited: Setup.cmd checks lib\ryxo.jar against the checksum it was cut with and refuses the folder (that was measured on this job before, exit code 3, "lib\ryxo.jar in this folder is not the file this Setup was cut with"). So the edit is made to the installed copy, after the install, and the package bytes that were verified by hash above are untouched.'
-$jar = Join-Path $appDir 'lib\ryxo.jar'
-$target = 'branding/ryxo-16.png'
-Beat '  this build carries its own switch, RYXO_TRAY_FAIL=1, so the installed copy is left exactly as installed'
-Beat '  the first attempt on this job removed com/dsx/core/TrayService.class instead, and the app then showed its own error dialog (class [#32770] title [RYXO]) and never opened its window, so the hide-then-tray-fails path could not be reached that way. This run takes the tray icon asset out instead, which fails when the tray is created rather than when the class is loaded.'
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$hashBefore = (Get-FileHash $jar -Algorithm SHA256).Hash.ToLower()
-$zin = [System.IO.Compression.ZipFile]::OpenRead($jar)
-$before = @($zin.Entries | ForEach-Object { $_.FullName })
-$zin.Dispose()
-Beat ('  the installed lib\ryxo.jar sha256 before: ' + $hashBefore + '; entries before: ' + $before.Count + '; it contains ' + $target + ': ' + ($before -contains $target))
-$newJar = Join-Path $env:RUNNER_TEMP 'ryxo-notray.jar'
-if (Test-Path $newJar) { Remove-Item $newJar -Force }
-$zin = [System.IO.Compression.ZipFile]::OpenRead($jar)
-$zout = [System.IO.Compression.ZipFile]::Open($newJar, [System.IO.Compression.ZipArchiveMode]::Create)
-foreach ($e in $zin.Entries) {
-  if ($e.FullName -eq $target) { continue }
-  $ne = $zout.CreateEntry($e.FullName, [System.IO.Compression.CompressionLevel]::Optimal)
-  $ne.LastWriteTime = $e.LastWriteTime
-  if ($e.Name -ne '') { $s2 = $e.Open(); $t2 = $ne.Open(); $s2.CopyTo($t2); $t2.Dispose(); $s2.Dispose() }
-}
-$zout.Dispose(); $zin.Dispose()
-Copy-Item $newJar $jar -Force
-$hashAfter = (Get-FileHash $jar -Algorithm SHA256).Hash.ToLower()
-$zin = [System.IO.Compression.ZipFile]::OpenRead($jar)
-$after = @($zin.Entries | ForEach-Object { $_.FullName })
-$zin.Dispose()
-Beat ('  the installed lib\ryxo.jar sha256 after: ' + $hashAfter + '; entries after: ' + $after.Count + '; it still contains ' + $target + ': ' + ($after -contains $target))
-Beat ('  entries removed: ' + ($before.Count - $after.Count) + '; nothing else in the installed copy was touched')
-Shot 't2-edited.png'
+Beat 'T2: leave the installed copy exactly as installed, and use the build''s own switch'
+Beat '  the package itself refuses an edited jar at install time (Setup.cmd checks lib\ryxo.jar against the checksum it was cut with: "step 2/8 failed: lib\ryxo.jar in this folder is not the file this Setup was cut with", exit code 3), so nothing in the package is edited here.'
+Beat '  earlier attempts on this job removed com/dsx/core/TrayService.class (the app then stopped before it started, its launcher showing class [#32770] title [RYXO], "RYXO stopped with an error (exit code 1)") and then branding/ryxo-16.png (the app started and degraded to a drawn mark, "tray: /branding/ryxo-16.png is not in this copy of the build, using the drawn mark"). Neither made the tray fail, so neither could reach the two second return.'
+$env:RYXO_TRAY_FAIL = '1'
+Beat ('  RYXO_TRAY_FAIL is set to ' + $env:RYXO_TRAY_FAIL + ' in this session before the app starts, so the app inherits it and fails its own tray on purpose')
+$ijar = Join-Path $appDir 'lib\ryxo.jar'
+if (Test-Path $ijar) { Beat ('  the installed lib\ryxo.jar sha256, unchanged: ' + (Get-FileHash $ijar -Algorithm SHA256).Hash.ToLower()) }
+Shot 't2-switch.png'
 
-Beat 'T3: start it with the tray class missing, and read what is on the desktop'
+Beat 'T3: start it with the tray switched to fail, and read what is on the desktop'
 $lp = Start-Process -FilePath $lnk -PassThru
 Beat ('  started the shortcut, pid ' + $lp.Id)
 $t = 0
