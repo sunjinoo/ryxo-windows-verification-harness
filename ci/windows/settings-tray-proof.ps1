@@ -6,6 +6,7 @@ printed is a reading.
 #>
 param(
   [string]$Root = '',
+  [string]$Edition = 'lite',
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots')
 )
 
@@ -193,7 +194,7 @@ function Shot([string]$name) {
 $appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
 $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Ryxo.lnk'
 $cfg = Join-Path $env:APPDATA 'Ryxo'
-$settings = Join-Path $cfg 'settings-lite.json'
+$settings = Join-Path $cfg ('settings-' + $Edition + '.json')
 $appLog = Join-Path $cfg 'logs\ryxo.log'
 
 function App-Pids {

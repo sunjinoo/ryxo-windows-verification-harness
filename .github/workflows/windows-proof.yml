@@ -193,7 +193,7 @@ jobs:
         timeout-minutes: 30
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/window-early-close-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition lite
+          ./ci/windows/window-early-close-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }}
 
       - name: 'The window and the notification area: close to tray, the icon, its tooltip, reopen, Exit, five cycles, the sizes'
         if: ${{ inputs.job == 'window' }}
@@ -244,7 +244,7 @@ jobs:
         timeout-minutes: 20
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/settings-tray-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+          ./ci/windows/settings-tray-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }}
 
       - name: 'Lite edition: the same four removal methods, side by side with Max and Infinity'
         if: ${{ inputs.job == 'offline-quiet' }}
