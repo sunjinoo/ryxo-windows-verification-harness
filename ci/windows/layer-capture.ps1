@@ -170,6 +170,9 @@ if ($idx -ge 0) {
 $block += ''
 $block += '--- every desktop layer, theme background, capture and error line ---'
 $block += @($lines | Where-Object { $_ -match 'desktop layer|theme background|metrics sample failed|Exception|ERROR' })
+$fullLog = Join-Path $OutDir 'app-log-full.txt'
+$lines | Set-Content -Path $fullLog -Encoding UTF8
+$R.app_log_full = $fullLog
 $blockFile = Join-Path $OutDir 'layer-lines.txt'
 $block | Set-Content -Path $blockFile -Encoding UTF8
 $R.layer_lines_file = $blockFile
