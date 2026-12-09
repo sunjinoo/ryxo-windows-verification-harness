@@ -132,6 +132,11 @@ public static class DS {
     EnumChildWindows(h, new EnumProc(KidCb), IntPtr.Zero);
     return kids.ToArray();
   }
+  public static string TextOf(long h) {
+    StringBuilder t = new StringBuilder(512);
+    GetWindowTextW(new IntPtr(h), t, 512);
+    return t.ToString();
+  }
   public static string[] ChildrenH(long h) {
     kids = new List<string>();
     EnumChildWindows(new IntPtr(h), new EnumProc(KidCb), IntPtr.Zero);
@@ -518,20 +523,41 @@ foreach ($cls in @('TrayNotifyWnd', 'Shell_TrayWnd')) {
 }
 $fly = [DS]::Probe('TopLevelWindowForOverflowXamlIsland')
 Beat ('  the overflow flyout: ' + $fly)
-$m = [regex]::Match($fly, 'rect (-?\d+),(-?\d+),(-?\d+),(-?\d+)')
-if ($m.Success) {
-  $fx = [int]$m.Groups[1].Value; $fy = [int]$m.Groups[2].Value
-  $hy = $fy + 38
-  $hx = @(($fx + 40), ($fx + 77), ($fx + 116))
-  for ($i = 0; $i -lt $hx.Count; $i++) {
-    [DS]::Hover($hx[$i], $hy)
+$trayKid = @([DS]::Children('Shell_TrayWnd') | Where-Object { $_ -match '\|TrayNotifyWnd\|' })
+if ($trayKid.Count -eq 0) { Beat '  there is no notification area window in the taskbar, so nothing was hovered' }
+else {
+  $f = $trayKid[0].Split('|')
+  $tr = $f[4].Split(',')
+  $tx0 = [int]$tr[0]; $ty0 = [int]$tr[1]; $tx1 = [int]$tr[2]; $ty1 = [int]$tr[3]
+  $my = [int](($ty0 + $ty1) / 2)
+  Beat ('  hovering across the notification area ' + $tx0 + ',' + $ty0 + ' to ' + $tx1 + ',' + $ty1 + ' at y ' + $my + ', reading the tooltip window after each point')
+  $tipSeen = 0
+  $x = $tx1 - 14
+  while ($x -gt ($tx0 + 6)) {
+    [DS]::Hover($x, $my)
     Start-Sleep -Milliseconds 900
-    Shot ('r7-hover-' + ($i + 1) + 'a.png')
-    Start-Sleep -Milliseconds 1600
-    Beat ('    hover ' + ($i + 1) + ' at ' + $hx[$i] + ',' + $hy + ': tooltips_class32 reads ' + [DS]::Probe('tooltips_class32'))
-    Shot ('r7-hover-' + ($i + 1) + 'b.png')
+    $tp = [DS]::Probe('tooltips_class32')
+    $tm = [regex]::Match($tp, 'handle (\d+), (visible|hidden)')
+    $line = '    hover at ' + $x + ',' + $my + ': tooltips_class32 ' + $tp
+    if ($tm.Success -and $tm.Groups[2].Value -eq 'visible') {
+      $th = [long]$tm.Groups[1].Value
+      $own = [DS]::TextOf($th)
+      $sub = @([DS]::ChildrenH($th))
+      $line = $line + ' | its own text [' + $own + '] | its children: ' + $sub.Count
+      foreach ($k in $sub) { $line = $line + ' (' + $k + ')' }
+      $tipSeen = $tipSeen + 1
+      Shot ('r7-tip-' + $x + '.png')
+    }
+    Beat $line
+    if ($x -eq ($tx1 - 14)) { Shot ('r7-tray-first.png') }
+    $x = $x - 24
   }
-} else { Beat '  no overflow flyout window, so no icon was hovered' }
+  Beat ('  points where the tooltip window was visible: ' + $tipSeen)
+  Shot 'r7-tray-end.png'
+  $still = [DS]::Probe('TrayNotifyWnd')
+  Beat ('  the notification area after the sweep, top level probe: ' + $still)
+  Beat ('  the notification area after the sweep, inside the taskbar: ' + (Tray-Inside))
+}
 
 Beat 'R8: the machine put back'
 Reset-Clean '  the reset before the end'
