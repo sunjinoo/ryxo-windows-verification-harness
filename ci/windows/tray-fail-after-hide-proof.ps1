@@ -474,19 +474,25 @@ Beat ('  screen: ' + [DS]::Screen())
 Beat ('  package root: ' + $Root + '; Setup.cmd present: ' + (Test-Path (Join-Path $Root 'Setup.cmd')))
 Shot 't0-start.png'
 
-Beat 'T1: a copy of the package with the tray class removed, so the tray cannot install'
-$dst = Join-Path $env:RUNNER_TEMP 'pkg-trayfail'
-if (Test-Path $dst) { Remove-Item $dst -Recurse -Force }
-Copy-Item -Path $Root -Destination $dst -Recurse -Force
-Beat ('  the copy: ' + $dst + ', ' + @(Get-ChildItem $dst -Recurse -File).Count + ' files')
-$jar = Join-Path $dst 'lib\ryxo.jar'
+Beat 'T1: install the package as it ships, so the tray works the way it normally does'
+$io = Join-Path $OutDir 't1-install-output.txt'; $ie = Join-Path $OutDir 't1-install-error.txt'
+$ip = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $Root 'Setup.cmd') + '" /install ' + $Edition + ' /quiet')) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru -NoNewWindow
+$idone = $ip.WaitForExit(420000); $icode = 'still running'; if ($idone) { $icode = $ip.ExitCode }
+Beat ('  the install exited: ' + $idone + ', exit code ' + $icode)
+if (Test-Path $io) { foreach ($l in @(Get-Content $io -ErrorAction SilentlyContinue)) { Beat ('    out: ' + $l) } }
+if (Test-Path $ie) { foreach ($l in @(Get-Content $ie -ErrorAction SilentlyContinue)) { Beat ('    stderr: ' + $l) } }
+Beat ('  the shortcut: ' + (Test-Path $lnk) + '; the install folder: ' + (Test-Path $appDir))
+
+Beat 'T2: take the tray class out of the installed copy, so the tray cannot be created when the app starts'
+Beat '  the package itself cannot be edited: Setup.cmd checks lib\ryxo.jar against the checksum it was cut with and refuses the folder (that was measured on this job before, exit code 3, "lib\ryxo.jar in this folder is not the file this Setup was cut with"). So the edit is made to the installed copy, after the install, and the package bytes that were verified by hash above are untouched.'
+$jar = Join-Path $appDir 'lib\ryxo.jar'
 $target = 'com/dsx/core/TrayService.class'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $hashBefore = (Get-FileHash $jar -Algorithm SHA256).Hash.ToLower()
 $zin = [System.IO.Compression.ZipFile]::OpenRead($jar)
 $before = @($zin.Entries | ForEach-Object { $_.FullName })
 $zin.Dispose()
-Beat ('  lib\ryxo.jar sha256 before: ' + $hashBefore + '; entries before: ' + $before.Count + '; it contains ' + $target + ': ' + ($before -contains $target))
+Beat ('  the installed lib\ryxo.jar sha256 before: ' + $hashBefore + '; entries before: ' + $before.Count + '; it contains ' + $target + ': ' + ($before -contains $target))
 $newJar = Join-Path $env:RUNNER_TEMP 'ryxo-notray.jar'
 if (Test-Path $newJar) { Remove-Item $newJar -Force }
 $zin = [System.IO.Compression.ZipFile]::OpenRead($jar)
@@ -495,7 +501,7 @@ foreach ($e in $zin.Entries) {
   if ($e.FullName -eq $target) { continue }
   $ne = $zout.CreateEntry($e.FullName, [System.IO.Compression.CompressionLevel]::Optimal)
   $ne.LastWriteTime = $e.LastWriteTime
-  if ($e.Name -ne '') { $s = $e.Open(); $t2 = $ne.Open(); $s.CopyTo($t2); $t2.Dispose(); $s.Dispose() }
+  if ($e.Name -ne '') { $s2 = $e.Open(); $t2 = $ne.Open(); $s2.CopyTo($t2); $t2.Dispose(); $s2.Dispose() }
 }
 $zout.Dispose(); $zin.Dispose()
 Copy-Item $newJar $jar -Force
@@ -503,30 +509,11 @@ $hashAfter = (Get-FileHash $jar -Algorithm SHA256).Hash.ToLower()
 $zin = [System.IO.Compression.ZipFile]::OpenRead($jar)
 $after = @($zin.Entries | ForEach-Object { $_.FullName })
 $zin.Dispose()
-Beat ('  lib\ryxo.jar sha256 after: ' + $hashAfter + '; entries after: ' + $after.Count + '; it still contains ' + $target + ': ' + ($after -contains $target))
-Beat ('  entries removed: ' + ($before.Count - $after.Count) + '; nothing else in the copy was touched')
-Shot 't1-copy.png'
+Beat ('  the installed lib\ryxo.jar sha256 after: ' + $hashAfter + '; entries after: ' + $after.Count + '; it still contains ' + $target + ': ' + ($after -contains $target))
+Beat ('  entries removed: ' + ($before.Count - $after.Count) + '; nothing else in the installed copy was touched')
+Shot 't2-edited.png'
 
-Beat 'T2: install from the damaged copy, so the installed app cannot create its tray icon'
-$io = Join-Path $OutDir 't2-install-output.txt'; $ie = Join-Path $OutDir 't2-install-error.txt'
-$ip = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $dst 'Setup.cmd') + '" /install ' + $Edition + ' /quiet')) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru -NoNewWindow
-$idone = $ip.WaitForExit(420000); $icode = 'still running'; if ($idone) { $icode = $ip.ExitCode }
-Beat ('  the install exited: ' + $idone + ', exit code ' + $icode)
-if (Test-Path $io) { foreach ($l in @(Get-Content $io -ErrorAction SilentlyContinue)) { Beat ('    out: ' + $l) } }
-if (Test-Path $ie) { foreach ($l in @(Get-Content $ie -ErrorAction SilentlyContinue)) { Beat ('    stderr: ' + $l) } }
-Beat ('  the shortcut: ' + (Test-Path $lnk) + '; the install folder: ' + (Test-Path $appDir))
-$ijar = Join-Path $appDir 'lib\ryxo.jar'
-if (Test-Path $ijar) {
-  $ih = (Get-FileHash $ijar -Algorithm SHA256).Hash.ToLower()
-  $zin = [System.IO.Compression.ZipFile]::OpenRead($ijar)
-  $inEntries = @($zin.Entries | ForEach-Object { $_.FullName })
-  $zin.Dispose()
-  Beat ('  the installed lib\ryxo.jar sha256: ' + $ih + '; it contains ' + $target + ': ' + ($inEntries -contains $target))
-} else { Beat ('  there is no installed lib\ryxo.jar at ' + $ijar) }
-
-Reset-Clean '  a known state before the start'
-Set-HideTaskbar $false
-Beat 'T3: start it with the tray broken, and read what is on the desktop'
+Beat 'T3: start it with the tray class missing, and read what is on the desktop'
 $lp = Start-Process -FilePath $lnk -PassThru
 Beat ('  started the shortcut, pid ' + $lp.Id)
 $t = 0
