@@ -112,7 +112,7 @@ function Close-Dialogs([string]$why) {
 
 # The app's window, whatever its state. A #32770 box is never the app window.
 function Get-RyxoWindow {
-  $rows = @([DW]::Top() | Where-Object { $_ -match '\|Ryxo' -and $_ -notmatch '\|#32770\|' })
+  $rows = @([DW]::Top() | Where-Object { $_ -cmatch '\|Ryxo ' -and $_ -notmatch '\|#32770\|' })
   if ($rows.Count -eq 0) { return $null }
   return $rows[0]
 }

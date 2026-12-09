@@ -59,7 +59,7 @@ function Hide-MainWindow {
   foreach ($w in [DW]::Top()) {
     $f = $w.Split('|')
     $title = $f[1]
-    if ($title -match '^Ryxo ' -and $f[3] -eq 'vis=True') {
+    if ($title -cmatch '^Ryxo ' -and $f[3] -eq 'vis=True') {
       $h = [IntPtr]([Convert]::ToInt64($f[0], 16))
       [LW]::ShowWindow($h, 6) | Out-Null
       $n++
@@ -72,7 +72,7 @@ function Hide-MainWindow {
 function Restore-MainWindow {
   foreach ($w in [DW]::Top()) {
     $f = $w.Split('|')
-    if ($f[1] -match '^Ryxo ' -and $f[4] -eq 'min=True') {
+    if ($f[1] -cmatch '^Ryxo ' -and $f[4] -eq 'min=True') {
       [LW]::ShowWindow([IntPtr]([Convert]::ToInt64($f[0], 16)), 9) | Out-Null
     }
   }
@@ -211,7 +211,7 @@ function Try-PlainStart([string]$root, [string]$tag, [int]$seconds) {
   $r.visible = if ($w) { ($w -match 'vis=True') } else { $false }
   if ($w) {
     $f = $w.Split('|')
-    $rc = $f[5].Split(',') | ForEach-Object { [int]$_ }
+    $rc = ($f[5] -replace '^rect=', '').Split(',') | ForEach-Object { [int]$_ }
     $r.rect = "$($rc[0]),$($rc[1]) $($rc[2] - $rc[0])x$($rc[3] - $rc[1])"
     $r.title = $f[1]
   }
