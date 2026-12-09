@@ -529,6 +529,7 @@ Beat ('  at +4.0 s after the close, the window handle visibility: ' + [WT]::Vis(
 Beat ('  the app window after the close: [' + (App-Window) + ']')
 $pids = App-Pids
 Beat ('  the app process(es) after the close: ' + ($pids -join ','))
+LogGrep '  the app log lines about the hide, verbatim' 'hidden to the notification area|still running as pid|tray:|window closed|notification area'
 Beat ('  the watchdog process(es) after the close: ' + ((Watchdogs | ForEach-Object { $_.ProcessId }) -join ','))
 Shot 'w3-after-close.png'
 $tb = @(Show-TrayButtons 'the notification area after the close')
@@ -584,7 +585,9 @@ $tb = @(Ensure-TrayIcon 'W6')
 if ($tb.Count -eq 0) { Beat '  no icon named for Ryxo, so Exit could not be reached through the tray' }
 else {
   $ic = $tb[0]; $cx = $ic.X + [int]($ic.W / 2); $cy = $ic.Y + [int]($ic.H / 2)
-  Beat ('  right-clicking the icon at ' + $cx + ',' + $cy)
+  Beat ('  hovering the icon first, then right-clicking it at ' + $cx + ',' + $cy)
+  [DS]::Hover($cx, $cy)
+  Start-Sleep -Milliseconds 600
   [WT]::RightClick($cx, $cy)
   Start-Sleep -Seconds 2
   Shot 'w6-menu.png'
@@ -607,7 +610,12 @@ else {
   foreach ($mi in $menu) { Beat ('    [' + $mi.Type + '] name [' + $mi.Name + '] at ' + $mi.X + ',' + $mi.Y + ' ' + $mi.W + 'x' + $mi.H) }
   $ex = $null
   foreach ($mi in $menu) { if ($mi.Name -match '(?i)^\s*(exit|quit|close ryxo|خروج|إغلاق)\s*$') { $ex = $mi; break } }
-  if ($ex -eq $null) { Beat '  no menu item named for Exit was found, so nothing was clicked' }
+  if ($ex -eq $null) {
+    Beat '  no menu item named for Exit was found, so nothing was clicked'
+    Beat '  every top-level window on the desktop after the right-click, so a menu can be seen even if the tree did not expose it:'
+    foreach ($wf in [DS]::Windows()) { $q2 = $wf.Split('|'); Beat ('    class [' + $q2[2] + '] title [' + $q2[3] + '] pid ' + $q2[1] + ' rect ' + $q2[4]) }
+    Shot 'w6-menu-fallback.png'
+  }
   else {
     $exx = $ex.X + [int]($ex.W / 2); $exy = $ex.Y + [int]($ex.H / 2)
     Beat ('  clicking [' + $ex.Name + '] at ' + $exx + ',' + $exy)
