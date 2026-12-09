@@ -10,7 +10,8 @@ param(
   [Parameter(Mandatory = $true)][string]$Root,
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
   [switch]$ClearModulePath,
-  [switch]$Quiet
+  [switch]$Quiet,
+  [string]$Edition = 'lite'
 )
 
 $ErrorActionPreference = 'Continue'
@@ -372,8 +373,8 @@ try {
 
   $setupArgs = @()
   if ($Quiet) {
-    $setupArgs = @('/install', 'lite', '/quiet')
-    Beat '2b: running Setup.cmd /install lite /quiet from inside the package, no stdin, network blocked'
+    $setupArgs = @('/install', $Edition, '/quiet')
+    Beat ('2b: running Setup.cmd /install ' + $Edition + ' /quiet from inside the package, no stdin, network blocked')
   } else {
     Beat '2b: running Setup.cmd through its menu, with 1 typed for Lite and Y to start it now, network blocked'
   }
@@ -594,7 +595,7 @@ function Install-Package([string]$label) {
   $script:installN = $script:installN + 1
   $o = Join-Path $OutDir ('install-' + $script:installN + '-output.txt')
   $e = Join-Path $OutDir ('install-' + $script:installN + '-error.txt')
-  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '" /install lite /quiet')) -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -NoNewWindow
+  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '" /install ' + $Edition + ' /quiet')) -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -NoNewWindow
   $done = $p.WaitForExit(300000)
   $code = 'still running'
   if ($done) { $code = $p.ExitCode }
