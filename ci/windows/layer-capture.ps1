@@ -196,7 +196,7 @@ function Try-PlainStart([string]$root, [string]$tag, [int]$seconds) {
   $r = [ordered]@{ tag = $tag; root = $root }
   $cmd = Join-Path $root 'Ryxo.cmd'
   if (-not (Test-Path $cmd)) { $r.error = 'no Ryxo.cmd at that root'; return $r }
-  Beat "$tag: starting Ryxo.cmd from [$root]"
+  Beat "${tag}: starting Ryxo.cmd from [$root]"
   $t0 = Get-Date
   Start-Process -FilePath $cmd -WorkingDirectory $root | Out-Null
   $w = $null

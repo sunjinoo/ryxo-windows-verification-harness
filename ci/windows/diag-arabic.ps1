@@ -64,7 +64,7 @@ function Save-Logs([string]$prefix, [string]$rootForLogs) {
     Get-Content $lg -ErrorAction SilentlyContinue | ForEach-Object { Beat ('  ' + $_) }
     $saved += $name
   }
-  if ($saved.Count -eq 0) { Beat "$prefix: NO launcher log anywhere (looked in %APPDATA%\Ryxo\logs, data\logs, and the root)" }
+  if ($saved.Count -eq 0) { Beat "${prefix}: NO launcher log anywhere (looked in %APPDATA%\Ryxo\logs, data\logs, and the root)" }
   $appDirs = @((Join-Path $env:APPDATA 'Ryxo\logs'), (Join-Path $rootForLogs 'data\logs'))
   $any = $false
   foreach ($d in $appDirs) {
@@ -77,7 +77,7 @@ function Save-Logs([string]$prefix, [string]$rootForLogs) {
       Get-Content $f -ErrorAction SilentlyContinue | Select-Object -Last 15 | ForEach-Object { Beat ('  ' + $_) }
     }
   }
-  if (-not $any) { Beat "$prefix: no app log at all" }
+  if (-not $any) { Beat "${prefix}: no app log at all" }
   return $saved
 }
 
@@ -103,7 +103,7 @@ Start-Sleep -Seconds 600
     $rep | Set-Content -Path (Join-Path $OutDir ("$tag-t{0:d2}-windows.txt" -f $i)) -Encoding UTF8
     $ticks += [ordered]@{ tick = $i; seconds = [math]::Round($el); ryxo_window = [string]$w; dialogs = $dlg.Count; child_alive = (-not $p.HasExited); screenshot = $shot }
     if ($dlg.Count -gt 0) { $rep | ForEach-Object { Beat ('  ' + $_) } }
-    if ($w -and $w -match 'vis=True') { Beat "$tag: a visible app window at tick $i"; break }
+    if ($w -and $w -match 'vis=True') { Beat "${tag}: a visible app window at tick $i"; break }
   }
   Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
   return $ticks
