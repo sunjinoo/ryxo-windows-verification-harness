@@ -319,7 +319,6 @@ function Get-ScrollFacts {
     }
   } catch { Beat ('  the scroll facts could not be read: ' + $_.Exception.Message) }
   return $out
-  }
 }
 
 
