@@ -18,11 +18,31 @@ on:
         required: false
         type: string
         default: ''
+      package_url_max:
+        description: 'Max edition zip, for the edition steps (empty to skip)'
+        required: false
+        type: string
+        default: ''
+      package_sha256_max:
+        description: 'SHA-256 the Max zip must match (empty to skip the check)'
+        required: false
+        type: string
+        default: ''
+      package_url_infinity:
+        description: 'Infinity edition zip, for the edition steps (empty to skip)'
+        required: false
+        type: string
+        default: ''
+      package_sha256_infinity:
+        description: 'SHA-256 the Infinity zip must match (empty to skip the check)'
+        required: false
+        type: string
+        default: ''
       job:
-        description: 'layer, marked, or arabic'
+        description: 'layer, marked, arabic, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, probe]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, probe, parse]
         default: layer
 
 permissions:
@@ -37,7 +57,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Download the package and check its hash
-        if: ${{ inputs.job != 'installer' }}
+        if: ${{ inputs.job != 'installer' && inputs.job != 'parse' }}
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
@@ -60,16 +80,21 @@ jobs:
           "arabic: [$ar] $(@(Get-ChildItem $ar -Recurse -File).Count) files"
           if (-not (Test-Path (Join-Path $root 'Ryxo.cmd'))) { throw 'the zip has no Ryxo.cmd at its root' }
 
-      - name: The test script parses, before any run depends on it
+      - name: Every test script parses, before any run depends on it
         shell: pwsh
         run: |
-          $errs = $null
-          $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ./ci/windows/offline-setup-test.ps1), [ref]$null, [ref]$errs)
-          if ($errs) {
-            foreach ($e in $errs) { "PARSE ERROR line $($e.Extent.StartLineNumber): $($e.Message)" }
-            throw 'ci/windows/offline-setup-test.ps1 does not parse'
+          $bad = 0
+          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1')) {
+            $errs = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
+            if ($errs) {
+              $bad = 1
+              foreach ($e in $errs) { "PARSE ERROR $f line $($e.Extent.StartLineNumber): $($e.Message)" }
+            } else {
+              "$f parses"
+            }
           }
-          'ci/windows/offline-setup-test.ps1 parses'
+          if ($bad -ne 0) { throw 'a test script does not parse' }
 
       - name: The layer's own scene, the placement line, the two plain starts
         if: ${{ inputs.job == 'layer' }}
@@ -112,6 +137,54 @@ jobs:
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/offline-setup-test.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Quiet
+
+      - name: The desktop layer on the real desktop: taskbar, forced kill, tray, GPU, monitors
+        if: ${{ inputs.job == 'offline-quiet' }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          ./ci/windows/desktop-layer-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: Max edition: install, launch, uninstall, install again
+        if: ${{ inputs.job == 'offline-quiet' && inputs.package_url_max != '' }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $zip = Join-Path $env:RUNNER_TEMP 'ryxo-max.zip'
+          Invoke-WebRequest -Uri '${{ inputs.package_url_max }}' -OutFile $zip -MaximumRetryCount 3
+          "bytes:  $((Get-Item $zip).Length)"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "sha256: $hash"
+          $want = '${{ inputs.package_sha256_max }}'.Trim().ToLower()
+          if ($want -and $hash -ne $want) { throw "Max hash mismatch: expected $want, got $hash" }
+          if (-not $want) { 'no Max hash was given, so this step proves nothing about which bytes were tested' }
+          $root = Join-Path $env:RUNNER_TEMP 'pkgmax'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          Expand-Archive -Path $zip -DestinationPath $root -Force
+          "extracted: $(@(Get-ChildItem $root -Recurse -File).Count) files"
+          ./ci/windows/edition-proof.ps1 -Root $root -Edition max -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: Infinity edition: install, launch, uninstall, install again
+        if: ${{ inputs.job == 'offline-quiet' && inputs.package_url_infinity != '' }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $zip = Join-Path $env:RUNNER_TEMP 'ryxo-infinity.zip'
+          Invoke-WebRequest -Uri '${{ inputs.package_url_infinity }}' -OutFile $zip -MaximumRetryCount 3
+          "bytes:  $((Get-Item $zip).Length)"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "sha256: $hash"
+          $want = '${{ inputs.package_sha256_infinity }}'.Trim().ToLower()
+          if ($want -and $hash -ne $want) { throw "Infinity hash mismatch: expected $want, got $hash" }
+          if (-not $want) { 'no Infinity hash was given, so this step proves nothing about which bytes were tested' }
+          $root = Join-Path $env:RUNNER_TEMP 'pkginf'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          Expand-Archive -Path $zip -DestinationPath $root -Force
+          "extracted: $(@(Get-ChildItem $root -Recurse -File).Count) files"
+          ./ci/windows/edition-proof.ps1 -Root $root -Edition infinity -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
       - name: The installer, driven by input, then its own uninstall
         if: ${{ inputs.job == 'installer' }}
