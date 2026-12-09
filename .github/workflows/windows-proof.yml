@@ -42,7 +42,7 @@ on:
         description: 'layer, marked, arabic, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, probe, parse]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, probe, parse]
         default: layer
 
 permissions:
@@ -84,7 +84,7 @@ jobs:
         shell: pwsh
         run: |
           $bad = 0
-          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1')) {
+          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1')) {
             $errs = $null
             $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
             if ($errs) {
@@ -131,7 +131,7 @@ jobs:
           ./ci/windows/offline-setup-test.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -ClearModulePath
 
       - name: Setup.cmd /install lite /quiet with the network blocked
-        if: ${{ inputs.job == 'offline-quiet' || inputs.job == 'taskbar' }}
+        if: ${{ inputs.job == 'offline-quiet' || inputs.job == 'taskbar' || inputs.job == 'settings' }}
         shell: pwsh
         timeout-minutes: 38
         run: |
@@ -189,6 +189,14 @@ jobs:
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/taskbar-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: 'The Settings page and the tray at the largest desktop this image offers'
+        if: ${{ inputs.job == 'settings' }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          ./ci/windows/settings-tray-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
       - name: 'Lite edition: the same four removal methods, side by side with Max and Infinity'
         if: ${{ inputs.job == 'offline-quiet' }}
