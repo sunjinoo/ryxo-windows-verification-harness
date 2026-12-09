@@ -263,13 +263,23 @@ Shot 'tray-overflow-full.png'
   $hy = $sb.Bottom - 83
   $hx = @(($sb.Right - 267), ($sb.Right - 228), ($sb.Right - 188))
   for ($i = 0; $i -lt $hx.Count; $i++) {
+    # Windows shows a tooltip on a hover that moves, so the cursor is walked in and then nudged inside the icon before
+    # the wait. Two captures are taken, because a tooltip that appears late is still a tooltip that appeared.
+    [DW]::SetCursorPos(($hx[$i] - 14), ($hy - 6))
+    Start-Sleep -Milliseconds 250
     [DW]::SetCursorPos($hx[$i], $hy)
-    Start-Sleep -Milliseconds 1500
+    Start-Sleep -Milliseconds 250
+    [DW]::SetCursorPos(($hx[$i] + 2), ($hy + 1))
+    Start-Sleep -Milliseconds 900
     Beat ('  hovering at ' + $hx[$i] + ',' + $hy + ' (icon ' + ($i + 1) + ' of ' + $hx.Count + ')')
+    ShotAround ('hover-' + ($i + 1) + 'a.png') 400 170 $hx[$i] $hy
+    Start-Sleep -Milliseconds 1600
     $tips = @([DW]::List() | Where-Object { $_ -match '\|[^|]*[Tt]ooltip[^|]*\|' -and $_ -match '\|visible$' })
-    Beat ('    visible tooltip windows: ' + $tips.Count)
+    Beat ('    visible tooltip windows after 2.7 s of hover: ' + $tips.Count)
     foreach ($t in $tips) { Beat ('      ' + $t) }
-    ShotAround ('hover-' + ($i + 1) + '.png') 360 150 $hx[$i] $hy
+    $fly = @([DW]::List() | Where-Object { $_ -match '\|TopLevelWindowForOverflowXamlIsland\|' -and $_ -match '\|visible$' })
+    foreach ($t in $fly) { Beat ('    the flyout window during the hover: ' + $t) }
+    ShotAround ('hover-' + ($i + 1) + 'b.png') 400 170 $hx[$i] $hy
   }
   [DW]::Click($ox, $oy)
   Start-Sleep -Seconds 2
