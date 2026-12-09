@@ -47,6 +47,11 @@ on:
         description: 'comma separated size list for railsweep, empty means the default four'
         required: false
         default: ''
+      page:
+        description: 'rail item to open for the pagecapture job, by its label (default Theme Engine)'
+        required: false
+        type: string
+        default: 'Theme Engine'
       guest_iso_url:
         description: 'Direct URL of a Windows evaluation ISO for the guest-restart job (empty to skip)'
         required: false
@@ -56,7 +61,7 @@ on:
         description: 'layer, marked, arabic, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, parse]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, parse]
         default: layer
 
 permissions:
@@ -98,7 +103,7 @@ jobs:
         shell: pwsh
         run: |
           $bad = 0
-          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/guest-windows-restart-proof.ps1', './ci/windows/guest-devm-vm-restart-proof.ps1', './ci/windows/rail-scroll-proof.ps1', './ci/windows/temp-removal-check.ps1', './ci/windows/rail-sweep-proof.ps1', './ci/windows/skin-library-proof.ps1', './ci/windows/window-early-close-proof.ps1')) {
+          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/guest-windows-restart-proof.ps1', './ci/windows/guest-devm-vm-restart-proof.ps1', './ci/windows/rail-scroll-proof.ps1', './ci/windows/temp-removal-check.ps1', './ci/windows/rail-sweep-proof.ps1', './ci/windows/skin-library-proof.ps1', './ci/windows/page-capture-proof.ps1', './ci/windows/window-early-close-proof.ps1')) {
             $errs = $null
             $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
             if ($errs) {
@@ -248,6 +253,14 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/skin-library-proof.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
+      - name: 'One page opened from the rail, captured as it is drawn'
+        if: ${{ inputs.job == 'pagecapture' }}
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          ./ci/windows/page-capture-proof.ps1 -Root $root -Edition ${{ inputs.edition }} -Nav '${{ inputs.page }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
       - name: The notification area, the tooltip, and the overflow flyout, with the app running
         if: ${{ inputs.job == 'tray' }}
         shell: pwsh
@@ -320,7 +333,7 @@ jobs:
           ./ci/windows/settings-tray-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }}
 
       - name: 'Lite edition: the same four removal methods, side by side with Max and Infinity'
-        if: ${{ inputs.job == 'offline-quiet' }}
+        if: ${{ inputs.job == 'offline-quiet' && inputs.edition == 'lite' }}
         shell: pwsh
         timeout-minutes: 25
         run: |
