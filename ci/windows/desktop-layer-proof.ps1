@@ -260,8 +260,25 @@ Shot 'tray-overflow-full.png'
     }
   }
   Beat ('    windows in that corner other than ours and the shell: ' + $fseen)
-  $hy = $sb.Bottom - 83
-  $hx = @(($sb.Right - 267), ($sb.Right - 228), ($sb.Right - 188))
+  # The icons are inside the flyout window, and their centres were measured in the screenshot of it rather than
+  # guessed from the taskbar: the flyout rect from Windows, plus 40, 77 and 116 across and 38 down, put the cursor
+  # on the middle of each icon. The earlier offsets from the taskbar edge landed about 17 px left of every icon,
+  # outside it, which is why three hovers produced no tooltip at all.
+  $frect = $null
+  foreach ($f in [DW]::List()) {
+    $p = $f.Split('|')
+    if ($p[2] -match 'TopLevelWindowForOverflowXamlIsland' -and $p[5] -eq 'visible') { $frect = $p[4]; break }
+  }
+  if ($frect) {
+    $fr = $frect.Split(',')
+    $hy = [int]$fr[1] + 38
+    $hx = @(([int]$fr[0] + 40), ([int]$fr[0] + 77), ([int]$fr[0] + 116))
+    Beat ('  the hover points come from the flyout rect ' + $frect + ', which puts them at ' + ($hx -join ',') + ' across and ' + $hy + ' down')
+  } else {
+    $hy = $sb.Bottom - 83
+    $hx = @(($sb.Right - 267), ($sb.Right - 228), ($sb.Right - 188))
+    Beat ('  no flyout rect was found, so the older offsets from the taskbar edge are used: ' + ($hx -join ',') + ' across and ' + $hy + ' down')
+  }
   for ($i = 0; $i -lt $hx.Count; $i++) {
     # Windows shows a tooltip on a hover that moves, so the cursor is walked in and then nudged inside the icon before
     # the wait. Two captures are taken, because a tooltip that appears late is still a tooltip that appeared.
@@ -272,14 +289,14 @@ Shot 'tray-overflow-full.png'
     [DW]::SetCursorPos(($hx[$i] + 2), ($hy + 1))
     Start-Sleep -Milliseconds 900
     Beat ('  hovering at ' + $hx[$i] + ',' + $hy + ' (icon ' + ($i + 1) + ' of ' + $hx.Count + ')')
-    ShotAround ('hover-' + ($i + 1) + 'a.png') 400 170 $hx[$i] $hy
+    ShotAround ('hover-' + ($i + 1) + 'a.png') 520 240 $hx[$i] $hy
     Start-Sleep -Milliseconds 1600
     $tips = @([DW]::List() | Where-Object { $_ -match '\|[^|]*[Tt]ooltip[^|]*\|' -and $_ -match '\|visible$' })
     Beat ('    visible tooltip windows after 2.7 s of hover: ' + $tips.Count)
     foreach ($t in $tips) { Beat ('      ' + $t) }
     $fly = @([DW]::List() | Where-Object { $_ -match '\|TopLevelWindowForOverflowXamlIsland\|' -and $_ -match '\|visible$' })
     foreach ($t in $fly) { Beat ('    the flyout window during the hover: ' + $t) }
-    ShotAround ('hover-' + ($i + 1) + 'b.png') 400 170 $hx[$i] $hy
+    ShotAround ('hover-' + ($i + 1) + 'b.png') 520 240 $hx[$i] $hy
   }
   [DW]::Click($ox, $oy)
   Start-Sleep -Seconds 2

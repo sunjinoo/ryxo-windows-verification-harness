@@ -139,7 +139,7 @@ jobs:
           ./ci/windows/offline-setup-test.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Quiet
 
       - name: 'The desktop layer on the real desktop: taskbar, forced kill, tray, GPU, monitors'
-        if: ${{ inputs.job == 'offline-quiet' }}
+        if: ${{ inputs.job == 'offline-quiet' || inputs.job == 'taskbar' }}
         shell: pwsh
         timeout-minutes: 20
         run: |
