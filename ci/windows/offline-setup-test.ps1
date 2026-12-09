@@ -263,19 +263,58 @@ if ($u) {
 $runAfter = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
 Beat ('  Run key entry named Ryxo: ' + [bool]($runAfter.PSObject.Properties.Name -contains 'Ryxo'))
 
-Beat '7: the app Setup started'
+function Minimise-Consoles {
+  $n = 0
+  foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) {
+    try {
+      if ($p.MainWindowHandle -ne 0 -and $p.MainWindowTitle -match 'Host|GitHub|Console|pwsh') {
+        $null = [W.U]::ShowWindow($p.MainWindowHandle, 6)
+        $n = $n + 1
+      }
+    } catch { }
+  }
+  return $n
+}
+
+Beat '7: the app, from the copy Setup installed'
 $win = $null
-for ($i = 0; $i -lt 40; $i++) {
+for ($i = 0; $i -lt 20; $i++) {
   $win = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'Ryxo*' } | Select-Object -First 1
   if ($win) { break }
   Start-Sleep -Seconds 2
 }
-if ($win) { Beat ('  window: ' + $win.Id + '|' + $win.MainWindowTitle + '|' + $win.ProcessName) } else { Beat '  no Ryxo window appeared within 80 s' }
+if ($win) {
+  Beat ('  a Ryxo window was already up when Setup finished, so Setup started it: ' + $win.Id + '|' + $win.MainWindowTitle + '|' + $win.ProcessName)
+} else {
+  Beat '  no Ryxo window appeared on its own within 40 s of Setup finishing'
+  $cmd = Join-Path $appDir 'Ryxo.cmd'
+  if (Test-Path $cmd) {
+    $launchOut = Join-Path $OutDir 'app-launch-output.txt'
+    $launchErr = Join-Path $OutDir 'app-launch-error.txt'
+    Beat ('  starting the installed copy the way the shortcut does: ' + $cmd)
+    $lp = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -RedirectStandardOutput $launchOut -RedirectStandardError $launchErr -PassThru -NoNewWindow
+    Beat ('  launcher pid ' + $lp.Id + ', waiting up to 120 s for a Ryxo window')
+    for ($i = 0; $i -lt 60; $i++) {
+      $win = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'Ryxo*' } | Select-Object -First 1
+      if ($win) { break }
+      Start-Sleep -Seconds 2
+    }
+    if (-not $win) {
+      Beat '  no Ryxo window appeared within 120 s of starting the installed copy'
+      Beat ('  the launcher exited: ' + $lp.HasExited + ', exit code ' + $(if ($lp.HasExited) { $lp.ExitCode } else { 'still running' }))
+      Show-Text $launchOut 'what the launcher printed, verbatim'
+      Show-Text $launchErr 'its error stream, verbatim'
+    }
+  } else {
+    Beat ('  no Ryxo.cmd at ' + $cmd + ', so there is nothing to start')
+  }
+}
+if ($win) { Beat ('  window: ' + $win.Id + '|' + $win.MainWindowTitle + '|' + $win.ProcessName) }
 if (Test-Path $pidFile) { Beat ('  desktop-layer.pid: ' + ((Get-Content $pidFile) -join ' ')) } else { Beat '  desktop-layer.pid: not present' }
 Beat ('  wallpaper while it runs: ' + (Reg-Wallpaper))
-$console = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'hosted-compute-agent*' } | Select-Object -First 1
-if ($console) { $null = [W.U]::ShowWindow($console.MainWindowHandle, 6); Beat '  runner console minimised for the shot' }
-Start-Sleep -Seconds 2
+$minimised = Minimise-Consoles
+Beat ('  console windows minimised for the shot: ' + $minimised)
+Start-Sleep -Seconds 3
 Shot 'installed-running.png'
 
 Beat '8: running the uninstall the way Add or remove programs does, with the app running'
