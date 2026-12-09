@@ -880,6 +880,10 @@ Beat '11: the two last things, read once more'
 $fixedFinal = Join-Path $env:APPDATA 'Ryxo\ryxo-uninstall.cmd'
 Wait-For-CopyToGo $fixedFinal 20
 Beat ('  at the very end, the fixed-name copy is there: ' + (Test-Path $fixedFinal))
+$tmpLauncher = Join-Path $env:TEMP 'ryxo-uninstall-launcher.cmd'
+Beat ('  the temp launcher [' + $tmpLauncher + '] is there: ' + (Test-Path $tmpLauncher) + $(if (Test-Path $tmpLauncher) { ', ' + (Get-Item $tmpLauncher).Length + ' bytes, ' + (Get-Item $tmpLauncher).LastWriteTime.ToString('HH:mm:ss') } else { '' }))
+$tmpAny = @(Get-ChildItem $env:TEMP -Filter 'ryxo-uninstall*' -ErrorAction SilentlyContinue)
+Beat ('  anything named ryxo-uninstall* in TEMP: ' + $tmpAny.Count + $(if ($tmpAny.Count -gt 0) { ' (' + (($tmpAny | ForEach-Object { $_.Name + ' ' + $_.Length + ' bytes' }) -join ', ') + ')' } else { '' }))
 Beat '11b: removing the install folder by hand, with rmdir'
 if (Test-Path $appDir) {
   $rdOut = & cmd /c ('rmdir "' + $appDir + '" 2>&1')
