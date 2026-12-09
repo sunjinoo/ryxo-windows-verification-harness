@@ -19,7 +19,8 @@ param(
   [int]$StartSeconds = 150,
   [int]$BatSeconds = 90,
   [int]$DirectSeconds = 60,
-  [int]$ControlSeconds = 90
+  [int]$ControlSeconds = 90,
+  [int]$JunctionSeconds = 90
 )
 
 $ErrorActionPreference = 'Continue'
@@ -214,6 +215,47 @@ if ($R.java_present) {
   if (-not $jp.HasExited) { Stop-Process -Id $jp.Id -Force -ErrorAction SilentlyContinue }
   Get-Process -Name javaw, java -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
+
+# ---------- G2. an ASCII junction in front of the same files ----------
+# The runtime fails on its own, from the Arabic folder, with no launcher and no arguments. This asks whether an ASCII
+# path in front of the same bytes is enough: a junction named in ASCII points at the Arabic folder, and every check
+# runs again through the junction. If the runtime works there, the fix is a path the launcher or installer can lay
+# down; if it fails there too, the folder name is not the whole story.
+Beat 'G2: an ASCII junction to the Arabic folder, then java.exe -version and a start through it'
+$junction = 'C:\ryxo-junction'
+$jParent = Split-Path $Root -Parent
+try {
+  if (Test-Path $junction) { (Get-Item $junction).Delete() }
+  New-Item -ItemType Junction -Path $junction -Target $jParent -ErrorAction Stop | Out-Null
+  $R.junction_created = $true
+} catch {
+  $R.junction_created = $false
+  $R.junction_error = $_.ToString()
+}
+$jRoot = Join-Path $junction (Split-Path $Root -Leaf)
+$R.junction_root = $jRoot
+Beat "  junction $junction -> [$jParent]; junction_created $($R.junction_created); root through it [$jRoot] exists $(Test-Path $jRoot)"
+if ($R.junction_created -and (Test-Path $jRoot)) {
+  $jjava = Join-Path $jRoot 'runtime\bin\java.exe'
+  Push-Location $jRoot
+  try {
+    $jo = (& $jjava -version) 2>&1
+    $R.junction_java_exit = $LASTEXITCODE
+    $R.junction_java_output = ($jo | ForEach-Object { $_.ToString() })
+  } catch { $R.junction_java_error = $_.ToString() } finally { Pop-Location }
+  Beat "  java.exe -version through the junction: exit $($R.junction_java_exit): $($R.junction_java_output -join ' | ')"
+  Clear-Logs
+  $jt = Watch-Start $jRoot 'junction' $JunctionSeconds
+  $R.junction_ticks = $jt
+  $jw = Get-RyxoWindow
+  $R.junction_window = [string]$jw
+  Beat "  a window through the junction: $(if ($jw) { $jw } else { 'NONE' })"
+  Save-Screen $OutDir 'junction-after.png' | Out-Null
+  $R.junction_launcher_logs = Save-Logs 'junction' $jRoot
+  Get-Process -Name javaw, java, wscript -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 2
+  Close-Dialogs 'after the junction start' | Out-Null
+} else { Beat '  no junction, so nothing was run through one' }
 
 # ---------- G. the control: the same tree at an ASCII path ----------
 Beat "G: the control, the same tree at [$ControlRoot]"
