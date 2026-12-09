@@ -283,14 +283,21 @@ if ($pg) { try { $pg.GetCurrentPattern([System.Windows.Automation.ScrollPattern]
 $els = @(Get-Elements)
 $before = ((($els | ForEach-Object { $_.Type + '|' + $_.Name }) | Sort-Object) -join "`n")
 $m0 = Detail-Markers $els
-$card = $null
-foreach ($e in $els) { if ($e.Type -match 'Button' -and $e.W -ge 150 -and $e.Name -match '^\d{1,3}\.\s' -and $e.Y -ge ($top + 60) -and $e.Y -le ($bottom - 60)) { $card = $e; break } }
-if (-not $card) { Beat '  no theme card is on screen at the top of the page'; Beat 'done'; exit 0 }
-Beat ('  the first theme card: [' + (Clean-Name $card.Name) + '] ' + $card.W + 'x' + $card.H + ' at ' + $card.X + ',' + $card.Y)
-$pic = $null
-foreach ($im in @($els | Where-Object { $_.Type -match 'Image' -and $_.W -ge 100 -and $_.H -ge 50 -and $_.X -ge $card.X -and $_.X -le ($card.X + $card.W) -and $_.Y -ge ($card.Y - 20) -and $_.Y -le ($card.Y + $card.H) } | Sort-Object Y, X)) { $pic = $im; break }
-if ($pic) { Beat ('  the mockup inside that card: ' + $pic.W + 'x' + $pic.H + ' at ' + $pic.X + ',' + $pic.Y) } else { Beat '  no picture was found inside that card' }
-
+$card = $null; $pic = $null; $atPct = -1
+foreach ($pct in @(0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100)) {
+  if ($pg) { try { $pg.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct); Start-Sleep -Seconds 2 } catch { } }
+  $e = @(Get-Elements)
+  $c1 = $null
+  foreach ($x in $e) { if ($x.Type -match 'Button' -and $x.W -ge 150 -and $x.Name -match '^\d{1,3}\.\s' -and $x.Y -ge ($top + 40) -and $x.Y -le ($bottom - 120)) { $c1 = $x; break } }
+  if ($c1) {
+    $p1 = $null
+    foreach ($im in @($e | Where-Object { $_.Type -match 'Image' -and $_.W -ge 100 -and $_.H -ge 50 -and $_.X -ge $c1.X -and $_.X -le ($c1.X + $c1.W) -and $_.Y -ge $c1.Y -and $_.Y -le ($c1.Y + $c1.H) } | Sort-Object Y, X)) { $p1 = $im; break }
+    if ($p1) { $card = $c1; $pic = $p1; $atPct = $pct; break }
+  }
+}
+if (-not $card) { Beat '  no theme card with a mockup came on screen at any scroll position'; Beat 'done'; exit 0 }
+Beat ('  at ' + $atPct + ' percent scroll the first theme card is [' + (Clean-Name $card.Name) + '] ' + $card.W + 'x' + $card.H + ' at ' + $card.X + ',' + $card.Y)
+Beat ('  the mockup inside that card: ' + $pic.W + 'x' + $pic.H + ' at ' + $pic.X + ',' + $pic.Y)
 Beat 'C4: click the middle of the mockup, which is the only thing a person can click to open the detail'
 Shot ('clickpath-' + $Edition + '-1-grid.png')
 $cx = 0; $cy = 0
