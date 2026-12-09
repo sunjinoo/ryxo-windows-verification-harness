@@ -302,48 +302,89 @@ function Minimise-Consoles {
   return $n
 }
 
-Beat '7: the app, from the copy Setup installed'
-$win = $null
-for ($i = 0; $i -lt 20; $i++) {
-  $win = Get-Process -ErrorAction SilentlyContinue | Where-Object { ($_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw') -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-  if ($win) { break }
-  Start-Sleep -Seconds 2
+function Stop-Dialogs {
+  $d = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'wscript' -or $_.ProcessName -eq 'cscript' })
+  foreach ($x in $d) { try { $x.Kill() } catch { } }
+  return $d.Count
 }
-if ($win) {
-  Beat ('  a Ryxo window was already up when Setup finished, so Setup started it: ' + $win.Id + '|' + $win.MainWindowTitle + '|' + $win.ProcessName)
-} else {
-  Beat '  no Ryxo window appeared on its own within 40 s of Setup finishing'
-  $cmd = Join-Path $appDir 'Ryxo.cmd'
-  if (Test-Path $cmd) {
-    $launchOut = Join-Path $OutDir 'app-launch-output.txt'
-    $launchErr = Join-Path $OutDir 'app-launch-error.txt'
-    Beat ('  starting the installed copy the way the shortcut does: ' + $cmd)
-    $lp = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -RedirectStandardOutput $launchOut -RedirectStandardError $launchErr -PassThru -NoNewWindow
-    Beat ('  launcher pid ' + $lp.Id + ', waiting up to 120 s for a Ryxo window')
-    for ($i = 0; $i -lt 60; $i++) {
-      $win = Get-Process -ErrorAction SilentlyContinue | Where-Object { ($_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw') -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-      if ($win) { break }
-      Start-Sleep -Seconds 2
-    }
-    if (-not $win) {
-      Beat '  no Ryxo window appeared within 120 s of starting the installed copy'
-      Beat ('  the launcher exited: ' + $lp.HasExited + ', exit code ' + $(if ($lp.HasExited) { $lp.ExitCode } else { 'still running' }))
-      Show-Text $launchOut 'what the launcher printed, verbatim'
-      Show-Text $launchErr 'its error stream, verbatim'
-    }
+
+function Wait-JavaWindow([int]$seconds) {
+  $w = $null
+  for ($i = 0; $i -lt [int]($seconds / 2); $i++) {
+    $w = Get-Process -ErrorAction SilentlyContinue | Where-Object { ($_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw') -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+    if ($w) { break }
+    Start-Sleep -Seconds 2
+  }
+  return $w
+}
+
+function Report-Attempt($w) {
+  if ($w) {
+    Beat ('    a java window: ' + $w.Id + '|' + $w.MainWindowTitle + '|' + $w.ProcessName)
   } else {
-    Beat ('  no Ryxo.cmd at ' + $cmd + ', so there is nothing to start')
+    Beat '    no java window'
+    $dl = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -ne 'java' -and $_.ProcessName -ne 'javaw' -and $_.MainWindowTitle -match 'RYXO|Ryxo' })
+    if ($dl.Count -gt 0) {
+      foreach ($d in $dl) { Beat ('    a window that is not the app: ' + $d.Id + '|' + $d.MainWindowTitle + '|' + $d.ProcessName) }
+    } else {
+      Beat '    no dialog window either'
+    }
+  }
+  if (Test-Path $pidFile) { Beat ('    desktop-layer.pid: ' + ((Get-Content $pidFile) -join ' ')) } else { Beat '    desktop-layer.pid: not present' }
+  Beat ('    wallpaper: ' + (Reg-Wallpaper))
+}
+
+Beat '7: the app, from the copy Setup installed'
+$win = Wait-JavaWindow 10
+if ($win) {
+  Beat ('  a java window was already up when Setup finished, so Setup started it: ' + $win.Id + '|' + $win.MainWindowTitle + '|' + $win.ProcessName)
+} else {
+  Beat '  no java window within 10 s of Setup finishing, so Setup did not leave the app running'
+}
+$cmd = Join-Path $appDir 'Ryxo.cmd'
+
+if (-not $win) {
+  Beat '  attempt A: the Start menu shortcut, which is what a buyer double-clicks'
+  if (Test-Path $lnk) {
+    $null = Stop-Dialogs
+    try {
+      $lp = Start-Process -FilePath $lnk -PassThru
+      Beat ('    started the shortcut, pid ' + $lp.Id)
+    } catch {
+      Beat ('    starting the shortcut failed: ' + $_.Exception.Message)
+    }
+    $win = Wait-JavaWindow 45
+    Report-Attempt $win
+  } else {
+    Beat '    no shortcut to start'
   }
 }
-$dialogs = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -ne 'java' -and $_.ProcessName -ne 'javaw' -and $_.MainWindowTitle -match 'RYXO|Ryxo' })
-if ($dialogs.Count -gt 0) {
-  $dialogs | ForEach-Object { Beat ('  a window that is not the app: ' + $_.Id + '|' + $_.MainWindowTitle + '|' + $_.ProcessName) }
-} else {
-  Beat '  no dialog window titled RYXO'
+
+if (-not $win -and (Test-Path $cmd)) {
+  Beat '  attempt B: Ryxo.cmd with the working directory the shortcut uses'
+  $null = Stop-Dialogs
+  $lp = Start-Process -FilePath $cmd -WorkingDirectory $appDir -PassThru
+  Beat ('    started ' + $cmd + ' from ' + $appDir + ', pid ' + $lp.Id)
+  $win = Wait-JavaWindow 45
+  Report-Attempt $win
 }
-if ($win) { Beat ('  window: ' + $win.Id + '|' + $win.MainWindowTitle + '|' + $win.ProcessName) }
-if (Test-Path $pidFile) { Beat ('  desktop-layer.pid: ' + ((Get-Content $pidFile) -join ' ')) } else { Beat '  desktop-layer.pid: not present' }
-Beat ('  wallpaper while it runs: ' + (Reg-Wallpaper))
+
+if (-not $win -and (Test-Path $cmd)) {
+  Beat '  attempt C: Ryxo.cmd from a working directory that is not the install folder'
+  $null = Stop-Dialogs
+  $launchOut = Join-Path $OutDir 'app-launch-output.txt'
+  $launchErr = Join-Path $OutDir 'app-launch-error.txt'
+  $lp = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -RedirectStandardOutput $launchOut -RedirectStandardError $launchErr -PassThru -NoNewWindow
+  Beat ('    started cmd /c ' + $cmd + ' with the current directory ' + (Get-Location) + ', pid ' + $lp.Id)
+  $win = Wait-JavaWindow 45
+  Report-Attempt $win
+  if (-not $win) {
+    Beat ('    the launcher exited: ' + $lp.HasExited + ', exit code ' + $(if ($lp.HasExited) { $lp.ExitCode } else { 'still running' }))
+    Show-Text $launchOut 'what the launcher printed, verbatim'
+    Show-Text $launchErr 'its error stream, verbatim'
+  }
+}
+
 $appLog = Join-Path $env:APPDATA 'Ryxo\logs\ryxo.log'
 if (Test-Path $appLog) { Show-Text $appLog 'the app own log, verbatim' } else { Beat ('  no app log at ' + $appLog) }
 $cfgDir = Join-Path $env:APPDATA 'Ryxo'
