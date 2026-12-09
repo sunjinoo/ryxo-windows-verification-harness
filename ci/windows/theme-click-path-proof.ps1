@@ -235,11 +235,19 @@ function Dump([string]$tag) {
   return $e
 }
 function Detail-Markers($e) {
-  $mk = @($e | Where-Object { $_.Name -match '(?i)BUILT-IN THEME' })
-  $big = @($e | Where-Object { $_.Type -match 'Image' -and $_.W -ge 700 -and $_.H -ge 300 -and $_.Y -ge 0 -and $_.Y -le 760 -and $_.X -ge 0 -and $_.X -le 1280 })
-  Beat ('  detail markers: lines saying BUILT-IN THEME ' + $mk.Count + ', pictures 700 by 300 or larger ' + $big.Count)
-  foreach ($b in $big) { Beat ('    BIG PICTURE ' + $b.W + 'x' + $b.H + ' at ' + $b.X + ',' + $b.Y) }
-  return ($mk.Count + $big.Count)
+  # The detail is swapped in inside ThemesView, so there is no view change to watch for.
+  # What changes: the detail brings its own Back control and the grid's numbered theme cards go away.
+  # A failure is written to the app log as "detail page failed".
+  $back = @($e | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)back' })
+  $cards = @($e | Where-Object { $_.Type -match 'Button' -and $_.Name -match '^\d{1,3}\.\s' })
+  $builtin = @($e | Where-Object { $_.Name -match '(?i)BUILT-IN THEME' })
+  Beat ('  detail state: Back-like buttons ' + $back.Count + ', numbered theme cards ' + $cards.Count + ', BUILT-IN THEME lines ' + $builtin.Count)
+  foreach ($b in $back) { Beat ('    BACK ' + $b.Type + ' [' + (Clean-Name $b.Name) + '] ' + $b.W + 'x' + $b.H + ' at ' + $b.X + ',' + $b.Y) }
+  if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Where-Object { $_ -match '(?i)detail page failed' } | Select-Object -First 2)) { Beat ('    the log says: ' + $l) } }
+  $ok = 0
+  if ($back.Count -ge 1) { $ok = 1 }
+  elseif ($cards.Count -eq 0 -and $builtin.Count -ge 1) { $ok = 1 }
+  return $ok
 }
 
 Beat 'C1: put the display to 1280x800 before the app starts, so the window opens at that size'
