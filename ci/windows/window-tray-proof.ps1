@@ -194,7 +194,7 @@ function Shot([string]$name) {
 $appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
 $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Ryxo.lnk'
 $cfg = Join-Path $env:APPDATA 'Ryxo'
-$settings = Join-Path $cfg 'settings-lite.json'
+$settings = Join-Path $cfg ('settings-' + $Edition + '.json')
 $appLog = Join-Path $cfg 'logs\ryxo.log'
 
 function App-Pids {
@@ -665,7 +665,21 @@ foreach ($sz in $sizes) {
   $setEl = $null
   foreach ($e in $side) { if (($e.Type -match 'Button') -and ($e.Name -match '(?i)^\s*settings\s*$')) { $setEl = $e; break } }
   if ($setEl -eq $null) { Beat '  no Settings button in the sidebar column' }
-  elseif (($setEl.Y + $setEl.H) -gt $wBottom) { Beat ('  the Settings button is below the visible edge at y ' + $setEl.Y + ' h ' + $setEl.H + ' with the window bottom at ' + $wBottom) }
+  elseif (($setEl.Y + $setEl.H) -gt $wBottom) {
+    Beat ('  the Settings button is below the visible edge at y ' + $setEl.Y + ' h ' + $setEl.H + ' with the window bottom at ' + $wBottom + ', so the wheel is turned in the middle of the rail')
+    $preY = $setEl.Y
+    [DS]::Wheel(($wLeft + 110), [int](($wTop + $wBottom) / 2), -3)
+    Start-Sleep -Seconds 2
+    Shot ('s' + $n + '-' + $w + 'x' + $h + '-scrolled.png')
+    $after = @(Get-AppElements)
+    $setAfter = $null
+    foreach ($e in $after) { if (($e.Type -match 'Button') -and ($e.Name -match '(?i)^\s*settings\s*$')) { $setAfter = $e; break } }
+    if ($setAfter -eq $null) { Beat ('  after three wheel notches the tree has ' + $after.Count + ' named elements and no Settings button') }
+    else {
+      Beat ('  after three wheel notches the Settings button is at y ' + $setAfter.Y + ' h ' + $setAfter.H + ' with the window bottom at ' + $wBottom + ': ' + $(if (($setAfter.Y + $setAfter.H) -gt $wBottom) { 'still below the visible edge' } else { 'inside the window now' }))
+      if (($setAfter.Y + $setAfter.H) -le $wBottom) { $setEl = $setAfter; Beat ('  the wheel moved Settings from y ' + $preY + ' to y ' + $setAfter.Y) }
+    }
+  }
   else {
     Beat ('  clicking Settings at ' + ($setEl.X + [int]($setEl.W / 2)) + ',' + ($setEl.Y + [int]($setEl.H / 2)) + ' (y ' + $setEl.Y + ' h ' + $setEl.H + ')')
     [DS]::Click(($setEl.X + [int]($setEl.W / 2)), ($setEl.Y + [int]($setEl.H / 2)))

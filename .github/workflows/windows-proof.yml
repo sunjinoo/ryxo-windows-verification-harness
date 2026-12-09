@@ -38,6 +38,11 @@ on:
         required: false
         type: string
         default: ''
+      edition:
+        description: 'edition to install and test: lite, max or infinity'
+        required: false
+        type: string
+        default: lite
       job:
         description: 'layer, marked, arabic, or parse'
         required: true
@@ -196,7 +201,7 @@ jobs:
         timeout-minutes: 45
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/window-tray-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition lite
+          ./ci/windows/window-tray-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }}
 
       - name: 'The Windows taskbar: hidden, and put back by a watchdog that is its own process'
         if: ${{ inputs.job == 'offline-quiet' || inputs.job == 'taskbar' }}
