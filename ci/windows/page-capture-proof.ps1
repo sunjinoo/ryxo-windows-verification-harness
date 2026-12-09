@@ -288,16 +288,22 @@ $prev = 0
 if (Test-Path $appLog) { $prev = (Get-Item $appLog).Length }
 
 $navName = $Nav
+$navItem = $null
+$railNames = @()
+foreach ($e in @(Get-Elements)) {
+  if ($e.Type -notmatch 'ToggleButton|Button') { continue }
+  if ($e.Name -and $e.Name.Trim() -ne '') { $railNames = $railNames + ($e.Name.Trim()) }
+  if ($navItem) { continue }
+  if ($e.Name -and ($e.Name.Trim() -eq $navName)) { $navItem = $e; continue }
+  if ($e.AutoId -and ($e.AutoId -match '(?i)nav-(themes|theme)')) { $navItem = $e }
+}
 Beat ('K5: open the page whose rail item is [' + $navName + ']')
-$els = @(Get-Elements)
-$nav = @($els | Where-Object { $_.Type -match 'ToggleButton|Button' -and $_.Name -match ('(?i)^\s*' + [regex]::Escape($navName) + '\s*$') }) | Select-Object -First 1
-if (-not $nav) { $nav = @($els | Where-Object { $_.AutoId -match '(?i)nav-(themes|theme)' }) | Select-Object -First 1 }
-if ($nav) {
-  $cx = $nav.X + [int]($nav.W / 2); $cy = $nav.Y + [int]($nav.H / 2)
-  Beat ('  clicking the rail item [' + (Clean-Name $nav.Name) + '] #' + $nav.AutoId + ' at ' + $cx + ',' + $cy)
-  [DS]::Click($cx, $cy)
-  Start-Sleep -Seconds 2
-} else { Beat ('  no rail item named ' + $navName + ' and none with automation id nav-themes was found') }
+Beat ('  rail buttons on screen: [' + (($railNames | Select-Object -Unique) -join ', ') + ']')
+if ($navItem) {
+  $cx = $navItem.X + [int]($navItem.W / 2); $cy = $navItem.Y + [int]($navItem.H / 2)
+  Beat ('  clicking the rail item [' + (Clean-Name $navItem.Name) + '] #' + $navItem.AutoId + ' at ' + $cx + ',' + $cy)
+  if ($cx -le 0 -or $cy -le 0) { Beat '  that item has no position, so no click was sent' } else { [DS]::Click($cx, $cy); Start-Sleep -Seconds 2 }
+} else { Beat ('  no rail button is labelled ' + $navName + ' and none carries an automation id nav-themes') }
 if (Test-Path $appLog) {
   $now = (Get-Item $appLog).Length
   Beat ('  after the click the log is ' + $now + ' bytes, ' + ($now - $prev) + ' added')
@@ -332,17 +338,22 @@ foreach ($x in ($cap | Select-Object -First 30)) { Beat ('    capture text: ' + 
 
 Beat 'K7: the page scrolled through, a screenshot at each step'
 $pg = $null
+$pgArea = 0
 try {
   $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::IsScrollPatternAvailableProperty, $true)
   $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
   foreach ($pid2 in (App-Pids)) {
     $pc = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $pid2)
     foreach ($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $pc)) {
-      $hit = $w.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c)
-      if ($hit -and -not $pg) { $pg = $hit }
+      foreach ($hit in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, $c)) {
+        $rb = $hit.Current.BoundingRectangle
+        $area = [int]$rb.Width * [int]$rb.Height
+        if ($area -gt $pgArea) { $pg = $hit; $pgArea = $area }
+      }
     }
   }
-} catch { }
+} catch { Beat ('  the scrollable elements could not be read: ' + $_.Exception.Message) }
+if ($pg) { Beat ('  the widest scrollable element on screen is ' + [int]$pg.Current.BoundingRectangle.Width + 'x' + [int]$pg.Current.BoundingRectangle.Height + ', which is the one scrolled') }
 if ($pg) {
   try { $r0 = $pg.Current.BoundingRectangle; Beat ('  the page scroll element: ' + [int]$r0.Width + 'x' + [int]$r0.Height + ' at ' + [int]$r0.X + ',' + [int]$r0.Y) } catch { }
   $sp = $pg.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
