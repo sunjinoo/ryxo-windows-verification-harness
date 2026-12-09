@@ -141,7 +141,6 @@ $gv = Invoke-Command -VMName $vm -Credential $cred -ScriptBlock {
 }
 foreach ($l in $gv) { Beat ('  ' + [string]$l) }
 Beat ('  the guest operating system, read inside it: ' + (Invoke-Command -VMName $vm -Credential $cred -ScriptBlock { $x = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'; "$($x.ProductName) $($x.DisplayVersion) build $($x.CurrentBuild).$($x.UBR)" }))
-$boot0 = Invoke-Command -VMName $vm -Credential $cred -ScriptBlock { [math]::Round(((Get-CimInstance Win32_OperatingSystem).LastBootUpTime | Out-Null); 0) }
 Invoke-Command -VMName $vm -Credential $cred -ScriptBlock { $null } | Out-Null
 
 Beat 'H6: the package, copied into the guest over VMBus with no network'
