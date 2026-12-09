@@ -316,35 +316,123 @@ $els = Dump-Page 'K6: the page as it stands after the click' 'page 1'
 $seen = @{}
 foreach ($e in $els) { if ($e.Name) { $seen[$e.Name] = 1 } }
 
-$cxp = $left + [int](($right - $left) * 0.6); $cyp = [int](($top + $bottom) / 2)
-for ($s = 2; $s -le 7; $s++) {
-  Beat ('K6.' + $s + ': three wheel notches down over the page at ' + $cxp + ',' + $cyp + ', then read the page again')
-  for ($n = 1; $n -le 3; $n++) { [DS]::WheelOne($cxp, $cyp, -1) }
-  Start-Sleep -Seconds 2
-  Shot ('skin-' + $Edition + '-' + $s + '-scrolled.png')
-  $els = Dump-Page ('K6.' + $s + ': the page after scrolling') ('page ' + $s)
-  $new = @($els | Where-Object { $_.Name -and -not $seen.ContainsKey($_.Name) })
-  foreach ($e in $new) { $seen[$e.Name] = 1 }
-  Beat ('    names not seen on an earlier page: ' + $new.Count)
-  if ($new.Count -eq 0) { Beat '    nothing new appeared, so the scroll has stopped revealing anything'; break }
+function Page-Scroll {
+  $found = @()
+  try {
+    $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+    foreach ($pid2 in (App-Pids)) {
+      $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $pid2)
+      foreach ($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
+        foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+          $sp = $null
+          if ($el.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$sp)) {
+            if ($sp -and $sp.Current.VerticallyScrollable) {
+              $r = $el.Current.BoundingRectangle
+              $found = $found + [pscustomobject]@{ El = $el; Pat = $sp; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
+            }
+          }
+        }
+      }
+    }
+  } catch { }
+  return (@($found | Sort-Object W -Descending) | Select-Object -First 1)
 }
 
-Beat 'K7: the whole card list, one line per skin name with what the page says for it'
-$final = @(Get-Elements)
-$names = @($final | Where-Object { $_.Name -and ($_.Type -match 'LabeledText|Text|Label') } | Sort-Object Y, X)
-$cur = ''
-foreach ($e in $names) {
-  if ($e.Name -match 'Visually verified|No capture from the running application yet|^\d+ of \d+|preview') {
-    Beat ('    under [' + $cur + ']: [' + (Clean-Name $e.Name) + '] at y=' + $e.Y)
-  } elseif ($e.Name.Trim().Length -gt 2 -and $e.Name.Trim().Length -lt 40) {
-    $cur = $e.Name.Trim()
+$pg = Page-Scroll
+$cxp = $left + [int](($right - $left) * 0.6); $cyp = [int](($top + $bottom) / 2)
+if ($pg) {
+  Beat ('  the page scroll element: ' + $pg.W + 'x' + $pg.H + ' at ' + $pg.X + ',' + $pg.Y + ', vertical percent now ' + $pg.Pat.Current.VerticalScrollPercent)
+} else { Beat '  no vertically scrollable element was found on the page; the wheel will be used instead' }
+for ($pct = 0; $pct -le 100; $pct = $pct + 20) {
+  $moved = 'no scroll element'
+  if ($pg) {
+    try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct); $moved = 'SetScrollPercent asked for ' + $pct + ', the element now reads ' + $pg.Pat.Current.VerticalScrollPercent } catch { $moved = 'SetScrollPercent ' + $pct + ' failed: ' + $_.Exception.Message }
+    Start-Sleep -Seconds 2
+    if ($pg.Pat.Current.VerticalScrollPercent -lt ($pct - 1)) {
+      for ($n = 1; $n -le 12; $n++) { [DS]::WheelOne($cxp, $cyp, -1) }
+      Start-Sleep -Seconds 2
+      $moved = $moved + '; then twelve wheel notches, the element now reads ' + $pg.Pat.Current.VerticalScrollPercent
+    }
+  } else {
+    for ($n = 1; $n -le 12; $n++) { [DS]::WheelOne($cxp, $cyp, -1) }
+    Start-Sleep -Seconds 2
+    $moved = 'twelve wheel notches at ' + $cxp + ',' + $cyp
   }
+  Beat ('K6.' + $pct + ': ' + $moved)
+  Shot ('skin-' + $Edition + '-page-' + $pct + '.png')
+  $els = @(Get-Elements)
+  $on = @($els | Where-Object { $_.Name -match '^(0[1-9]|1[0-9]|20)$' -and $_.W -le 24 -and $_.Y -ge ($top + 60) -and $_.Y -le ($bottom - 40) } | Sort-Object Y, X)
+  foreach ($e in $on) { Beat ('    card ' + $e.Name + ' is on screen at y=' + $e.Y) }
+  if ($on.Count -eq 0) { Beat '    no card number is on screen at this scroll position' }
 }
-$imgs = @($final | Where-Object { $_.Type -match 'Image' })
-Beat ('  image nodes on the page: ' + $imgs.Count)
-foreach ($i in ($imgs | Sort-Object Y, X | Select-Object -First 40)) { Beat ('    IMAGE ' + $i.W + 'x' + $i.H + ' at ' + $i.X + ',' + $i.Y) }
+
+Beat 'K7: every card, paired by position, with the lines that belong to it'
+if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 0) } catch { }; Start-Sleep -Seconds 2 }
+$final = @(Get-Elements)
+$nums = @($final | Where-Object { $_.Name -match '^(0[1-9]|1[0-9]|20)$' -and $_.W -le 24 } | Sort-Object Y, X)
+$byNum = @{}
+foreach ($nEl in $nums) { if (-not $byNum.ContainsKey($nEl.Name)) { $byNum[$nEl.Name] = $nEl } }
+Beat ('  card numbers the page exposes: ' + $byNum.Count + ' (' + (($byNum.Keys | Sort-Object) -join ', ') + ')')
+foreach ($num in ($byNum.Keys | Sort-Object)) {
+  $c = $byNum[$num]
+  $own = @($final | Where-Object { $_.X -ge ($c.X - 30) -and $_.X -le ($c.X + 420) -and $_.Y -ge ($c.Y - 12) -and $_.Y -le ($c.Y + 430) -and $_.Name })
+  $nm = @($own | Where-Object { $_.Y -le ($c.Y + 40) -and $_.Type -match 'Text' } | Sort-Object Y, X | ForEach-Object { $_.Name } | Select-Object -Unique)
+  $count = @($own | Where-Object { $_.Name -match 'Visually verified' } | ForEach-Object { $_.Name } | Select-Object -Unique)
+  $nocap = @($own | Where-Object { $_.Name -match 'No capture' } | ForEach-Object { $_.Name } | Select-Object -Unique)
+  $views = @($own | Where-Object { $_.Name -match 'Captured views' } | ForEach-Object { $_.Name } | Select-Object -Unique)
+  Beat ('  card ' + $num + ': names [' + (($nm | Select-Object -First 3) -join ' / ') + ']')
+  Beat ('    count lines: [' + ($count -join ' | ') + ']; no-capture lines: [' + ($nocap -join ' | ') + ']')
+  if ($views.Count -gt 0) { Beat ('    ' + $views[0]) }
+}
 $verAll = @($final | Where-Object { $_.Name -match 'Visually verified' })
 Beat ('  at the end: lines saying "Visually verified": ' + $verAll.Count + ', of those 7/7: ' + @($verAll | Where-Object { $_.Name -match 'Visually verified\s+7\s*/\s*7' }).Count)
+
+Beat 'K7b: the Preview button on every card, one card at a time, with a screenshot of what it opens'
+$done = @{}
+for ($pct = 0; $pct -le 100; $pct = $pct + 20) {
+  if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct) } catch { }; Start-Sleep -Seconds 2 }
+  $els = @(Get-Elements)
+  $vis = @($els | Where-Object { $_.Name -match '^(0[1-9]|1[0-9]|20)$' -and $_.W -le 24 -and $_.Y -ge ($top + 60) -and $_.Y -le ($bottom - 60) } | Sort-Object Y, X)
+  foreach ($c in $vis) {
+    if ($done.ContainsKey($c.Name)) { continue }
+    $pb = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*preview\s*$' -and $_.X -ge ($c.X - 40) -and $_.X -le ($c.X + 420) -and $_.Y -ge ($c.Y - 12) -and $_.Y -le ($c.Y + 430) }) | Select-Object -First 1
+    if (-not $pb) {
+      $near = @($els | Where-Object { $_.Type -match 'Button' -and $_.X -ge ($c.X - 40) -and $_.X -le ($c.X + 420) -and $_.Y -ge ($c.Y - 12) -and $_.Y -le ($c.Y + 430) } | ForEach-Object { $_.Name })
+      Beat ('  card ' + $c.Name + ': no Preview button inside the card; the buttons there are [' + (($near | Select-Object -Unique) -join ', ') + ']')
+      $done[$c.Name] = 1
+      continue
+    }
+    $px = $pb.X + [int]($pb.W / 2); $py = $pb.Y + [int]($pb.H / 2)
+    Beat ('  card ' + $c.Name + ': clicking Preview at ' + $px + ',' + $py + ' (button ' + $pb.W + 'x' + $pb.H + ' at ' + $pb.X + ',' + $pb.Y + ')')
+    [DS]::Click($px, $py)
+    Start-Sleep -Seconds 3
+    Shot ('skin-' + $Edition + '-preview-' + $c.Name + '.png')
+    foreach ($wd in [DS]::Windows()) {
+      $f = $wd.Split('|')
+      if ($f[1] -eq $q[1]) { Beat ('    app window now: class [' + $f[2] + '] title [' + $f[3] + '] rect ' + $f[4]) }
+    }
+    $e2 = @(Get-Elements)
+    $imgs = @($e2 | Where-Object { $_.Type -match 'Image' })
+    Beat ('    image nodes now: ' + $imgs.Count)
+    foreach ($im in ($imgs | Select-Object -First 10)) { Beat ('      IMAGE ' + $im.W + 'x' + $im.H + ' at ' + $im.X + ',' + $im.Y) }
+    foreach ($t in @($e2 | Where-Object { $_.Name -match '(?i)preview|capture|\.png|close|of 7|view ' } | Select-Object -First 25)) { Beat ('      now: ' + $t.W + 'x' + $t.H + ' at ' + $t.X + ',' + $t.Y + ' [' + (Clean-Name $t.Name) + ']') }
+    if (Test-Path $appLog) {
+      $now2 = (Get-Item $appLog).Length
+      if ($now2 -gt $prev) {
+        $fs = [System.IO.File]::Open($appLog, 'Open', 'Read', 'ReadWrite'); $fs.Position = $prev
+        $sr = New-Object System.IO.StreamReader($fs); $added = $sr.ReadToEnd(); $sr.Close(); $fs.Close()
+        foreach ($l in ($added -split "`r?`n")) { if ($l.Trim() -ne '') { Beat ('      added: ' + $l) } }
+        $prev = $now2
+      } else { Beat '      the app log did not change' }
+    }
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Start-Sleep -Seconds 1
+    $after = @([DS]::Windows() | Where-Object { $_.Split('|')[1] -eq $q[1] -and $_.Split('|')[3] -match 'Ryxo' })
+    Beat ('    app windows after Escape: ' + $after.Count)
+    $done[$c.Name] = 1
+  }
+}
+Beat ('  cards whose Preview was exercised: ' + $done.Count + ' (' + (($done.Keys | Sort-Object) -join ', ') + ')')
 
 Beat 'K8: what the app itself logged about skins and captures'
 if (Test-Path $appLog) {
