@@ -237,6 +237,32 @@ if (Test-Path $appDir) {
   Beat ('  Setup.cmd copied into the folder: ' + (Test-Path (Join-Path $appDir 'Setup.cmd')))
 }
 
+Beat '4b: the runtime the launcher looks for'
+$javaw = Join-Path $appDir 'runtime\bin\javaw.exe'
+Beat ('  ' + $javaw + ' exists: ' + (Test-Path $javaw))
+foreach ($sub in @('assets', 'bin', 'lib', 'runtime')) {
+  $pk = Join-Path $Root $sub
+  $inst = Join-Path $appDir $sub
+  $pcount = -1
+  $icount = -1
+  if (Test-Path $pk) { $pcount = @(Get-ChildItem $pk -Recurse -File -ErrorAction SilentlyContinue).Count }
+  if (Test-Path $inst) { $icount = @(Get-ChildItem $inst -Recurse -File -ErrorAction SilentlyContinue).Count }
+  Beat ('  ' + $sub + ': ' + $pcount + ' files in the package, ' + $icount + ' in the install folder')
+}
+$rbin = Join-Path $appDir 'runtime\bin'
+if (Test-Path $rbin) {
+  $rb = @(Get-ChildItem $rbin -ErrorAction SilentlyContinue)
+  Beat ('  runtime\bin holds ' + $rb.Count + ' entries:')
+  $rb | ForEach-Object { Beat ('    ' + $_.Name) }
+} else {
+  Beat ('  no runtime\bin in the install folder at all')
+}
+$plib = Join-Path $appDir 'lib'
+if (Test-Path $plib) {
+  Beat '  lib in the install folder:'
+  Get-ChildItem $plib -ErrorAction SilentlyContinue | ForEach-Object { Beat ('    ' + $_.Name + ' (' + $_.Length + ' bytes)') }
+}
+
 Beat '5: the start menu entry'
 Beat ('  shortcut exists: ' + (Test-Path $lnk))
 if (Test-Path $lnk) {
@@ -279,7 +305,7 @@ function Minimise-Consoles {
 Beat '7: the app, from the copy Setup installed'
 $win = $null
 for ($i = 0; $i -lt 20; $i++) {
-  $win = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'Ryxo*' } | Select-Object -First 1
+  $win = Get-Process -ErrorAction SilentlyContinue | Where-Object { ($_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw') -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
   if ($win) { break }
   Start-Sleep -Seconds 2
 }
@@ -295,7 +321,7 @@ if ($win) {
     $lp = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -RedirectStandardOutput $launchOut -RedirectStandardError $launchErr -PassThru -NoNewWindow
     Beat ('  launcher pid ' + $lp.Id + ', waiting up to 120 s for a Ryxo window')
     for ($i = 0; $i -lt 60; $i++) {
-      $win = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'Ryxo*' } | Select-Object -First 1
+      $win = Get-Process -ErrorAction SilentlyContinue | Where-Object { ($_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw') -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
       if ($win) { break }
       Start-Sleep -Seconds 2
     }
@@ -309,9 +335,24 @@ if ($win) {
     Beat ('  no Ryxo.cmd at ' + $cmd + ', so there is nothing to start')
   }
 }
+$dialogs = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -ne 'java' -and $_.ProcessName -ne 'javaw' -and $_.MainWindowTitle -match 'RYXO|Ryxo' })
+if ($dialogs.Count -gt 0) {
+  $dialogs | ForEach-Object { Beat ('  a window that is not the app: ' + $_.Id + '|' + $_.MainWindowTitle + '|' + $_.ProcessName) }
+} else {
+  Beat '  no dialog window titled RYXO'
+}
 if ($win) { Beat ('  window: ' + $win.Id + '|' + $win.MainWindowTitle + '|' + $win.ProcessName) }
 if (Test-Path $pidFile) { Beat ('  desktop-layer.pid: ' + ((Get-Content $pidFile) -join ' ')) } else { Beat '  desktop-layer.pid: not present' }
 Beat ('  wallpaper while it runs: ' + (Reg-Wallpaper))
+$appLog = Join-Path $env:APPDATA 'Ryxo\logs\ryxo.log'
+if (Test-Path $appLog) { Show-Text $appLog 'the app own log, verbatim' } else { Beat ('  no app log at ' + $appLog) }
+$cfgDir = Join-Path $env:APPDATA 'Ryxo'
+if (Test-Path $cfgDir) {
+  Beat ('  what is in ' + $cfgDir + ':')
+  Get-ChildItem $cfgDir -ErrorAction SilentlyContinue | ForEach-Object { Beat ('    ' + $_.Name) }
+} else {
+  Beat ('  no settings folder at ' + $cfgDir)
+}
 $minimised = Minimise-Consoles
 Beat ('  console windows minimised for the shot: ' + $minimised)
 Start-Sleep -Seconds 3
