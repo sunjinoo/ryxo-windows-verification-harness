@@ -204,6 +204,8 @@ try {
   }
   $done = $exitedOnItsOwn
   Beat ('  Setup exited on its own: ' + $done + ', exit code ' + $(if ($p.HasExited) { $p.ExitCode } else { 'not readable' }))
+  $setupExit = -1
+  if ($p.HasExited) { $setupExit = $p.ExitCode }
   $installed = Test-Path (Join-Path $appDir 'Ryxo.cmd')
   Beat ('  Ryxo.cmd in the install folder while the network is still blocked: ' + $installed)
   if ($savedModulePath) { $env:PSModulePath = $savedModulePath }
@@ -222,6 +224,31 @@ if (Test-Path $instLog) {
   Get-Content $instLog | ForEach-Object { Beat ('    ' + $_) }
 }
 Show-SetupLog 'the log Setup writes, after the install attempt'
+
+Beat '3b: the settings folder the uninstall needs, before the app has ever run'
+$cfg = Join-Path $env:APPDATA 'Ryxo'
+if (Test-Path $cfg) {
+  $cfgItems = @(Get-ChildItem $cfg -ErrorAction SilentlyContinue)
+  Beat ('  [' + $cfg + '] exists with ' + $cfgItems.Count + ' entries:')
+  foreach ($ci in $cfgItems) {
+    $kind = 'file'
+    if ($ci.PSIsContainer) { $kind = 'dir ' }
+    Beat ('    ' + $kind + ' ' + $ci.Name + '  ' + $ci.Length + ' bytes  ' + $ci.LastWriteTime.ToString('HH:mm:ss.fff'))
+  }
+  $uc = Join-Path $cfg 'ryxo-uninstall.cmd'
+  if (Test-Path $uc) {
+    Beat ('  ryxo-uninstall.cmd is there: True, ' + (Get-Item $uc).Length + ' bytes, ' + (Get-Item $uc).LastWriteTime.ToString('HH:mm:ss.fff'))
+  } else {
+    Beat ('  ryxo-uninstall.cmd is there: False, looked for ' + $uc)
+  }
+} else {
+  Beat ('  [' + $cfg + '] does not exist, so the install left no way to remove itself from there')
+}
+if ($setupExit -ne 0) {
+  Beat ('  the install exited ' + $setupExit + ', so nothing after this point is attempted')
+  Beat 'done'
+  exit 0
+}
 
 Beat '4: what landed in the install folder'
 Beat ('  install folder exists: ' + (Test-Path $appDir))
