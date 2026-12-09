@@ -374,53 +374,81 @@ $null = Click-Item $themes 'the Theme Engine rail item'
 Log-Added 'after opening Theme Engine'
 Start-Sleep -Seconds 2
 Shot ('skinimage-' + $Edition + '-3-themes.png')
-$els = @(Get-Elements)
-$before = ($els | ForEach-Object { $_.Type + '|' + $_.Name } | Sort-Object) -join "`n"
-$gridImgs = @($els | Where-Object { $_.Type -match 'Image' -and $_.W -gt 40 -and $_.H -gt 20 } | Sort-Object Y, X)
-Beat ('  theme grid: ' + $els.Count + ' named elements, ' + $gridImgs.Count + ' images with a real size')
-foreach ($im in ($gridImgs | Select-Object -First 6)) { Beat ('    grid IMAGE ' + $im.W + 'x' + $im.H + ' at ' + $im.X + ',' + $im.Y) }
-$cardNames = @($els | Where-Object { $_.Name -match '^\d{3}\. ' } | Sort-Object Y, X)
-Beat ('  theme cards with a number and a name on screen: ' + $cardNames.Count)
-foreach ($c in ($cardNames | Select-Object -First 4)) { Beat ('    card ' + $c.W + 'x' + $c.H + ' at ' + $c.X + ',' + $c.Y + ' [' + (Clean-Name $c.Name) + ']') }
 
-$opened = $false
-$target = $null
-if ($gridImgs.Count -gt 0) { $target = $gridImgs[0] }
-if ($target) {
-  $null = Click-Item $target 'the first theme card picture'
-  Log-Added 'after clicking the first theme card'
-  Start-Sleep -Seconds 2
-  Shot ('skinimage-' + $Edition + '-4-theme-detail.png')
-  $els2 = @(Get-Elements)
-  $after = ($els2 | ForEach-Object { $_.Type + '|' + $_.Name } | Sort-Object) -join "`n"
-  $opened = ($after -ne $before)
-  Beat ('  the page changed after the click: ' + $opened + ' (elements before ' + ($els.Count) + ', after ' + ($els2.Count) + ')')
-  if (-not $opened) {
-    Beat '  nothing opened on the picture, so the card name is clicked next'
-    if ($cardNames.Count -gt 0) {
-      $null = Click-Item $cardNames[0] 'the first theme card name'
-      Log-Added 'after clicking the first theme card name'
-      Start-Sleep -Seconds 2
-      Shot ('skinimage-' + $Edition + '-5-theme-detail-by-name.png')
-      $els3 = @(Get-Elements)
-      $after3 = ($els3 | ForEach-Object { $_.Type + '|' + $_.Name } | Sort-Object) -join "`n"
-      $opened = ($after3 -ne $before)
-      Beat ('  the page changed after clicking the name: ' + $opened + ' (elements ' + $els3.Count + ')')
-      if ($opened) { $els2 = $els3 }
+# the theme grid sits below the wallpaper section, so the page is scrolled until a numbered card is on screen
+$pgT = $null; $pgTArea = 0
+try {
+  $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::IsScrollPatternAvailableProperty, $true)
+  $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+  foreach ($pid2 in (App-Pids)) {
+    $pc = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $pid2)
+    foreach ($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $pc)) {
+      foreach ($hit in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, $c)) {
+        $rb = $hit.Current.BoundingRectangle; $area = [int]$rb.Width * [int]$rb.Height
+        if ($area -gt $pgTArea) { $pgT = $hit; $pgTArea = $area }
+      }
     }
+  }
+} catch { }
+$spT = $null
+if ($pgT) { $spT = $pgT.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) }
+
+$card = $null; $cardImg = $null; $atPct = -1
+foreach ($pct in @(0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100)) {
+  if ($spT) { try { $spT.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct); Start-Sleep -Seconds 2 } catch { } }
+  $e = @(Get-Elements)
+  $win = $null
+  foreach ($wd in [DS]::Windows()) { $f = $wd.Split('|'); if ($f[1] -eq $q[1] -and $f[3] -match 'Ryxo') { $win = $f } }
+  $topY = 150; $botY = 950
+  if ($win) { $r2 = $win[4].Split(','); $topY = [int]$r2[1] + 60; $botY = [int]$r2[3] - 60 }
+  $cands = @($e | Where-Object { $_.Name -match '^\d{1,3}\.\s' -and $_.Y -ge $topY -and $_.Y -le $botY -and $_.W -gt 60 })
+  if ($cands.Count -gt 0) {
+    $card = $cands[0]; $atPct = $pct
+    $imgs = @($e | Where-Object { $_.Type -match 'Image' -and $_.W -ge 100 -and $_.H -ge 60 -and [math]::Abs($_.Y - $card.Y) -le 170 -and [math]::Abs($_.X - $card.X) -le 130 } | Sort-Object Y, X)
+    if ($imgs.Count -gt 0) { $cardImg = $imgs[0] }
+    break
+  }
+}
+if ($card) {
+  Beat ('  a theme card is on screen at ' + $atPct + ' percent scroll: [' + (Clean-Name $card.Name) + '] at ' + $card.X + ',' + $card.Y + '; its picture: ' + ($(if ($cardImg) { $cardImg.W.ToString() + 'x' + $cardImg.H.ToString() + ' at ' + $cardImg.X + ',' + $cardImg.Y } else { 'none found' })))
+  Shot ('skinimage-' + $Edition + '-4-theme-grid.png')
+  $before = ((@(Get-Elements) | ForEach-Object { $_.Type + '|' + $_.Name } | Sort-Object) -join "`n")
+  $n0 = @(Get-Elements).Count
+  if ($cardImg) { $null = Click-Item $cardImg 'the theme card picture' } else { $null = Click-Item $card 'the theme card name' }
+  Log-Added 'after clicking the theme card'
+  Start-Sleep -Seconds 2
+  Shot ('skinimage-' + $Edition + '-5-theme-detail.png')
+  $els2 = @(Get-Elements)
+  $after = (($els2 | ForEach-Object { $_.Type + '|' + $_.Name } | Sort-Object) -join "`n")
+  $opened = ($after -ne $before)
+  Beat ('  the page changed after clicking the card: ' + $opened + ' (named elements before ' + $n0 + ', after ' + $els2.Count + ')')
+  if (-not $opened) {
+    Beat '  nothing opened on the picture, so the card name is clicked'
+    $null = Click-Item $card 'the theme card name'
+    Log-Added 'after clicking the theme card name'
+    Start-Sleep -Seconds 2
+    Shot ('skinimage-' + $Edition + '-5b-theme-detail-by-name.png')
+    $els3 = @(Get-Elements)
+    $after3 = (($els3 | ForEach-Object { $_.Type + '|' + $_.Name } | Sort-Object) -join "`n")
+    $opened = ($after3 -ne $before)
+    Beat ('  the page changed after clicking the name: ' + $opened + ' (named elements ' + $els3.Count + ')')
+    if ($opened) { $els2 = $els3 }
   }
   Beat 'K9: what the theme detail shows'
   $null = Page-Images 'the theme detail'
-  $capLines = @($els2 | Where-Object { $_.Name -match '(?i)capture|preview|drawn|real|screenshot' })
-  Beat ('  elements whose text mentions capture, preview, drawn, real or screenshot: ' + $capLines.Count)
-  foreach ($x in ($capLines | Select-Object -First 25)) { Beat ('    ' + $x.W + 'x' + $x.H + ' at ' + $x.X + ',' + $x.Y + ' [' + (Clean-Name $x.Name) + ']') }
-  Beat ('  every named element on the detail page, in reading order')
+  $big = @($els2 | Where-Object { $_.Type -match 'Image' -and $_.W -ge 200 -and $_.H -ge 100 } | Sort-Object Y, X)
+  Beat ('  pictures of 200 by 100 or larger on the detail: ' + $big.Count)
+  foreach ($b in $big) { Beat ('    BIG IMAGE ' + $b.W + 'x' + $b.H + ' at ' + $b.X + ',' + $b.Y) }
+  $words = @($els2 | Where-Object { $_.Name -match '(?i)capture|preview|drawn|real|screenshot|edition' })
+  Beat ('  text elements mentioning capture, preview, drawn, real, screenshot or edition: ' + $words.Count)
+  foreach ($x in ($words | Select-Object -First 30)) { Beat ('    ' + $x.W + 'x' + $x.H + ' at ' + $x.X + ',' + $x.Y + ' [' + (Clean-Name $x.Name) + ']') }
+  Beat '  every named element on the page after the click, in reading order'
   foreach ($e in ($els2 | Sort-Object Y, X)) {
     $t = $e.Type -replace 'ControlType\.', ''
     if ($t -eq 'Image') { Beat ('    y=' + $e.Y + ' x=' + $e.X + ' ' + $e.W + 'x' + $e.H + ' IMAGE'); continue }
     if ($e.Name) { Beat ('    y=' + $e.Y + ' x=' + $e.X + ' ' + $e.W + 'x' + $e.H + ' ' + $t + ' [' + (Clean-Name $e.Name) + ']') }
   }
-} else { Beat '  no theme card picture was on screen to open' }
+} else { Beat '  no numbered theme card came on screen at any scroll position' }
 
 Beat 'K10: the app log about skins, captures and previews'
 if (Test-Path $appLog) {
