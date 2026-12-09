@@ -42,7 +42,7 @@ on:
         description: 'layer, marked, arabic, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, tray, reboot, probe, parse]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, tray, window, reboot, probe, parse]
         default: layer
 
 permissions:
@@ -84,7 +84,7 @@ jobs:
         shell: pwsh
         run: |
           $bad = 0
-          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1')) {
+          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1')) {
             $errs = $null
             $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
             if ($errs) {
@@ -131,7 +131,7 @@ jobs:
           ./ci/windows/offline-setup-test.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -ClearModulePath
 
       - name: Setup.cmd /install lite /quiet with the network blocked
-        if: ${{ inputs.job == 'offline-quiet' || inputs.job == 'taskbar' || inputs.job == 'settings' || inputs.job == 'tray' }}
+        if: ${{ inputs.job == 'offline-quiet' || inputs.job == 'taskbar' || inputs.job == 'settings' || inputs.job == 'tray' || inputs.job == 'window' }}
         shell: pwsh
         timeout-minutes: 38
         run: |
@@ -181,6 +181,14 @@ jobs:
             $from = [math]::Max(0, $hit.Count - 30)
             for ($i = $from; $i -lt $hit.Count; $i++) { "  $($hit[$i])" }
           }
+
+      - name: 'The window and the notification area: close to tray, the icon, its tooltip, reopen, Exit, five cycles, the sizes'
+        if: ${{ inputs.job == 'window' }}
+        shell: pwsh
+        timeout-minutes: 45
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          ./ci/windows/window-tray-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition lite
 
       - name: 'The Windows taskbar: hidden, and put back by a watchdog that is its own process'
         if: ${{ inputs.job == 'offline-quiet' || inputs.job == 'taskbar' }}
