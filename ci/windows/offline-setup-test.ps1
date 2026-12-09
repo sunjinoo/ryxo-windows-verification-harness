@@ -332,6 +332,7 @@ Beat ('  add or remove entry exists: ' + [bool](Uninstall-Entry))
 Beat ('  wallpaper: ' + (Reg-Wallpaper))
 $runBefore = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
 Beat ('  Run key entry named Ryxo: ' + [bool]($runBefore.PSObject.Properties.Name -contains 'Ryxo'))
+Report-Windows '0b: the desktop before anything in this run has started'
 foreach ($sp in (Setup-Log-Paths)) {
   if (Test-Path $sp) {
     Remove-Item $sp -Force -ErrorAction SilentlyContinue
