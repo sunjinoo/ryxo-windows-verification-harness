@@ -487,6 +487,7 @@ Beat 'T2: take the tray class out of the installed copy, so the tray cannot be c
 Beat '  the package itself cannot be edited: Setup.cmd checks lib\ryxo.jar against the checksum it was cut with and refuses the folder (that was measured on this job before, exit code 3, "lib\ryxo.jar in this folder is not the file this Setup was cut with"). So the edit is made to the installed copy, after the install, and the package bytes that were verified by hash above are untouched.'
 $jar = Join-Path $appDir 'lib\ryxo.jar'
 $target = 'branding/ryxo-16.png'
+Beat '  this build carries its own switch, RYXO_TRAY_FAIL=1, so the installed copy is left exactly as installed'
 Beat '  the first attempt on this job removed com/dsx/core/TrayService.class instead, and the app then showed its own error dialog (class [#32770] title [RYXO]) and never opened its window, so the hide-then-tray-fails path could not be reached that way. This run takes the tray icon asset out instead, which fails when the tray is created rather than when the class is loaded.'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $hashBefore = (Get-FileHash $jar -Algorithm SHA256).Hash.ToLower()

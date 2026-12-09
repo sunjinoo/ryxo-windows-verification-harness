@@ -663,6 +663,15 @@ Beat ('  the screen at the end: ' + [DS]::Screen())
 Beat ('  the taskbar at the end: ' + [DS]::Probe('Shell_TrayWnd'))
 Beat ('  app processes at the end: ' + ((App-Pids) -join ','))
 Beat ('  watchdog processes at the end: ' + ((Watchdogs | ForEach-Object { $_.ProcessId }) -join ','))
+Beat 'R8b: the app log lines this build writes, verbatim, from the whole run'
+LogGrep '  RAILGEOM, RAILREVEAL, RAILWHEEL, SCROLL and SURFACES lines' 'RAILGEOM|RAILREVEAL|RAILWHEEL|SCROLL|SURFACES|tray|notification area'
+if (Test-Path $appLog) {
+  $all = @(Get-Content $appLog -ErrorAction SilentlyContinue)
+  Beat ('  the app log has ' + $all.Count + ' lines in total; the last 120 of them, verbatim:')
+  $from = [math]::Max(0, $all.Count - 120)
+  for ($i = $from; $i -lt $all.Count; $i++) { Beat ('    ' + $all[$i]) }
+} else { Beat '  there is no app log to read' }
+
 Beat 'R9: every size, side by side'
 foreach ($l in $summary) { Beat ('  ' + $l) }
 Beat 'done'
