@@ -166,11 +166,31 @@ $R.layer_png_exists = Test-Path $cap
 if ($R.layer_png_exists) { $R.layer_png_bytes = (Get-Item $cap).Length }
 
 Beat '2: the desktop behind the icons, with the app main window minimised'
+# The runner's own console window sits over the middle of the screen and was hiding about 89 per cent of the desktop.
+# It is minimised for the shot and put back afterwards, so the picture shows the desktop rather than the job log.
+$consoleHwnd = [IntPtr]::Zero
+foreach ($w in [DW]::Top()) {
+  $f = $w.Split('|')
+  if ($f[2] -eq 'CASCADIA_HOSTING_WINDOW_CLASS') { $consoleHwnd = [IntPtr]([Convert]::ToInt64($f[0], 16)); Beat "   the runner console to move out of the way: $w"; break }
+}
+$R.console_moved = $false
+if ($consoleHwnd -ne [IntPtr]::Zero) {
+  $R.console_moved = [LW]::ShowWindow($consoleHwnd, 6)
+  Beat "   runner console minimised for the shot: $($R.console_moved)"
+  Start-Sleep -Seconds 2
+} else {
+  Beat '   no runner console window found; the shot may still be covered by it'
+}
 $full = Save-Screen $OutDir 'layer-run-full.png'
 $minimised = Hide-MainWindow
 Beat "   main windows minimised: $minimised"
 Start-Sleep -Seconds 3
 $desk = Save-Screen $OutDir 'layer-run-desktop.png'
+if ($consoleHwnd -ne [IntPtr]::Zero) {
+  [LW]::ShowWindow($consoleHwnd, 9) | Out-Null
+  Beat '   runner console restored after the shot'
+  Start-Sleep -Seconds 1
+}
 $R.main_windows_minimised = $minimised
 $R.full_shot = $full
 $R.desktop_shot = $desk
@@ -220,6 +240,18 @@ Show-Wallpaper 'after the close' $R.wallpaper_restored
 $cameBack = ($R.wallpaper_restored.WallPaper -eq $R.wallpaper_before.WallPaper)
 $R.wallpaper_came_back = $cameBack
 Beat "   the buyer's own wallpaper came back: $cameBack"
+# A wallpaper that never left cannot "come back": if it never changed, or if the app had to be force-stopped, the
+# restore path has not been tested at all and the report has to say that rather than show a green tick.
+if (-not $R.wallpaper_changed) {
+  $R.wallpaper_restore_verdict = 'UNVERIFIED: the wallpaper never changed, so there was nothing to hand back'
+} elseif ($R.close_method -eq 'force stop') {
+  $R.wallpaper_restore_verdict = 'UNVERIFIED: the app was force-stopped, so a clean-exit restore was never exercised'
+} elseif ($cameBack) {
+  $R.wallpaper_restore_verdict = 'restored: the original path is back after a clean close'
+} else {
+  $R.wallpaper_restore_verdict = 'NOT restored: the wallpaper is still the app''s own after a clean close'
+}
+Beat "   restore verdict: $($R.wallpaper_restore_verdict)"
 Save-Screen $OutDir 'layer-after-close.png' | Out-Null
 
 # ---------- the log lines, verbatim ----------
