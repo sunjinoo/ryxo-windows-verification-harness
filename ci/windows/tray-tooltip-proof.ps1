@@ -142,6 +142,8 @@ public static class DS {
     EnumChildWindows(new IntPtr(h), new EnumProc(KidCb), IntPtr.Zero);
     return kids.ToArray();
   }
+  [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  public static void Close(long h) { PostMessageW(new IntPtr(h), 0x0010, IntPtr.Zero, IntPtr.Zero); }
   public static void Click(int x, int y) {
     SetCursorPos(x, y);
     System.Threading.Thread.Sleep(200);
@@ -423,19 +425,55 @@ while ($x -gt ($tx0 + 4)) {
 }
 Beat ('  hover points: ' + $pts + '; points where the tooltip window was visible: ' + $tips + '; points where any other window covered the point: ' + $pops)
 
-Beat 'R4: the overflow chevron, clicked at three positions'
-$i5 = 0
-foreach ($dx in @(16, 24, 34)) {
-  $i5 = $i5 + 1
-  $cx = $tx0 + $dx
-  Beat ('  click ' + $i5 + ' at ' + $cx + ',' + $my)
+Beat 'R4: the window closed to the tray, and the tray read again'
+$aw2 = App-Window
+if ($aw2 -ne '') {
+  $q2 = $aw2.Split('|')
+  Beat ('  closing the window hwnd ' + $q2[0] + ' with WM_CLOSE')
+  [DS]::Close([long]$q2[0])
+  Start-Sleep -Seconds 6
+  Beat ('  app processes after the close: ' + ((App-Pids) -join ','))
+  Beat ('  the app window after the close: [' + (App-Window) + ']')
+  Beat ('  the taskbar after the close: ' + [DS]::Probe('Shell_TrayWnd'))
+  Beat ('  the tray inside the taskbar after the close: ' + (Tray-Inside))
+  Shot 'tray-3-after-close.png'
+  Beat '  hovering the tray again with the window closed, a frame at every point'
+  $i6 = 0
+  $x2 = $tx1 - 8
+  while ($x2 -gt ($tx0 + 4)) {
+    $i6 = $i6 + 1
+    [DS]::Hover($x2, $my)
+    Start-Sleep -Milliseconds 2000
+    Shot-Crop ('tray-closed-hover-' + $i6 + '.png') $x2 $my 420 140
+    Beat ('  closed-state point ' + $i6 + ' at ' + $x2 + ',' + $my)
+    [void](Tooltip-Read '    tooltip window')
+    [void](Windows-At $x2 $my '    windows at the point')
+    $x2 = $x2 - 8
+  }
+} else { Beat '  there was no app window to close' }
+
+Beat 'R5: the overflow panel, found by clicking across the tray'
+$panel = $null
+$cx = $tx0 + 6
+while (($cx -lt ($tx1 - 4)) -and ($panel -eq $null)) {
+  Beat ('  clicking the tray at ' + $cx + ',' + $my)
   [DS]::Click($cx, $my)
-  Start-Sleep -Seconds 2
-  Shot ('tray-2-after-chevron-' + $i5 + '.png')
-  [void](All-Visible ('  after click ' + $i5))
+  Start-Sleep -Milliseconds 1400
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    if ($q.Count -lt 5) { continue }
+    if ($q[2] -notmatch 'Popup|Flyout|Overflow|NotifyIcon|Xaml') { continue }
+    $rr = $q[4].Split(',')
+    $hh = [int]$rr[3] - [int]$rr[1]
+    if ($hh -gt 60) { $panel = $f; break }
+  }
+  if ($panel -ne $null) { Beat ('  a panel appeared after the click at ' + $cx + ': ' + $panel); Shot 'tray-4-overflow-panel.png'; break }
+  $cx = $cx + 6
 }
-$fly = $null
+if ($panel -eq $null) { Beat '  no overflow panel taller than 60 px appeared anywhere across the tray' }
+$fly = $panel
 foreach ($f in [DS]::Windows()) {
+  if ($fly -ne $null) { break }
   $q = $f.Split('|')
   if ($q.Count -lt 5) { continue }
   if ($q[2] -match 'Overflow|Flyout|XamlIsland|NotifyIcon') { $fly = $f; break }
