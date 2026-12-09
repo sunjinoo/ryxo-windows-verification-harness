@@ -465,8 +465,8 @@ foreach ($sz in $sizes) {
     if ($s.Kind -eq 'bar') { Beat ('    scroll bar [' + $s.Type + '] name [' + $s.Name + '] x ' + $s.X + ' y ' + $s.Y + ' ' + $s.W + 'x' + $s.H + ' offscreen ' + $s.Off) }
     else { Beat ('    scrollable [' + $s.Type + '] name [' + $s.Name + '] x ' + $s.X + ' y ' + $s.Y + ' ' + $s.W + 'x' + $s.H + ' horizontal ' + $s.Horiz + ' at ' + $s.HorizPct + ' percent, vertical ' + $s.Vert + ' at ' + $s.VertPct + ' percent') }
   }
-  $hb = @($sf | Where-Object { $_.Kind -eq 'bar' -and $_.H -le 24 -and $_.W -gt $_.H })
-  Beat ('  scroll bars lying flat (wider than tall, so horizontal): ' + $hb.Count + $(if ($hb.Count -gt 0) { ' (' + (($hb | ForEach-Object { $_.X.ToString() + ',' + $_.Y.ToString() + ' ' + $_.W.ToString() + 'x' + $_.H.ToString() }) -join '; ') + ')' } else { '' }))
+  $flatBars = @($sf | Where-Object { $_.Kind -eq 'bar' -and $_.H -le 24 -and $_.W -gt $_.H })
+  Beat ('  scroll bars lying flat (wider than tall, so horizontal): ' + $flatBars.Count + $(if ($hb.Count -gt 0) { ' (' + (($flatBars | ForEach-Object { $_.X.ToString() + ',' + $_.Y.ToString() + ' ' + $_.W.ToString() + 'x' + $_.H.ToString() }) -join '; ') + ')' } else { '' }))
   $hs = @($sf | Where-Object { $_.Kind -eq 'scrollable' -and $_.Horiz -eq 'True' })
   Beat ('  panes that report themselves horizontally scrollable: ' + $hs.Count + $(if ($hs.Count -gt 0) { ' (' + (($hs | ForEach-Object { '[' + $_.Type + '] [' + $_.Name + '] ' + $_.W + ' wide' }) -join '; ') + ')' } else { '' }))
   $sw = 'the Settings page was not opened'
