@@ -61,8 +61,16 @@ $before = TempList 'before'
 Beat 'Y4: one removal path, the working copy in the settings folder run on its own'
 $t0 = Get-Date
 $uo = Join-Path $OutDir 'uninstall-out.txt'; $ue = Join-Path $OutDir 'uninstall-err.txt'
-$up = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $copy + '" /uninstall /quiet /from-copy')) -RedirectStandardOutput $uo -RedirectStandardError $ue -PassThru -Wait
-Beat ('  it exited: ' + $up.HasExited + ' after ' + [math]::Round(((Get-Date) - $t0).TotalSeconds, 1) + ' s, exit code ' + $up.ExitCode)
+# cmd does the redirecting itself, into a file: a detached child that inherits a .NET pipe keeps Start-Process -Wait
+# waiting long after the removal has finished, which is what ate two of these runs.
+$inner = '""' + $copy + '" /uninstall /quiet /from-copy > "' + $uo + '" 2>&1"'
+$up = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $inner) -PassThru
+$w = 0
+while (-not $up.HasExited -and $w -lt 150) { Start-Sleep -Seconds 1; $w = $w + 1 }
+$code = 'none, it is still running'
+if ($up.HasExited) { $code = [string]$up.ExitCode }
+Beat ('  it exited: ' + $up.HasExited + ', watched for ' + $w + ' s of a 150 s limit; exit code: ' + $code + '; total ' + [math]::Round(((Get-Date) - $t0).TotalSeconds, 1) + ' s')
+if (-not $up.HasExited) { & taskkill /f /pid $up.Id 2>&1 | ForEach-Object { Beat ('    taskkill: ' + [string]$_) } }
 foreach ($l in @(Get-Content $uo -ErrorAction SilentlyContinue | Select-Object -Last 12)) { Beat ('    out: ' + $l) }
 foreach ($l in @(Get-Content $ue -ErrorAction SilentlyContinue | Select-Object -Last 4)) { Beat ('    err: ' + $l) }
 
