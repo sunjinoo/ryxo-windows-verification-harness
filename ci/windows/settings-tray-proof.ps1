@@ -266,6 +266,32 @@ function Get-AppElements {
   return $out
 }
 
+function Get-ScrollFacts {
+  $out = @()
+  try {
+    $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+    foreach ($pid2 in (App-Pids)) {
+      $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $pid2)
+      foreach ($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
+        foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+          $ct = $el.Current.ControlType.ProgrammaticName
+          $r = $el.Current.BoundingRectangle
+          if ($ct -match 'ScrollBar') {
+            $out = $out + [pscustomobject]@{ Kind = 'bar'; Type = $ct; Name = $el.Current.Name; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height; Horiz = ''; HorizPct = ''; Vert = ''; VertPct = ''; Off = $el.Current.IsOffscreen }
+          }
+          $sp = $null
+          if ($el.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$sp)) {
+            if ($sp) {
+              $out = $out + [pscustomobject]@{ Kind = 'scrollable'; Type = $ct; Name = $el.Current.Name; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height; Horiz = [string]$sp.Current.HorizontallyScrollable; HorizPct = [string]$sp.Current.HorizontalScrollPercent; Vert = [string]$sp.Current.VerticallyScrollable; VertPct = [string]$sp.Current.VerticalScrollPercent; Off = $el.Current.IsOffscreen }
+            }
+          }
+        }
+      }
+    }
+  } catch { Beat ('  the scroll facts could not be read: ' + $_.Exception.Message) }
+  return $out
+}
+
 function Tray-Inside {
   $kids = @([DS]::Children('Shell_TrayWnd'))
   $line = ''
@@ -426,6 +452,23 @@ foreach ($sz in $sizes) {
     Beat ('    [' + $e.Type + '] name [' + $e.Name + '] x ' + $e.X + ' y ' + $e.Y + ' h ' + $e.H + ' -> ' + $verdict)
   }
   Beat ('  sidebar items below the visible edge: ' + $below.Count + ' (' + ($below -join '; ') + ')')
+  if ($side.Count -gt 0) {
+    $minX = ($side | Measure-Object -Property X -Minimum).Minimum
+    $maxR = ($side | ForEach-Object { $_.X + $_.W } | Measure-Object -Maximum).Maximum
+    Beat ('  the sidebar items run from x ' + $minX + ' to x ' + $maxR + ', so the column they fill is ' + ($maxR - $minX) + ' px wide, with the window left edge at ' + $wLeft + ' and the window right edge at ' + $wRight)
+    $outOf = @($side | Where-Object { $_.Off -or $_.X -lt $wLeft -or (($_.X + $_.W) -gt $wRight) })
+    Beat ('  sidebar items offscreen or outside the window horizontally: ' + $outOf.Count + $(if ($outOf.Count -gt 0) { ' (' + (($outOf | ForEach-Object { $_.Name }) -join '; ') + ')' } else { '' }))
+  }
+  $sf = @(Get-ScrollFacts)
+  Beat ('  scroll facts the window exposes: ' + $sf.Count + ' entries')
+  foreach ($s in $sf) {
+    if ($s.Kind -eq 'bar') { Beat ('    scroll bar [' + $s.Type + '] name [' + $s.Name + '] x ' + $s.X + ' y ' + $s.Y + ' ' + $s.W + 'x' + $s.H + ' offscreen ' + $s.Off) }
+    else { Beat ('    scrollable [' + $s.Type + '] name [' + $s.Name + '] x ' + $s.X + ' y ' + $s.Y + ' ' + $s.W + 'x' + $s.H + ' horizontal ' + $s.Horiz + ' at ' + $s.HorizPct + ' percent, vertical ' + $s.Vert + ' at ' + $s.VertPct + ' percent') }
+  }
+  $hb = @($sf | Where-Object { $_.Kind -eq 'bar' -and $_.H -le 24 -and $_.W -gt $_.H })
+  Beat ('  scroll bars lying flat (wider than tall, so horizontal): ' + $hb.Count + $(if ($hb.Count -gt 0) { ' (' + (($hb | ForEach-Object { $_.X.ToString() + ',' + $_.Y.ToString() + ' ' + $_.W.ToString() + 'x' + $_.H.ToString() }) -join '; ') + ')' } else { '' }))
+  $hs = @($sf | Where-Object { $_.Kind -eq 'scrollable' -and $_.Horiz -eq 'True' })
+  Beat ('  panes that report themselves horizontally scrollable: ' + $hs.Count + $(if ($hs.Count -gt 0) { ' (' + (($hs | ForEach-Object { '[' + $_.Type + '] [' + $_.Name + '] ' + $_.W + ' wide' }) -join '; ') + ')' } else { '' }))
   $sw = 'the Settings page was not opened'
   $settingsEl = $null
   foreach ($e in $side) { if (($e.Type -match 'Button') -and ($e.Name -match '(?i)^\s*settings\s*$|الإعدادات')) { $settingsEl = $e; break } }
@@ -496,6 +539,24 @@ foreach ($sz in $sizes) {
       $sw = 'switch read ' + $tg.State + ', first click changed the taskbar after ' + $ch + ' s, second after ' + $ch2 + ' s'
     }
   }
+  $pgBtns = @($side | Where-Object { $_.Type -match 'Button' } | Sort-Object Y)
+  Beat ('  the sidebar buttons in order: ' + $pgBtns.Count + ' (' + (($pgBtns | ForEach-Object { $_.Name }) -join '; ') + ')')
+  $pg = 0
+  foreach ($b in $pgBtns) {
+    $pg = $pg + 1
+    if ($pg -gt 3) { break }
+    if ($pg -eq 1) { continue }
+    if (($b.Y + $b.H) -gt $wBottom) { Beat ('  page ' + $pg + ' item [' + $b.Name + '] sits at y ' + $b.Y + ' h ' + $b.H + ' with the window bottom at ' + $wBottom + ', so it was not clicked'); continue }
+    $bx = $b.X + [int]($b.W / 2); $by = $b.Y + [int]($b.H / 2)
+    Beat ('  page ' + $pg + ': clicking [' + $b.Name + '] at ' + $bx + ',' + $by + ' (element at y ' + $b.Y + ' h ' + $b.H + ')')
+    [DS]::Click($bx, $by)
+    Start-Sleep -Seconds 3
+    Shot ('r' + $n + '-' + $w + 'x' + $h + '-page' + $pg + '.png')
+    $pe = @(Get-AppElements)
+    Beat ('  page ' + $pg + ' rendered ' + $pe.Count + ' named elements; the top of the page by y: ' + ((($pe | Sort-Object Y | Select-Object -First 6) | ForEach-Object { '[' + $_.Type + '] ' + $_.Name }) -join ' | '))
+    $pout = @($pe | Where-Object { $_.Off -or (($_.Y + $_.H) -gt $wBottom) -or (($_.X + $_.W) -gt $wRight) -or ($_.X -lt $wLeft) })
+    Beat ('  on page ' + $pg + ', named elements offscreen or outside the window: ' + $pout.Count + $(if ($pout.Count -gt 0) { ' (' + (($pout | ForEach-Object { $_.Name }) -join '; ') + ')' } else { '' }))
+  }
   Beat '  killing the app, then reading the restore from the taskbar handle, up to 40 s'
   foreach ($p in App-Pids) { & taskkill /f /pid $p 2>&1 | ForEach-Object { Beat ('    taskkill the app: ' + [string]$_) } }
   $t0 = Get-Date
@@ -558,6 +619,38 @@ else {
   Beat ('  the notification area after the sweep, top level probe: ' + $still)
   Beat ('  the notification area after the sweep, inside the taskbar: ' + (Tray-Inside))
 }
+
+Beat 'R7c: startup with the taskbar setting off, then on, at the last size that was set'
+Reset-Clean '  a known state before the two starts'
+Set-HideTaskbar $false
+$lp1 = Start-Process -FilePath $lnk -PassThru
+Beat ('  started the shortcut with the setting off, pid ' + $lp1.Id)
+$t3 = 0
+while ($t3 -lt 45) { Start-Sleep -Seconds 1; $t3 = $t3 + 1; if ((App-Window) -ne '') { break } }
+Beat ('  the app window after ' + $t3 + ' s: ' + (App-Window))
+Start-Sleep -Seconds 10
+Beat ('  with the setting off, 10 s after the window appeared, the taskbar reads: ' + [DS]::Probe('Shell_TrayWnd'))
+Beat ('  with the setting off, state files: ' + (StateFiles).Count + '; watchdog processes: ' + (Watchdogs).Count)
+Shot 'r7c-setting-off.png'
+foreach ($p in App-Pids) { & taskkill /f /pid $p 2>&1 | ForEach-Object { Beat ('    taskkill the app: ' + [string]$_) } }
+Start-Sleep -Seconds 3
+Set-HideTaskbar $true
+$lp2 = Start-Process -FilePath $lnk -PassThru
+Beat ('  started the shortcut with the setting on, pid ' + $lp2.Id)
+$t4 = 0
+while ($t4 -lt 45) { Start-Sleep -Seconds 1; $t4 = $t4 + 1; if ((App-Window) -ne '') { break } }
+Beat ('  the app window after ' + $t4 + ' s: ' + (App-Window))
+$t5 = Get-Date
+$hid2 = $null
+while (((Get-Date) - $t5).TotalSeconds -lt 25) { if (-not [DS]::Visible('Shell_TrayWnd')) { $hid2 = [math]::Round(((Get-Date) - $t5).TotalSeconds, 2); break }; Start-Sleep -Milliseconds 250 }
+Beat ('  with the setting on, the taskbar read hidden after ' + $hid2 + ' s and now reads: ' + [DS]::Probe('Shell_TrayWnd'))
+Beat ('  with the setting on, state files: ' + (StateFiles).Count + '; watchdog processes: ' + (Watchdogs).Count)
+Shot 'r7c-setting-on.png'
+foreach ($p in App-Pids) { & taskkill /f /pid $p 2>&1 | ForEach-Object { Beat ('    taskkill the app: ' + [string]$_) } }
+$t6 = Get-Date
+$back2 = $null
+while (((Get-Date) - $t6).TotalSeconds -lt 40) { if ([DS]::Visible('Shell_TrayWnd')) { $back2 = [math]::Round(((Get-Date) - $t6).TotalSeconds, 2); break }; Start-Sleep -Milliseconds 250 }
+Beat ('  after killing the app, the taskbar read visible again after ' + $back2 + ' s and now reads: ' + [DS]::Probe('Shell_TrayWnd'))
 
 Beat 'R8: the machine put back'
 Reset-Clean '  the reset before the end'
