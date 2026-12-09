@@ -321,8 +321,9 @@ function Wait-JavaWindow([int]$seconds) {
 }
 
 function Report-Attempt($w) {
-  if ($w) {
-    Beat ('    a java window: ' + $w.Id + '|' + $w.MainWindowTitle + '|' + $w.ProcessName)
+  $jws = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { ($_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw') -and $_.MainWindowHandle -ne 0 })
+  if ($jws.Count -gt 0) {
+    foreach ($j in $jws) { Beat ('    a java window: ' + $j.Id + '|' + $j.MainWindowTitle + '|' + $j.ProcessName) }
   } else {
     Beat '    no java window'
     $dl = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -ne 'java' -and $_.ProcessName -ne 'javaw' -and $_.MainWindowTitle -match 'RYXO|Ryxo' })
@@ -399,7 +400,11 @@ if ($u) {
 }
 
 $appLog = Join-Path $env:APPDATA 'Ryxo\logs\ryxo.log'
-if (Test-Path $appLog) { Show-Text $appLog 'the app own log, verbatim' } else { Beat ('  no app log at ' + $appLog) }
+Start-Sleep -Seconds 5
+if (Test-Path $appLog) {
+  Beat ('  the app own log [' + $appLog + '] ' + (Get-Item $appLog).Length + ' bytes, last 40 lines:')
+  Get-Content $appLog -Tail 40 | ForEach-Object { Beat ('    ' + $_) }
+} else { Beat ('  no app log at ' + $appLog) }
 $cfgDir = Join-Path $env:APPDATA 'Ryxo'
 if (Test-Path $cfgDir) {
   Beat ('  what is in ' + $cfgDir + ':')
@@ -435,11 +440,14 @@ if ($u) {
 }
 
 Beat '9: what the uninstall left behind'
-$settled = $false
-for ($i = 0; $i -lt 20; $i++) {
-  if ((-not (Test-Path $appDir)) -and (-not (Test-Path $lnk)) -and (-not (Uninstall-Entry))) { $settled = $true; break }
+$waited = 0
+for ($i = 0; $i -lt 60; $i++) {
+  if (-not (Test-Path $appDir)) { break }
   Start-Sleep -Seconds 3
+  $waited = $waited + 3
 }
+Beat ('  waited ' + $waited + ' s for the install folder to go, then read the disk again')
+$settled = (-not (Test-Path $appDir)) -and (-not (Test-Path $lnk)) -and (-not (Uninstall-Entry))
 Beat ('  install folder gone: ' + (-not (Test-Path $appDir)))
 Beat ('  start menu shortcut gone: ' + (-not (Test-Path $lnk)))
 Beat ('  add or remove entry gone: ' + (-not (Uninstall-Entry)))
@@ -472,7 +480,23 @@ if (Test-Path $pkgSetup) {
   Beat ('  no Setup.cmd in the package at ' + $pkgSetup)
 }
 Beat ('  install folder still gone: ' + (-not (Test-Path $appDir)))
+if (Test-Path $appDir) {
+  $left = @(Get-ChildItem $appDir -ErrorAction SilentlyContinue)
+  Beat ('  it still holds ' + $left.Count + ' entries at the top: ' + (($left | ForEach-Object { $_.Name }) -join ', '))
+  $leftFiles = @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue)
+  Beat ('  and ' + $leftFiles.Count + ' files under it')
+}
+Beat ('  start menu shortcut gone after both: ' + (-not (Test-Path $lnk)))
+Beat ('  add or remove entry gone after both: ' + (-not (Uninstall-Entry)))
+$runEnd2 = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+Beat ('  Run key entry named Ryxo gone after both: ' + (-not ($runEnd2.PSObject.Properties.Name -contains 'Ryxo')))
+$javaLeft = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' })
+Beat ('  java processes still running after both: ' + $javaLeft.Count)
 Beat ('  wallpaper after both uninstalls: ' + (Reg-Wallpaper))
+if (Test-Path $appLog) {
+  Beat '  the app own log, last 15 lines:'
+  Get-Content $appLog -Tail 15 | ForEach-Object { Beat ('    ' + $_) }
+} else { Beat ('  no app log at ' + $appLog) }
 Shot 'after-uninstall.png'
 Show-SetupLog 'the log Setup writes, after the uninstall'
 Beat 'done'
