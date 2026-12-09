@@ -627,8 +627,29 @@ else {
       $mr = $menuWin[4].Split(',')
       $ml = [int]$mr[0]; $mt = [int]$mr[1]; $mrr = [int]$mr[2]; $mb = [int]$mr[3]
       Beat ('  the menu window: class [' + $menuWin[2] + '] pid ' + $menuWin[1] + ' rect ' + $menuWin[4] + ', so it is ' + ($mrr - $ml) + ' wide and ' + ($mb - $mt) + ' tall')
-      Beat ('  its items are not in the tree, so the last item in it is clicked by position: ' + ($ml + 40) + ',' + ($mb - 16))
-      [DS]::Click(($ml + 40), ($mb - 16))
+      Beat ('  its items are not in the tree, so the first item in it is clicked by position first: ' + ($ml + 40) + ',' + ($mt + 14))
+      [DS]::Click(($ml + 40), ($mt + 14))
+      Start-Sleep -Seconds 3
+      Beat ('  the app window 3 s after clicking the first item in the menu: [' + (App-Window) + ']')
+      Beat ('  the scene after that click: ' + (App-Scene))
+      Shot 'w6-after-first-item.png'
+      $tb2 = @(Ensure-TrayIcon 'W6b')
+      if ($tb2.Count -eq 0) { Beat '  no icon named for Ryxo to right-click again, so the second item was not clicked' }
+      else {
+        $ic2 = $tb2[0]; $c2x = $ic2.X + [int]($ic2.W / 2); $c2y = $ic2.Y + [int]($ic2.H / 2)
+        Beat ('  hovering and right-clicking the icon again at ' + $c2x + ',' + $c2y)
+        [DS]::Hover($c2x, $c2y); Start-Sleep -Milliseconds 600; [WT]::RightClick($c2x, $c2y)
+        Start-Sleep -Seconds 2
+        Shot 'w6-menu-again.png'
+        $menuWin2 = $null
+        foreach ($wf in [DS]::Windows()) { $q4 = $wf.Split('|'); if ($q4[2] -eq '#32768' -and ((App-Pids) -contains [int]$q4[1])) { $menuWin2 = $q4; break } }
+        if ($menuWin2 -eq $null) { Beat '  the second right-click opened no menu window belonging to the app' }
+        else {
+          $mr2 = $menuWin2[4].Split(','); $ml2 = [int]$mr2[0]; $mt2 = [int]$mr2[1]; $mrr2 = [int]$mr2[2]; $mb2 = [int]$mr2[3]
+          Beat ('  the menu window again: rect ' + $menuWin2[4] + '; clicking the last item in it by position: ' + ($ml2 + 40) + ',' + ($mb2 - 16))
+          [DS]::Click(($ml2 + 40), ($mb2 - 16))
+        }
+      }
       Shot 'w6-after-last-item.png'
       $t = 0
       while ($t -lt 30) { Start-Sleep -Seconds 1; $t = $t + 1; if ((App-Pids).Count -eq 0) { break } }
