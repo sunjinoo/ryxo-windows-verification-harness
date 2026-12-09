@@ -208,12 +208,29 @@ Start-Sleep -Seconds 8
 if (Test-Path $pidFile) { Beat ('  desktop-layer.pid: ' + ((Get-Content $pidFile) -join ' ')) }
 Read-Desk 'A1: the desktop with the app running'
 Log-Grep 'A1: what the app logged about the taskbar' 'taskbar|task bar'
+$set = Join-Path $env:APPDATA 'Ryxo\settings-lite.json'
+if (Test-Path $set) {
+  Beat ('  the whole settings file the app is running with [' + $set + '], verbatim:')
+  Get-Content $set | ForEach-Object { Beat ('    ' + $_) }
+} else { Beat ('  no settings file at ' + $set) }
+Log-Grep 'A1: every desktop layer line the app wrote' 'desktop layer|dock|surfaces|layer'
 Shot 'desktop-layer-running.png'
 
 Beat 'A2: the notification area, and the app own tray icon'
 Read-Desk 'A2: the notification area windows'
 Log-Grep 'A2: what the app logged about the tray icon' 'tray'
 ShotCorner 'tray-corner.png' 420 90
+Beat 'A2b: opening the overflow flyout, so an icon hidden there is either found or ruled out'
+$sb = [System.Windows.Forms.SystemInformation]::VirtualScreen
+$ox = $sb.X + $sb.Width - 210
+$oy = $sb.Y + $sb.Height - 40
+Beat ('  clicking the overflow chevron at ' + $ox + ',' + $oy)
+try { [DW]::Click($ox, $oy) } catch { Beat ('  the click failed: ' + $_.Exception.Message) }
+Start-Sleep -Seconds 4
+Read-Desk 'A2b: the desktop with the overflow flyout opened'
+Log-Grep 'A2b: any tray line the app wrote when the flyout opened' 'tray'
+ShotCorner 'tray-overflow.png' 460 300
+Shot 'tray-overflow-full.png'
 
 Beat 'A3: our window frames on a real application window'
 $np = $null
@@ -230,10 +247,61 @@ if ($np) {
     Start-Sleep -Seconds 6
     Read-Desk 'A3: the desktop with a real application window open'
     Log-Grep 'A3: what the app logged about window chrome' 'chrome|frame|notepad'
+    $all3 = @()
+    try { $all3 = [DW]::List() } catch { }
+    $npr = $null
+    foreach ($r in $all3) {
+      $f = $r -split '\|'
+      if ([int]$f[1] -eq $npw[0].Id -and $f[3] -match 'Notepad') { $npr = $f; break }
+    }
+    if ($npr) {
+      Beat ('  the notepad window itself: hwnd ' + $npr[0] + ' class [' + $npr[2] + '] rect ' + $npr[4])
+      $pr = $npr[4] -split ','
+      $nl = [int]$pr[0]; $nt = [int]$pr[1]; $nr = [int]$pr[2]; $nb = [int]$pr[3]
+      $pids3 = App-Pids
+      $over = 0
+      foreach ($r in $all3) {
+        $f = $r -split '\|'
+        if (($pids3 -contains [int]$f[1]) -and $f[5] -eq 'visible') {
+          $q = $f[4] -split ','
+          $ol = [int]$q[0]; $ot = [int]$q[1]; $orr = [int]$q[2]; $ob = [int]$q[3]
+          if (($ol -lt $nr) -and ($orr -gt $nl) -and ($ot -lt $nb) -and ($ob -gt $nt)) {
+            $over = $over + 1
+            Beat ('    one of ours overlaps it: hwnd ' + $f[0] + ' class [' + $f[2] + '] title [' + $f[3] + '] rect ' + $f[4])
+          }
+        }
+      }
+      Beat ('  visible windows of ours overlapping the notepad window: ' + $over)
+      if ($npr[2] -match 'Notepad') { Beat '  the notepad window class is still the plain Windows one, [Notepad]' }
+    } else { Beat '  the notepad window was not found in the window list' }
     Shot 'window-chrome.png'
   } else { Beat '  notepad opened no window within 15 s' }
   try { $np | Stop-Process -Force -ErrorAction SilentlyContinue } catch { }
 } else { Beat '  no real application window to put frames on' }
+
+Beat 'A3b: what the app own Desktop and Window chrome pages offer'
+$dashp = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { ($_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw') -and $_.MainWindowTitle -match 'Ryxo' })
+if ($dashp.Count -gt 0) {
+  $allw = @()
+  try { $allw = [DW]::List() } catch { }
+  $dr = $null
+  foreach ($r in $allw) {
+    $f = $r -split '\|'
+    if ([int]$f[1] -eq $dashp[0].Id -and $f[3] -match 'Ryxo') { $dr = $f[4]; break }
+  }
+  if ($dr) {
+    $dp = $dr -split ','
+    foreach ($item in @(@('Desktop', 332), @('Window chrome', 370))) {
+      $cx = [int]$dp[0] + 72
+      $cy = [int]$dp[1] + [int]$item[1]
+      Beat ('  clicking the ' + $item[0] + ' item at ' + $cx + ',' + $cy)
+      try { [DW]::Click($cx, $cy) } catch { Beat ('    the click failed: ' + $_.Exception.Message) }
+      Start-Sleep -Seconds 3
+      Log-Grep ('  what the app logged for ' + $item[0]) 'desktop|chrome|taskbar|dock|frame'
+      Shot ('page-' + ($item[0] -replace ' ', '-') + '.png')
+    }
+  } else { Beat '  the dashboard window rect could not be found' }
+} else { Beat '  no dashboard window to click in' }
 
 Beat 'A4: our Start menu'
 $set = Join-Path $env:APPDATA 'Ryxo\settings-lite.json'
