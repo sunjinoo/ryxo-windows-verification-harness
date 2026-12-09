@@ -335,7 +335,7 @@ function Report-Attempt($w) {
   }
   $dash = @($jws | Where-Object { $_.MainWindowTitle -like 'Ryxo - *Edition*' })
   if ($dash.Count -gt 0) {
-    Beat ('    a dashboard window is among them: ' + (($dash | ForEach-Object { $_.Id + '|' + $_.MainWindowTitle }) -join ' ; '))
+    Beat ('    a dashboard window is among them: ' + (($dash | ForEach-Object { [string]$_.Id + '|' + $_.MainWindowTitle }) -join ' ; '))
   } else {
     Beat '    no dashboard window among them'
   }
@@ -520,6 +520,36 @@ Beat ('  Run key entry named Ryxo gone after both: ' + (-not ($runEnd2.PSObject.
 $javaLeft = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw' })
 Beat ('  java processes still running after both: ' + $javaLeft.Count)
 Beat ('  wallpaper after both uninstalls: ' + (Reg-Wallpaper))
+$cfgNow = Join-Path $env:APPDATA 'Ryxo'
+if (Test-Path $cfgNow) {
+  $strays = @(Get-ChildItem $cfgNow -Filter 'ryxo-uninstall-*.cmd' -ErrorAction SilentlyContinue)
+  if ($strays.Count -gt 0) {
+    foreach ($st in $strays) { Beat ('  a leftover uninstall copy: ' + $st.Name + ' (' + $st.Length + ' bytes)') }
+  } else {
+    Beat '  no ryxo-uninstall-*.cmd left in the settings folder'
+  }
+  Beat ('  what is in ' + $cfgNow + ' now: ' + ((Get-ChildItem $cfgNow -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', '))
+} else {
+  Beat ('  no settings folder at ' + $cfgNow)
+}
+Beat '  can a copy be made into that folder at all:'
+$probeSrc = Join-Path $Root 'Setup.cmd'
+$probeDst = Join-Path $cfgNow 'probe-copy.cmd'
+if ((Test-Path $probeSrc) -and (Test-Path $cfgNow)) {
+  try {
+    Copy-Item $probeSrc $probeDst -Force -ErrorAction Stop
+    Beat ('    copied ' + $probeSrc + ' to ' + $probeDst + ': ' + (Test-Path $probeDst) + ', ' + (Get-Item $probeDst).Length + ' bytes')
+  } catch {
+    Beat ('    the copy failed: ' + $_.Exception.Message)
+  }
+} else {
+  Beat '    not attempted: package Setup.cmd present ' + (Test-Path $probeSrc) + ', settings folder present ' + (Test-Path $cfgNow)
+}
+$probeCmd = Join-Path $OutDir 'probe-copy-result.txt'
+$probeLine = ''
+if (Test-Path $probeDst) { $probeLine = 'exists, ' + (Get-Item $probeDst).Length + ' bytes' } else { $probeLine = 'does not exist' }
+Set-Content -Path $probeCmd -Value ('probe copy into the settings folder: ' + $probeLine)
+Beat ('    probe result: ' + $probeLine)
 if (Test-Path $appLog) {
   Beat '  the app own log, last 15 lines:'
   Get-Content $appLog -Tail 15 | ForEach-Object { Beat ('    ' + $_) }
