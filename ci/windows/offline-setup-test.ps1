@@ -125,9 +125,21 @@ try {
   Beat '2b: running Setup.cmd from inside the package, with 1 typed for Lite and Y to start it now, network blocked'
   $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '"')) -RedirectStandardInput $in -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -NoNewWindow
   $waited = 0
+  $printedOut = 0
+  $printedErr = 0
   while ((-not $p.HasExited) -and ($waited -lt 300)) {
-    Start-Sleep -Seconds 10
-    $waited = $waited + 10
+    Start-Sleep -Seconds 5
+    $waited = $waited + 5
+    try {
+      if (Test-Path $o) {
+        $linesOut = @(Get-Content $o -ErrorAction SilentlyContinue)
+        while ($printedOut -lt $linesOut.Count) { Beat ('    [setup] ' + $linesOut[$printedOut]); $printedOut = $printedOut + 1 }
+      }
+      if (Test-Path $e) {
+        $linesErr = @(Get-Content $e -ErrorAction SilentlyContinue)
+        while ($printedErr -lt $linesErr.Count) { Beat ('    [setup err] ' + $linesErr[$printedErr]); $printedErr = $printedErr + 1 }
+      }
+    } catch { }
     if (($waited % 30) -eq 0) { Beat ('  Setup is still running at ' + $waited + ' s') }
   }
   $exitedOnItsOwn = $p.HasExited
