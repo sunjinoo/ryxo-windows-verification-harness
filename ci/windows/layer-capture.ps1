@@ -200,7 +200,13 @@ if ($R.wallpaper_backup_path_exists) {
 }
 
 Beat '2b: closing the app, then the wallpaper settings again'
-$hwnd = [WMC]::FindWindow('GlassWndClass-GlassWindowClass-2', $null)
+# The main window is found the same way the minimise step finds it: by its title, from the window list, because
+# FindWindow by class alone came back empty on this image and the close request never left the harness.
+$hwnd = [IntPtr]::Zero
+foreach ($w in [DW]::Top()) {
+  $f = $w.Split('|')
+  if ($f[1] -cmatch '^Ryxo - ') { $hwnd = [IntPtr]([Convert]::ToInt64($f[0], 16)); Beat "   main window to close: $w"; break }
+}
 $asked = $false
 if ($hwnd -ne [IntPtr]::Zero) { $asked = [WMC]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
 Beat "   asked the main window to close (WM_CLOSE): $asked"
