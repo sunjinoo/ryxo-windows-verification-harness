@@ -110,8 +110,32 @@ function Compare-Shots([string]$a, [string]$b, [string]$label) {
   return [pscustomobject]$out
 }
 
+
+# The wallpaper the buyer has, read straight from the user's own settings, so the run can say whether the app changed
+# it and whether the app handed it back.
+function Read-Wallpaper {
+  $k = 'HKCU:\Control Panel\Desktop'
+  $v = Get-ItemProperty -Path $k -ErrorAction SilentlyContinue
+  return [pscustomobject]@{
+    WallPaper      = [string]$v.WallPaper
+    WallpaperStyle = [string]$v.WallpaperStyle
+    TileWallpaper  = [string]$v.TileWallpaper
+  }
+}
+function Show-Wallpaper([string]$label, $w) {
+  Beat ("   {0}: WallPaper=[{1}] WallpaperStyle=[{2}] TileWallpaper=[{3}]" -f $label, $w.WallPaper, $w.WallpaperStyle, $w.TileWallpaper)
+}
+Add-Type -ErrorAction SilentlyContinue -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class WMC { [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l); }
+"@
+
 # ---------- 1 and 2: the layer with its own capture, and the desktop behind the icons ----------
 Clear-All
+Beat '0: the wallpaper settings before the app is started'
+$R.wallpaper_before = Read-Wallpaper
+Show-Wallpaper 'before' $R.wallpaper_before
 $cap = Join-Path $OutDir 'layer.png'
 Remove-Item $cap -Force -ErrorAction SilentlyContinue
 $javaw = Join-Path $Root 'runtime\bin\javaw.exe'
@@ -155,6 +179,42 @@ $rep | Set-Content -Path (Join-Path $OutDir 'layer-run-windows.txt') -Encoding U
 $rep | ForEach-Object { Beat ('  ' + $_) }
 
 if ($R.layer_png_exists) { $R.compare_layer_to_desktop = Compare-Shots $cap $desk 'layer.png against the desktop screenshot' ; Beat ("   layer.png vs desktop: {0}% of pixels differ above the taskbar (mean channel difference {1})" -f $R.compare_layer_to_desktop.percent_differing_above_taskbar, $R.compare_layer_to_desktop.mean_channel_difference_above_taskbar) }
+
+Beat '2a: the wallpaper settings while the layer is on'
+$R.wallpaper_after = Read-Wallpaper
+Show-Wallpaper 'after' $R.wallpaper_after
+$changed = ($R.wallpaper_after.WallPaper -ne $R.wallpaper_before.WallPaper)
+$R.wallpaper_changed = $changed
+Beat "   the wallpaper path changed while the layer was on: $changed"
+$appOwned = ($R.wallpaper_after.WallPaper -match 'Ryxo|DesktopStudioX|dsx') -or ($R.wallpaper_after.WallPaper -match [regex]::Escape($env:APPDATA))
+$R.wallpaper_after_is_app_owned = $appOwned
+Beat "   the new path sits under the app's own folders: $appOwned"
+$backup = Join-Path $env:APPDATA 'Ryxo\wallpaper-backup.txt'
+$R.wallpaper_backup_path_exists = Test-Path $backup
+if ($R.wallpaper_backup_path_exists) {
+  $R.wallpaper_backup_contents = @(Get-Content $backup -ErrorAction SilentlyContinue)
+  Beat "   %APPDATA%\Ryxo\wallpaper-backup.txt exists and holds:"
+  $R.wallpaper_backup_contents | ForEach-Object { Beat ('     ' + $_) }
+} else {
+  Beat '   %APPDATA%\Ryxo\wallpaper-backup.txt does not exist'
+}
+
+Beat '2b: closing the app, then the wallpaper settings again'
+$hwnd = [WMC]::FindWindow('GlassWndClass-GlassWindowClass-2', $null)
+$asked = $false
+if ($hwnd -ne [IntPtr]::Zero) { $asked = [WMC]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+Beat "   asked the main window to close (WM_CLOSE): $asked"
+$t1 = Get-Date
+while (((Get-Date) - $t1).TotalSeconds -lt 20 -and -not $p.HasExited) { Start-Sleep -Seconds 1 }
+if (-not $p.HasExited) { Beat '   it did not exit on a close request; stopping it'; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; $R.close_method = 'force stop' } else { $R.close_method = 'close request' }
+Beat "   how the app was closed: $($R.close_method)"
+Start-Sleep -Seconds 5
+$R.wallpaper_restored = Read-Wallpaper
+Show-Wallpaper 'after the close' $R.wallpaper_restored
+$cameBack = ($R.wallpaper_restored.WallPaper -eq $R.wallpaper_before.WallPaper)
+$R.wallpaper_came_back = $cameBack
+Beat "   the buyer's own wallpaper came back: $cameBack"
+Save-Screen $OutDir 'layer-after-close.png' | Out-Null
 
 # ---------- the log lines, verbatim ----------
 $lines = AppLines

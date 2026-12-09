@@ -110,16 +110,61 @@ Start-Sleep -Seconds 600
   return $ticks
 }
 
-# ---------- A. the start a buyer makes ----------
-Clear-Logs
-Beat 'A: starting Ryxo.cmd from the Arabic path, as a double-click does'
-$R.start_ticks = Watch-Start $Root 'arabic' $StartSeconds
-$R.start_window = Get-RyxoWindow
-$R.start_dialogs = @([DW]::DialogHandles()).Count
-Save-Screen $OutDir 'arabic-after.png' | Out-Null
-$repA = Get-WindowReport
-$repA | Set-Content -Path (Join-Path $OutDir 'arabic-windows-after.txt') -Encoding UTF8
-$repA | ForEach-Object { Beat ('  ' + $_) }
+# ---------- A. the start a buyer makes, twice in a row ----------
+# The second start is the one that used to break: the junction from the first start is still there, and removing it
+# prompted PowerShell in NonInteractive mode. Both starts are watched and both leave their own record.
+function Get-PublicDir {
+  $pub = $env:PUBLIC
+  if (-not $pub) { $pub = (Join-Path $env:SystemDrive 'Users\Public') }
+  return $pub
+}
+function Report-PublicJunctions([string]$label) {
+  $pub = Get-PublicDir
+  $rows = @()
+  foreach ($d in @(Get-ChildItem -LiteralPath $pub -Filter 'RyxoRun-*' -ErrorAction SilentlyContinue)) {
+    $tgt = ''
+    if ($d.PSObject.Properties['LinkTarget']) { $tgt = [string]$d.LinkTarget } else { $tgt = [string]$d.Target }
+    $resolves = Test-Path -LiteralPath (Join-Path $d.FullName 'runtime\bin\javaw.exe')
+    $row = ("{0} -> [{1}]; resolves to the Arabic package: {2}" -f $d.FullName, $tgt, $resolves)
+    $rows += $row
+    Beat ('    ' + $row)
+  }
+  if ($rows.Count -eq 0) { Beat "    no RyxoRun-* entries in [$pub]" }
+  return $rows
+}
+function Read-LaunchDebug([string]$label) {
+  $f = Join-Path (Get-PublicDir) 'ryxo-launch-debug.txt'
+  if (Test-Path $f) {
+    Copy-Item $f (Join-Path $OutDir ("launch-debug-{0}.txt" -f $label)) -Force -ErrorAction SilentlyContinue
+    $c = @(Get-Content $f -ErrorAction SilentlyContinue)
+    Beat "    $label launch debug [$f], verbatim:"
+    $c | ForEach-Object { Beat ('      ' + $_) }
+    return $c
+  }
+  Beat "    $label: no ryxo-launch-debug.txt in [$(Get-PublicDir)]"
+  return @()
+}
+
+$repA = @()
+for ($n = 1; $n -le 2; $n++) {
+  Clear-Logs
+  Beat "A$n: starting Ryxo.cmd from the Arabic path, as a double-click does (start $n of 2)"
+  $ticks = Watch-Start $Root ("arabic{0}" -f $n) $StartSeconds
+  $R["start{0}_ticks" -f $n] = $ticks
+  $w = Get-RyxoWindow
+  $R["start{0}_window" -f $n] = [string]$w
+  $R["start{0}_dialogs" -f $n] = @([DW]::DialogHandles()).Count
+  Save-Screen $OutDir ("arabic{0}-after.png" -f $n) | Out-Null
+  $repA = Get-WindowReport
+  $repA | Set-Content -Path (Join-Path $OutDir ("arabic{0}-windows-after.txt" -f $n)) -Encoding UTF8
+  $repA | ForEach-Object { Beat ('  ' + $_) }
+  $R["start{0}_launch_debug" -f $n] = Read-LaunchDebug ("start{0}" -f $n)
+  $R["start{0}_junctions" -f $n] = Report-PublicJunctions ("start{0}" -f $n)
+  $R["start{0}_launcher_logs" -f $n] = Save-Logs ("arabic{0}" -f $n) $Root
+}
+$R.start_ticks = $R['start1_ticks']
+$R.start_window = $R['start1_window']
+$R.start_dialogs = $R['start1_dialogs']
 
 # ---------- B and C: what the launcher wrote, and what the box said ----------
 Beat 'B: the launcher record'
