@@ -107,12 +107,21 @@ try {
   Beat '  network with the block on (this request has to fail for the install to prove anything):'
   $still = Probe-Network '  github reachable'
 
-  Beat '2: running Setup.cmd from inside the package, with 1 typed for Lite and Y to start it now, network blocked'
+  Beat '2: what the Windows PowerShell a child process gets can see, before and after clearing PSModulePath'
+  $probe = & powershell -NoProfile -Command "if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) { 'Get-FileHash available' } else { 'Get-FileHash MISSING' }"
+  Beat ('  with this step\'s environment: ' + ($probe -join ' '))
+  $savedModulePath = $env:PSModulePath
+  Remove-Item Env:\PSModulePath -ErrorAction SilentlyContinue
+  $probe2 = & powershell -NoProfile -Command "if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) { 'Get-FileHash available' } else { 'Get-FileHash MISSING' }"
+  Beat ('  with PSModulePath removed, which is what a buyer double-clicking Setup gets: ' + ($probe2 -join ' '))
+
+  Beat '2b: running Setup.cmd from inside the package, with 1 typed for Lite and Y to start it now, network blocked'
   $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '"')) -RedirectStandardInput $in -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -NoNewWindow
   $done = $p.WaitForExit(900000)
   Beat ('  Setup exited on its own: ' + $done + ', exit code ' + $(if ($done) { $p.ExitCode } else { 'still running' }))
   $installed = Test-Path (Join-Path $appDir 'Ryxo.cmd')
   Beat ('  Ryxo.cmd in the install folder while the network is still blocked: ' + $installed)
+  if ($savedModulePath) { $env:PSModulePath = $savedModulePath }
 } finally {
   Beat '3: restoring the network'
   Set-NetFirewallProfile -Profile Domain, Public, Private -DefaultOutboundAction Allow -ErrorAction SilentlyContinue
