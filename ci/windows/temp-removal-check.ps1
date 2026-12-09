@@ -80,6 +80,15 @@ Start-Sleep -Seconds 8
 Beat 'Y6: TEMP eight seconds later'
 $late = TempList 'eight seconds later'
 
+Start-Sleep -Seconds 27
+Beat 'Y6b: TEMP thirty-five seconds after the removal, to see whether a retry loop gets there'
+$late2 = TempList 'thirty-five seconds later'
+Beat ('  the launcher path thirty-five seconds later: ' + (Test-Path (Join-Path $env:TEMP 'ryxo-uninstall-launcher.cmd')))
+Start-Sleep -Seconds 25
+Beat 'Y6c: TEMP sixty seconds after the removal'
+$late3 = TempList 'sixty seconds later'
+Beat ('  the launcher path sixty seconds later: ' + (Test-Path (Join-Path $env:TEMP 'ryxo-uninstall-launcher.cmd')))
+
 Beat 'Y7: what the removal left'
 Beat ('  install folder gone: ' + (-not (Test-Path $inst)))
 Beat ('  the working copy gone: ' + (-not (Test-Path $copy)))
