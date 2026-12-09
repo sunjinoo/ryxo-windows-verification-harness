@@ -308,7 +308,7 @@ function Windows-At([int]$x, [int]$y, [string]$label) {
   $n = 0
   foreach ($f in [DS]::Windows()) {
     $q = $f.Split('|')
-    if ($q[5] -ne 'visible') { continue }
+    if ($q.Count -lt 5) { continue }
     if ($q[2] -match '^(Shell_TrayWnd|Progman|WorkerW|Windows\.UI\.Composition\.DesktopWindowContentBridge|Windows\.UI\.Input\.InputSite\.WindowClass|MSTaskSwWClass|MSTaskListWClass|ReBarWindow32|TrayNotifyWnd|Start|TrayDummySearchControl)$') { continue }
     if ($q[3] -match '^Ryxo - ') { continue }
     $r = $q[4].Split(',')
@@ -341,7 +341,7 @@ function All-Visible([string]$label) {
   $n = 0
   foreach ($f in [DS]::Windows()) {
     $q = $f.Split('|')
-    if ($q[5] -ne 'visible') { continue }
+    if ($q.Count -lt 5) { continue }
     $r = $q[4].Split(',')
     if ([int]$r[3] -lt ($sy - 200)) { continue }
     if ([int]$r[2] -lt 0) { continue }
@@ -415,26 +415,32 @@ while ($x -gt ($tx0 + 4)) {
   $pts = $pts + 1
   Beat ('  point ' + $i3 + ' at ' + $x + ',' + $my)
   [DS]::Hover($x, $my)
-  Start-Sleep -Milliseconds 1200
+  Start-Sleep -Milliseconds 2500
   Shot-Crop ('tray-hover-' + $i3 + '.png') $x $my 420 140
   if (Tooltip-Read '    after the hover') { $tips = $tips + 1 }
   if ((Windows-At $x $my '    after the hover') -gt 0) { $pops = $pops + 1 }
-  $x = $x - 16
+  $x = $x - 8
 }
 Beat ('  hover points: ' + $pts + '; points where the tooltip window was visible: ' + $tips + '; points where any other window covered the point: ' + $pops)
 
-Beat 'R4: the overflow chevron, clicked'
-$cx = $tx0 + 12
-Beat ('  clicking at ' + $cx + ',' + $my)
-[DS]::Click($cx, $my)
-Start-Sleep -Seconds 2
-Shot 'tray-2-after-the-chevron.png'
-[void](All-Visible '  after the chevron click')
+Beat 'R4: the overflow chevron, clicked at three positions'
+$i5 = 0
+foreach ($dx in @(16, 24, 34)) {
+  $i5 = $i5 + 1
+  $cx = $tx0 + $dx
+  Beat ('  click ' + $i5 + ' at ' + $cx + ',' + $my)
+  [DS]::Click($cx, $my)
+  Start-Sleep -Seconds 2
+  Shot ('tray-2-after-chevron-' + $i5 + '.png')
+  [void](All-Visible ('  after click ' + $i5))
+}
 $fly = $null
 foreach ($f in [DS]::Windows()) {
   $q = $f.Split('|')
-  if ($q[5] -ne 'visible') { continue }
+  if ($q.Count -lt 5) { continue }
   if ($q[2] -match 'Overflow|Flyout|XamlIsland|NotifyIcon') { $fly = $f; break }
+  $r2 = $q[4].Split(',')
+  if (([int]$r2[2] -gt $tx0) -and ([int]$r2[1] -lt $ty0) -and (([int]$r2[3] -ge ($ty0 - 120))) -and ($q[2] -notmatch '^(Shell_TrayWnd|Progman|WorkerW|TrayNotifyWnd|MSTaskSwWClass|ReBarWindow32|Windows\.UI\..*)$')) { $fly = $f; break }
 }
 if ($fly -eq $null) { Beat '  no overflow flyout window appeared, so no icon could be hovered there' }
 else {
