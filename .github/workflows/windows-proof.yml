@@ -42,7 +42,7 @@ on:
         description: 'layer, marked, arabic, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, probe, parse]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, probe, parse]
         default: layer
 
 permissions:
@@ -131,7 +131,7 @@ jobs:
           ./ci/windows/offline-setup-test.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -ClearModulePath
 
       - name: Setup.cmd /install lite /quiet with the network blocked
-        if: ${{ inputs.job == 'offline-quiet' }}
+        if: ${{ inputs.job == 'offline-quiet' || inputs.job == 'taskbar' }}
         shell: pwsh
         timeout-minutes: 38
         run: |
@@ -183,7 +183,7 @@ jobs:
           }
 
       - name: 'The Windows taskbar: hidden, and put back by a watchdog that is its own process'
-        if: ${{ inputs.job == 'offline-quiet' }}
+        if: ${{ inputs.job == 'offline-quiet' || inputs.job == 'taskbar' }}
         shell: pwsh
         timeout-minutes: 30
         run: |

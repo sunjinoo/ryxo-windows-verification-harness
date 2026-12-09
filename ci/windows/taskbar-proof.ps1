@@ -83,6 +83,28 @@ public static class TB {
     mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
   }
   public static bool Move(IntPtr h, int x, int y, int w, int hh) { return MoveWindow(h, x, y, w, hh, true); }
+  [DllImport("kernel32.dll")] public static extern IntPtr VirtualAllocEx(IntPtr h, IntPtr addr, UIntPtr size, uint type, uint protect);
+  [DllImport("kernel32.dll")] public static extern bool WriteProcessMemory(IntPtr h, IntPtr addr, byte[] buf, UIntPtr size, out UIntPtr written);
+  [DllImport("kernel32.dll")] public static extern IntPtr CreateRemoteThread(IntPtr h, IntPtr sa, UIntPtr stack, IntPtr start, IntPtr param, uint flags, out uint tid);
+  [DllImport("ntdll.dll")] public static extern int NtUnmapViewOfSection(IntPtr h, IntPtr baseAddr);
+  public static string Fault(int pid, int mode, long imageBase) {
+    IntPtr h = OpenProcess(0x1F0FFF, false, pid);
+    if (h == IntPtr.Zero) { return "OpenProcess failed, error " + Marshal.GetLastWin32Error(); }
+    if (mode == 1) {
+      IntPtr mem = VirtualAllocEx(h, IntPtr.Zero, (UIntPtr)16, 0x3000, 0x40);
+      if (mem == IntPtr.Zero) { CloseHandle(h); return "VirtualAllocEx failed, error " + Marshal.GetLastWin32Error(); }
+      byte[] code = new byte[] { 0x0F, 0x0B, 0xCC, 0xCC };
+      UIntPtr wrote;
+      bool ok = WriteProcessMemory(h, mem, code, (UIntPtr)code.Length, out wrote);
+      uint tid;
+      IntPtr th = CreateRemoteThread(h, IntPtr.Zero, UIntPtr.Zero, mem, IntPtr.Zero, 0, out tid);
+      CloseHandle(h);
+      return "an illegal instruction (UD2) placed at 0x" + mem.ToInt64().ToString("X") + " and run on a new thread " + tid + ": WriteProcessMemory " + ok + ", CreateRemoteThread " + (th != IntPtr.Zero);
+    }
+    int rc = NtUnmapViewOfSection(h, new IntPtr(imageBase));
+    CloseHandle(h);
+    return "NtUnmapViewOfSection on the image base 0x" + imageBase.ToString("X") + " returned 0x" + rc.ToString("X");
+  }
   public static int Suspend(uint tid) {
     IntPtr h = OpenThread(0x0002, false, tid);
     if (h == IntPtr.Zero) { return -1; }
@@ -479,15 +501,34 @@ $pids = App-Pids
 Beat ('  app pids: ' + ($pids -join ','))
 Beat ('  watchdog pids before the crash, deliberately left running: ' + ((Watchdogs | ForEach-Object { $_.ProcessId }) -join ','))
 foreach ($p in $pids) {
-  $ok = $false
-  try { $ok = [TB]::Crash([int]$p) } catch { Beat ('    DebugBreakProcess failed: ' + $_.Exception.Message) }
-  Beat ('  DebugBreakProcess on pid ' + $p + ' returned: ' + $ok)
+  $base = 0
+  try { $base = [int64](Get-Process -Id $p).MainModule.BaseAddress } catch { Beat ('    the image base could not be read: ' + $_.Exception.Message) }
+  Beat ('  the image base of pid ' + $p + ': 0x' + $base.ToString('X'))
+  try { Beat ('  fault 1: ' + [TB]::Fault([int]$p, 1, $base)) } catch { Beat ('  fault 1 threw: ' + $_.Exception.Message) }
 }
-Start-Sleep -Seconds 3
-Beat ('  app processes after the crash: [' + ((App-Pids) -join ',') + ']')
+Start-Sleep -Seconds 8
+Beat ('  app processes 8 s after the fault: [' + ((App-Pids) -join ',') + ']')
+if ((App-Pids).Count -gt 0) {
+  foreach ($p in App-Pids) {
+    $base = 0
+    try { $base = [int64](Get-Process -Id $p).MainModule.BaseAddress } catch { }
+    try { Beat ('  the process survived that, so fault 2: ' + [TB]::Fault([int]$p, 2, $base)) } catch { Beat ('  fault 2 threw: ' + $_.Exception.Message) }
+  }
+  Start-Sleep -Seconds 8
+  Beat ('  app processes 8 s after fault 2: [' + ((App-Pids) -join ',') + ']')
+}
+foreach ($f in @(Get-ChildItem -Path $appDir -Filter 'hs_err_pid*.log' -Recurse -File -ErrorAction SilentlyContinue)) {
+  Beat ('  the runtime left its own crash report: ' + $f.FullName + ', ' + $f.Length + ' bytes, written ' + $f.LastWriteTime.ToString('HH:mm:ss.fff'))
+  $hl = @(Get-Content $f.FullName -TotalCount 6 -ErrorAction SilentlyContinue)
+  foreach ($l in $hl) { Beat ('    ' + $l) }
+}
 $ev = @()
 try { $ev = @(Get-WinEvent -FilterHashtable @{LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-4)} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'javaw|java\.exe|Java' }) } catch { }
 Beat ('  Application event log entries mentioning java in the last 4 minutes: ' + $ev.Count)
+$wer = @()
+try { $wer = @(Get-WinEvent -FilterHashtable @{LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-4)} -ErrorAction SilentlyContinue | Where-Object { $_.Id -eq 1000 -or $_.Id -eq 1001 }) } catch { }
+Beat ('  Application Error records (event 1000 or 1001) in the last 4 minutes: ' + $wer.Count)
+foreach ($w in $wer) { Beat ('    ' + $w.TimeCreated.ToString('HH:mm:ss') + ' id ' + $w.Id + ': ' + (($w.Message -split "`n")[0])) }
 $n = [math]::Min(5, $ev.Count)
 for ($i = 0; $i -lt $n; $i++) {
   $m = ($ev[$i].Message -split "`n")[0]
