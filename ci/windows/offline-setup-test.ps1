@@ -408,8 +408,8 @@ if ($u) {
 $appLog = Join-Path $env:APPDATA 'Ryxo\logs\ryxo.log'
 Start-Sleep -Seconds 5
 if (Test-Path $appLog) {
-  Beat ('  the app own log [' + $appLog + '] ' + (Get-Item $appLog).Length + ' bytes, last 40 lines:')
-  Get-Content $appLog -Tail 40 | ForEach-Object { Beat ('    ' + $_) }
+  Beat ('  the app own log [' + $appLog + '] ' + (Get-Item $appLog).Length + ' bytes, last 60 lines:')
+  Get-Content $appLog -Tail 60 | ForEach-Object { Beat ('    ' + $_) }
 } else { Beat ('  no app log at ' + $appLog) }
 $cfgDir = Join-Path $env:APPDATA 'Ryxo'
 if (Test-Path $cfgDir) {
