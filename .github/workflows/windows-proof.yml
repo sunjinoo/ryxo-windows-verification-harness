@@ -43,6 +43,10 @@ on:
         required: false
         type: string
         default: lite
+      sizes:
+        description: 'comma separated size list for railsweep, empty means the default four'
+        required: false
+        default: ''
       guest_iso_url:
         description: 'Direct URL of a Windows evaluation ISO for the guest-restart job (empty to skip)'
         required: false
@@ -249,7 +253,9 @@ jobs:
         timeout-minutes: 40
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/rail-sweep-proof.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+          $sz = '${{ inputs.sizes }}'
+          if ($sz.Trim() -eq '') { ./ci/windows/rail-sweep-proof.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') }
+          else { ./ci/windows/rail-sweep-proof.ps1 -Root $root -Edition ${{ inputs.edition }} -Sizes $sz -OutDir (Join-Path $env:RUNNER_TEMP 'shots') }
 
       - name: 'One removal path, and the user TEMP folder before and after it'
         if: ${{ inputs.job == 'tempcheck' }}

@@ -427,6 +427,17 @@ foreach ($sz in ($Sizes -split ',')) {
     Start-Sleep -Seconds 2
     $prev = Log-Delta $log $prev ('after notch ' + $i)
   }
+  if ($w -eq 1366 -and $h -eq 768) {
+    Beat '  three more notches at 1366x768, to see whether successive notches keep moving or stall at the end of the first page'
+    for ($i2 = 4; $i2 -le 6; $i2++) {
+      [DS]::WheelOne($cx, $cy, -1)
+      Beat ('  notch ' + $i2 + ' sent at ' + (Get-Date -Format 'HH:mm:ss.fff') + ' at ' + $cx + ',' + $cy + ' (deltaY -120)')
+      Start-Sleep -Seconds 2
+      $prev = Log-Delta $log $prev ('after notch ' + $i2)
+    }
+    Rail-State
+    Shot ('s' + $n + '-' + $w + 'x' + $h + '-after-6notches.png')
+  }
   Rail-State
   Shot ('s' + $n + '-' + $w + 'x' + $h + '-after-notches.png')
   Settings-Against-Bottom $bottom
