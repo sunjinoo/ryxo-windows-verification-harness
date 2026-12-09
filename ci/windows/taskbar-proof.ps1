@@ -63,6 +63,15 @@ public static class TB {
     bool ok = ShowWindow(h, 5);
     return "ShowWindow(SW_SHOW) returned " + ok + ", the taskbar now reads " + (IsWindowVisible(h) ? "visible" : "hidden");
   }
+  [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+  [DllImport("kernel32.dll")] public static extern bool DebugBreakProcess(IntPtr h);
+  public static bool Crash(int pid) {
+    IntPtr h = OpenProcess(0x1F0FFF, false, pid);
+    if (h == IntPtr.Zero) { return false; }
+    bool ok = DebugBreakProcess(h);
+    CloseHandle(h);
+    return ok;
+  }
   public static int Suspend(uint tid) {
     IntPtr h = OpenThread(0x0002, false, tid);
     if (h == IntPtr.Zero) { return -1; }
@@ -202,14 +211,33 @@ function Kill-Watchdogs([string]$label) {
     & taskkill /f /pid $p.ProcessId 2>&1 | ForEach-Object { Beat ('    taskkill: ' + [string]$_) }
   }
 }
+function State-Snapshot([string]$label) {
+  Beat ($label)
+  $sf = StateFiles
+  if ($sf.Count -eq 0) {
+    Beat '  state file: absent'
+  } else {
+    foreach ($f in $sf) {
+      $body = ''
+      try { $body = ((Get-Content $f.FullName -Raw) -replace '\s+', ' ').Trim() } catch { $body = 'unreadable' }
+      Beat ('  state file: present, ' + $f.FullName + ', ' + $f.Length + ' bytes, written ' + $f.LastWriteTime.ToString('HH:mm:ss.fff') + ', content: ' + $body)
+    }
+  }
+  $wd = Watchdogs
+  if ($wd.Count -eq 0) { Beat '  watchdog processes: none' } else { foreach ($p in $wd) { Beat ('  watchdog process: pid ' + $p.ProcessId + ', started ' + $p.CreationDate + ', parent ' + $p.ParentProcessId) } }
+  Beat ('  taskbar: ' + (TbProbe))
+  $ap = App-Pids
+  if ($ap.Count -eq 0) { Beat '  app processes: none' } else { Beat ('  app processes: ' + ($ap -join ',')) }
+}
 function Reset-Clean([string]$label) {
   Beat ($label + ': putting the machine into a known state before the next case')
+  State-Snapshot '  before the reset'
   Kill-Watchdogs '  no watchdog'
   Stop-App '  no app'
   if ((TbVisible) -eq 'hidden') { Beat ('  the taskbar was hidden, so the harness shows it: ' + [TB]::Show('Shell_TrayWnd')) }
   foreach ($f in StateFiles) { Beat ('  removing the state file ' + $f.FullName); Remove-Item $f.FullName -Force -ErrorAction SilentlyContinue }
   Start-Sleep -Seconds 2
-  Beat ('  the state now: taskbar ' + (TbVisible) + ', state files ' + (StateFiles).Count + ', watchdog processes ' + (Watchdogs).Count + ', app pids [' + ((App-Pids) -join ',') + ']')
+  State-Snapshot '  after the reset, which is the state the next case starts from'
 }
 
 function Watch-Hide([int]$limitSec) {
@@ -289,6 +317,7 @@ Beat ('  the package root: ' + $Root)
 
 Beat 'T1: the setting off, the app running, and what the taskbar does'
 Reset-Clean '  T1'
+State-Snapshot '  T1 before'
 Set-HideTaskbar $false
 Start-App '  starting the app with ui.hideTaskbar off' | Out-Null
 Start-Sleep -Seconds 12
@@ -302,6 +331,7 @@ Beat ('  the taskbar after that close: ' + (TbProbe))
 
 Beat 'T2: the setting on, and the order the guard does its work in'
 Reset-Clean '  T2'
+State-Snapshot '  T2 before'
 Set-HideTaskbar $true
 Start-App '  starting the app with the setting on' | Out-Null
 $hiddenAt = Watch-Hide 60
@@ -313,17 +343,52 @@ Watchdog-Alive '  the watchdog: is it alive, and is it writing'
 LogGrep '  what the app logged about the taskbar with the setting on' 'taskbar'
 Shot 'taskbar-hidden.png'
 
+Beat 'T2b: the app hidden and healthy for 130 s, watched every second, to show the watchdog does not fire while it is alive'
+State-Snapshot '  the state the sustained window starts from'
+$t0 = Get-Date
+$samples = 0
+$bad = 0
+$firstHb = $null
+$lastHb = $null
+$wdLost = 0
+while (((Get-Date) - $t0).TotalSeconds -lt 130) {
+  $samples = $samples + 1
+  $v = TbVisible
+  $sf = StateFiles
+  $wd = Watchdogs
+  $ap = App-Pids
+  $hb = ''
+  if ($sf.Count -gt 0) { try { $hb = [string]((Get-Content $sf[0].FullName -Raw | ConvertFrom-Json).heartbeat) } catch { $hb = 'unreadable' } }
+  if ($null -eq $firstHb) { $firstHb = $hb }
+  $lastHb = $hb
+  if ($v -ne 'hidden') { $bad = $bad + 1; Beat ('  at +' + [math]::Round(((Get-Date) - $t0).TotalSeconds, 1) + ' s the taskbar read ' + $v + ' while the app was alive: ' + (TbProbe)) }
+  if ($wd.Count -eq 0) { $wdLost = $wdLost + 1 }
+  if (($samples % 15) -eq 0) {
+    Beat ('  +' + [math]::Round(((Get-Date) - $t0).TotalSeconds, 0) + ' s: taskbar ' + $v + ', watchdog [' + (($wd | ForEach-Object { $_.ProcessId }) -join ',') + '], app [' + ($ap -join ',') + '], heartbeat ' + $hb)
+  }
+  Start-Sleep -Seconds 1
+}
+Beat ('  samples taken: ' + $samples)
+Beat ('  samples where the taskbar was not hidden: ' + $bad)
+Beat ('  samples with no watchdog process: ' + $wdLost)
+Beat ('  heartbeat at the start: ' + $firstHb + '; at the end: ' + $lastHb + '; it advanced: ' + ($firstHb -ne $lastHb))
+Beat ('  the app was alive for the whole window: ' + (((App-Pids).Count -gt 0)))
+State-Snapshot '  the state the sustained window ends in'
+
 Beat 'T3: the app closed properly while the taskbar is hidden'
+State-Snapshot '  T3 before, the app hidden and healthy'
 Stop-App '  closing the app'
 Wait-TaskbarVisible 60 'after a clean close'
 Beat ('  watchdog processes after the clean close: ' + (Watchdogs).Count)
 Beat ('  state files after the clean close: ' + (StateFiles).Count)
+State-Snapshot '  T3 after'
 LogGrep '  what the app and the watchdog logged about the close' 'taskbar|watchdog|restored'
 Dump-WatchdogLogs
 Shot 'taskbar-restored-clean.png'
 
 Beat 'T4: the app killed hard while the taskbar is hidden, and the watchdog on its own'
 Reset-Clean '  T4'
+State-Snapshot '  T4 before'
 Set-HideTaskbar $true
 Start-App '  starting the app again' | Out-Null
 $h4 = Watch-Hide 60
@@ -334,14 +399,47 @@ Beat ('  watchdog pids before the kill, which are deliberately left running: ' +
 foreach ($p in $pids) { & taskkill /f /pid $p 2>&1 | ForEach-Object { Beat ('    taskkill the app: ' + [string]$_) } }
 Beat ('  watchdog pids right after the app was killed: ' + ((Watchdogs | ForEach-Object { $_.ProcessId }) -join ','))
 Wait-TaskbarVisible 90 'after a hard kill'
+State-Snapshot '  T4 after'
 Beat ('  watchdog processes after the kill: ' + (Watchdogs).Count)
 Beat ('  state files after the kill: ' + (StateFiles).Count)
 LogGrep '  what the watchdog logged about the kill' 'watchdog|taskbar|restored'
 Dump-WatchdogLogs
 Shot 'taskbar-restored-after-kill.png'
 
+Beat 'T4b: the app crashes, which is a different death from the kill above'
+Reset-Clean '  T4b'
+State-Snapshot '  T4b before'
+Set-HideTaskbar $true
+Start-App '  starting the app again' | Out-Null
+$h4b = Watch-Hide 60
+Beat ('  the taskbar before the crash: ' + (TbProbe))
+$pids = App-Pids
+Beat ('  app pids: ' + ($pids -join ','))
+Beat ('  watchdog pids before the crash, deliberately left running: ' + ((Watchdogs | ForEach-Object { $_.ProcessId }) -join ','))
+foreach ($p in $pids) {
+  $ok = $false
+  try { $ok = [TB]::Crash([int]$p) } catch { Beat ('    DebugBreakProcess failed: ' + $_.Exception.Message) }
+  Beat ('  DebugBreakProcess on pid ' + $p + ' returned: ' + $ok)
+}
+Start-Sleep -Seconds 3
+Beat ('  app processes after the crash: [' + ((App-Pids) -join ',') + ']')
+$ev = @()
+try { $ev = @(Get-WinEvent -FilterHashtable @{LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-4)} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'javaw|java\.exe|Java' }) } catch { }
+Beat ('  Application event log entries mentioning java in the last 4 minutes: ' + $ev.Count)
+$n = [math]::Min(5, $ev.Count)
+for ($i = 0; $i -lt $n; $i++) {
+  $m = ($ev[$i].Message -split "`n")[0]
+  Beat ('    ' + $ev[$i].TimeCreated.ToString('HH:mm:ss') + ' id ' + $ev[$i].Id + ' provider ' + $ev[$i].ProviderName + ': ' + $m)
+}
+Wait-TaskbarVisible 90 'after the crash'
+State-Snapshot '  T4b after'
+LogGrep '  what was logged about the crash' 'watchdog|taskbar|restored'
+Dump-WatchdogLogs
+Shot 'taskbar-restored-after-crash.png'
+
 Beat 'T5: the app hung while the taskbar is hidden'
 Reset-Clean '  T5'
+State-Snapshot '  T5 before'
 Set-HideTaskbar $true
 Start-App '  starting the app again' | Out-Null
 $h5 = Watch-Hide 60
@@ -364,6 +462,7 @@ while ($t -lt 180) {
 }
 Beat ('  after the hang: the taskbar reads visible again after ' + $when + ' s, and now reads: ' + (TbProbe))
 Beat ('  the app was still suspended when that was read: ' + ((App-Pids) -join ','))
+State-Snapshot '  T5 after'
 LogGrep '  what the watchdog logged about the hang' 'watchdog|taskbar|restored|hung'
 Dump-WatchdogLogs
 foreach ($p in App-Pids) {
@@ -375,6 +474,7 @@ Stop-App '  stopping the app after the hang test'
 
 Beat 'T6: Windows restarted while the taskbar was hidden, the Run value path'
 Reset-Clean '  T6'
+State-Snapshot '  T6 before'
 Set-HideTaskbar $true
 Start-App '  starting the app again' | Out-Null
 $h6 = Watch-Hide 60
@@ -401,6 +501,7 @@ if ($restore) {
   if (Test-Path $o) { Beat '  what it printed, verbatim:'; foreach ($l in @(Get-Content $o -ErrorAction SilentlyContinue)) { Beat ('    ' + $l) } }
   if (Test-Path $e) { Beat '  its error stream, verbatim:'; foreach ($l in @(Get-Content $e -ErrorAction SilentlyContinue)) { Beat ('    ' + $l) } }
   Wait-TaskbarVisible 90 'after the sign-in replay'
+  State-Snapshot '  T6 after the replay'
   Beat ('  watchdog processes after the replay: ' + (Watchdogs).Count)
   Beat ('  state files after the replay: ' + (StateFiles).Count)
   Dump-WatchdogLogs
@@ -425,6 +526,7 @@ if (Test-Path $target) {
   Start-Sleep -Seconds 25
   Beat ('  the taskbar after the low integrity attempt: ' + (TbProbe))
   Beat ('  app processes after it: ' + ((App-Pids) -join ','))
+  State-Snapshot '  T7 after'
   LogGrep '  what the app logged about the taskbar from the low integrity attempt' 'taskbar|watchdog'
 } else {
   Beat ('  there is no ' + $target + ', so this attempt was not made')
