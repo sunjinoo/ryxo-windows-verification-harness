@@ -237,9 +237,37 @@ if (Test-Path $cmd) {
 } else { Beat ('  there is no Ryxo.cmd at ' + $cmd) }
 
 
-$ids = @('arctic-white', 'ghost-circuit')
-foreach ($tid in $ids) {
-  Beat ('D2: start the app straight on a theme detail with -Ddsx.detail=' + $tid + ' and --nav=themes')
+
+function Get-MainWindowHwnd {
+  $ap = App-Pids
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    if (($ap -contains [int]$q[1]) -and $q[3] -match '^Ryxo - ') { return [int64]$q[0] }
+  }
+  return 0
+}
+function Get-MainElements {
+  $out = @()
+  $h = Get-MainWindowHwnd
+  if ($h -eq 0) { return $out }
+  try {
+    $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+    foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $nm = ''
+      try { $nm = $el.Current.Name } catch { }
+      $ct = ''
+      try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
+      $ai = ''
+      try { $ai = $el.Current.AutomationId } catch { }
+      $r = $el.Current.BoundingRectangle
+      $isImg = ($ct -match 'Image')
+      if ((-not $nm) -and (-not $isImg)) { continue }
+      $out = $out + [pscustomobject]@{ Name = [string]$nm; Type = [string]$ct; AutoId = [string]$ai; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
+    }
+  } catch { Beat ('  the main window tree could not be read: ' + $_.Exception.Message) }
+  return $out
+}
+function Open-Detail([string]$tid) {
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   Start-Sleep -Seconds 3
   $env:JAVA_TOOL_OPTIONS = '-Ddsx.detail=' + $tid
@@ -248,24 +276,109 @@ foreach ($tid in $ids) {
   $aw = ''; $t = 0
   while ($t -lt 40 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
   Beat ('  the app window exists after ' + $t + ' s: [' + $aw + ']')
-  if (-not $aw) { Beat '  no window came up for this id; next'; continue }
-  Start-Sleep -Seconds 6
-  $q = $aw.Split('|')
-  Beat ('  window: ' + $q[3] + ' rect ' + $q[4] + ', foreground ' + [DS]::Foreground())
-  Shot ('themedetail-two-' + $Edition + '-' + $tid + '.png')
-  $els = @(Get-Elements)
-  Beat ('  named elements ' + $els.Count)
-  Beat ('  every named element the app exposes, in reading order (top to bottom, left to right)')
+  if (-not $aw) { return $false }
+  $last = -1; $stable = 0; $w = 0
+  while ($w -lt 34) {
+    Start-Sleep -Seconds 2; $w += 2
+    $e = @(Get-MainElements)
+    $has = @($e | Where-Object { $_.Name -match '(?i)BUILT-IN THEME|CUSTOM THEME|USER THEME' }).Count
+    if (($e.Count -eq $last) -and ($has -ge 1)) { $stable++ } else { $stable = 0 }
+    $last = $e.Count
+    if ($stable -ge 1) { break }
+  }
+  Beat ('  waited ' + $w + ' s for the page to settle; named elements in the main window ' + $last)
+  return $true
+}
+function Dump-Main([string]$tag) {
+  $els = @(Get-MainElements)
+  Beat ('  ' + $tag + ': every named element in the main window, in reading order (top to bottom, left to right)')
+  Beat ('    elements: ' + $els.Count)
   foreach ($e in ($els | Sort-Object Y, X)) {
     $t2 = $e.Type -replace 'ControlType\.', ''
     if ($t2 -eq 'Image') { Beat ('    y=' + $e.Y + ' x=' + $e.X + ' ' + $e.W + 'x' + $e.H + ' IMAGE'); continue }
     if ($e.Name) { Beat ('    y=' + $e.Y + ' x=' + $e.X + ' ' + $e.W + 'x' + $e.H + ' ' + $t2 + ' [' + (Clean-Name $e.Name) + ']') }
   }
-  if (Test-Path $appLog) {
-    $hits = @(Select-String -Path $appLog -Pattern '(?i)detail|BUILT-IN' -ErrorAction SilentlyContinue)
-    Beat ('  app log lines about detail or BUILT-IN: ' + $hits.Count)
-    foreach ($l in ($hits | Select-Object -Last 14)) { Beat ('    log: ' + $l.Line) }
+  return $els
+}
+function Find-Button([string]$name) {
+  $els = @(Get-MainElements)
+  foreach ($e in ($els | Sort-Object Y, X)) {
+    if ($e.Type -match 'Button' -and $e.Name -and ($e.Name.Trim() -eq $name)) { return $e }
   }
-  Beat ('  shot taken for ' + $tid)
+  return $null
+}
+function Scroll-Until([string]$name) {
+  for ($i = 0; $i -lt 40; $i++) {
+    $b = Find-Button $name
+    if ($b -and $b.Y -gt 60 -and ($b.Y + $b.H) -lt 700) { return $b }
+    [DS]::WheelOne(700, 420, -1)
+    Start-Sleep -Milliseconds 700
+  }
+  return (Find-Button $name)
+}
+function Log-Tail([int]$n) {
+  if (Test-Path $appLog) {
+    Beat ('  the app log is ' + (Get-Item $appLog).Length + ' bytes; last ' + $n + ' lines:')
+    foreach ($l in @(Get-Content $appLog | Select-Object -Last $n)) { Beat ('    log: ' + $l) }
+  }
+}
+
+Beat 'D2: arctic-white, opened straight from the command line'
+if (Open-Detail 'arctic-white') {
+  Shot ('themedetail-two-' + $Edition + '-arctic-white.png')
+  $els = Dump-Main 'arctic-white'
+  Log-Tail 6
+
+  Beat 'D3: what the Apply button on that page does'
+  $b = Scroll-Until 'Apply'
+  if ($b) {
+    Beat ('  the Apply button is ' + $b.W + 'x' + $b.H + ' at ' + $b.X + ',' + $b.Y + '; clicking it')
+    Shot ('themedetail-two-' + $Edition + '-before-apply.png')
+    [DS]::Click($b.X + [int]($b.W / 2), $b.Y + [int]($b.H / 2))
+    Start-Sleep -Seconds 6
+    Shot ('themedetail-two-' + $Edition + '-after-apply.png')
+    Log-Tail 10
+    $e2 = @(Get-MainElements)
+    $cards = @($e2 | Where-Object { $_.Type -match 'Button' -and $_.Name -match '^\d{1,3}\.\s' })
+    Beat ('  after Apply: numbered theme cards on the page ' + $cards.Count + ', Back button present ' + (@($e2 | Where-Object { $_.Type -match 'Button' -and $_.Name -eq 'Back' }).Count))
+  } else { Beat '  no Apply button could be brought on screen' }
+
+  Beat 'D4: what the Back button on that page does'
+  if (Open-Detail 'arctic-white') {
+    $b = Scroll-Until 'Back'
+    if ($b) {
+      Beat ('  the Back button is ' + $b.W + 'x' + $b.H + ' at ' + $b.X + ',' + $b.Y + '; clicking it')
+      [DS]::Click($b.X + [int]($b.W / 2), $b.Y + [int]($b.H / 2))
+      Start-Sleep -Seconds 5
+      Shot ('themedetail-two-' + $Edition + '-after-back.png')
+      $e3 = @(Get-MainElements)
+      $cards = @($e3 | Where-Object { $_.Type -match 'Button' -and $_.Name -match '^\d{1,3}\.\s' })
+      $back = @($e3 | Where-Object { $_.Type -match 'Button' -and $_.Name -eq 'Back' })
+      Beat ('  after Back: numbered theme cards ' + $cards.Count + ', Back button present ' + $back.Count + ', elements ' + $e3.Count)
+      Log-Tail 6
+    } else { Beat '  no Back button could be brought on screen' }
+  }
+
+  Beat 'D5: what the Edit button on that page does'
+  if (Open-Detail 'arctic-white') {
+    $b = Scroll-Until 'Edit'
+    if ($b) {
+      Beat ('  the Edit button is ' + $b.W + 'x' + $b.H + ' at ' + $b.X + ',' + $b.Y + '; clicking it')
+      [DS]::Click($b.X + [int]($b.W / 2), $b.Y + [int]($b.H / 2))
+      Start-Sleep -Seconds 6
+      Shot ('themedetail-two-' + $Edition + '-after-edit.png')
+      $e4 = @(Get-MainElements)
+      Beat ('  after Edit: elements ' + $e4.Count + '; first 25 named lines:')
+      foreach ($x in ($e4 | Sort-Object Y, X | Where-Object { $_.Name -and $_.X -gt 240 } | Select-Object -First 25)) { Beat ('    y=' + $x.Y + ' x=' + $x.X + ' [' + (Clean-Name $x.Name) + ']') }
+      Log-Tail 10
+    } else { Beat '  no Edit button could be brought on screen' }
+  }
+}
+
+Beat 'D6: ghost-circuit, opened straight from the command line'
+if (Open-Detail 'ghost-circuit') {
+  Shot ('themedetail-two-' + $Edition + '-ghost-circuit.png')
+  Dump-Main 'ghost-circuit'
+  Log-Tail 6
 }
 Beat 'done'
