@@ -2,8 +2,9 @@
 The rail sweep: two editions, four sizes, and the app's own log read in full at every step.
 
 Per size: the app is started fresh so the rail begins where it begins at startup, then three single wheel notches with
-the cursor inside the rail, and after each one the exact bytes the app appended, verbatim. Then Tab and two Page Downs,
-again with the appended bytes. Then the Settings button against the window bottom, and a screenshot after the notches
+the cursor inside the rail, and after each one the exact bytes the app appended, verbatim, then three more seconds and
+the bytes again so a value that moved and then went back is visible as a second line. Then Tab, Shift+Tab to come back
+into the rail, and two Page Downs, again with the appended bytes. Then the Settings button against the window bottom, and a screenshot after the notches
 and after the keys. The whole app log is copied into the artifact at the end of every size.
 
 Nothing here asserts a pass. Every line is a reading.
@@ -438,6 +439,9 @@ foreach ($sz in ($Sizes -split ',')) {
     Beat ('  notch ' + $i + ' sent at ' + (Get-Date -Format 'HH:mm:ss.fff') + ' at ' + $cx + ',' + $cy + ' (deltaY -120)')
     Start-Sleep -Seconds 2
     $prev = Log-Delta $log $prev ('after notch ' + $i)
+    Start-Sleep -Seconds 3
+    $prev = Log-Delta $log $prev ('three seconds later, notch ' + $i + ' settled, so a value that moved and then went back shows here as a second line')
+    Rail-State
   }
   if ($w -eq 1366 -and $h -eq 768) {
     Beat '  three more notches at 1366x768, to see whether successive notches keep moving or stall at the end of the first page'
@@ -446,6 +450,9 @@ foreach ($sz in ($Sizes -split ',')) {
       Beat ('  notch ' + $i2 + ' sent at ' + (Get-Date -Format 'HH:mm:ss.fff') + ' at ' + $cx + ',' + $cy + ' (deltaY -120)')
       Start-Sleep -Seconds 2
       $prev = Log-Delta $log $prev ('after notch ' + $i2)
+      Start-Sleep -Seconds 3
+      $prev = Log-Delta $log $prev ('three seconds later, notch ' + $i2 + ' settled')
+      Rail-State
     }
     Rail-State
     Shot ('s' + $n + '-' + $w + 'x' + $h + '-after-6notches.png')
@@ -459,6 +466,11 @@ foreach ($sz in ($Sizes -split ',')) {
   Beat ('  Tab sent at ' + (Get-Date -Format 'HH:mm:ss.fff'))
   Start-Sleep -Seconds 2
   $prev = Log-Delta $log $prev 'after Tab'
+  [System.Windows.Forms.SendKeys]::SendWait('+{TAB}')
+  Beat ('  Shift+Tab sent at ' + (Get-Date -Format 'HH:mm:ss.fff') + ', from where Tab left the rail, to measure the way back in')
+  Start-Sleep -Seconds 2
+  $prev = Log-Delta $log $prev 'after Shift+Tab'
+  Rail-State
   for ($k2 = 1; $k2 -le 2; $k2++) {
     [System.Windows.Forms.SendKeys]::SendWait('{PGDN}')
     Beat ('  Page Down ' + $k2 + ' sent at ' + (Get-Date -Format 'HH:mm:ss.fff'))
@@ -480,7 +492,7 @@ foreach ($sz in ($Sizes -split ',')) {
   if (Test-Path $log) {
     $dst = Join-Path $OutDir ('ryxo-app-log-' + $w + 'x' + $h + '.txt')
     Copy-Item $log $dst -Force
-    $all = @(Select-String -Path $log -Pattern 'SCROLL|RAILWHEEL|RAILKEY|RAILREVEAL|SURFACES')
+    $all = @(Select-String -Path $log -Pattern 'SCROLL|RAILWHEEL|RAILKEY|RAILREVEAL|RAILTAB|RAILFOCUS|SURFACES')
     Beat ('  the whole log for this size: ' + @(Get-Content $log).Count + ' lines, ' + $all.Count + ' of them match, copied to ' + $dst)
     foreach ($l in $all) { Beat ('    whole-log: ' + $l.Line) }
   }
