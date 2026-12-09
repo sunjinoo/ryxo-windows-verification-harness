@@ -517,12 +517,15 @@ $aw = App-Window
 if ($aw -eq '') { Beat '  there is no window to close, so nothing below this line measured anything'; Beat 'done'; exit 0 }
 $hw = [long]($aw.Split('|')[0])
 Beat ('  ' + [WT]::Close($hw))
-Start-Sleep -Milliseconds 700
+Start-Sleep -Milliseconds 100
 Shot 'w3-close-0s.png'
-Beat ('  one second after the close, the window handle visibility: ' + [WT]::Vis($hw))
-Start-Sleep -Seconds 4
+Beat ('  at +0.1 s after the close, the window handle visibility: ' + [WT]::Vis($hw))
+Start-Sleep -Milliseconds 900
+Shot 'w3-close-1s.png'
+Beat ('  at +1.0 s after the close, the window handle visibility: ' + [WT]::Vis($hw))
+Start-Sleep -Seconds 3
 Shot 'w3-close-4s.png'
-Beat ('  four seconds after the close, the window handle visibility: ' + [WT]::Vis($hw))
+Beat ('  at +4.0 s after the close, the window handle visibility: ' + [WT]::Vis($hw))
 Beat ('  the app window after the close: [' + (App-Window) + ']')
 $pids = App-Pids
 Beat ('  the app process(es) after the close: ' + ($pids -join ','))
