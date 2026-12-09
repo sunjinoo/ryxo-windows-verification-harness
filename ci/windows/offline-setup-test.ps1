@@ -59,6 +59,45 @@ function Show-Text([string]$path, [string]$label) {
   $clean -split '\r?\n' | ForEach-Object { Beat ('    ' + $_) }
 }
 
+function Setup-Log-Paths {
+  $out = @()
+  foreach ($d in @($env:TEMP, $env:RUNNER_TEMP, (Join-Path $env:LOCALAPPDATA 'Temp'), 'C:\Windows\Temp')) {
+    if ($d) {
+      $p = Join-Path $d 'ryxo-setup.log'
+      if ($out -notcontains $p) { $out += $p }
+    }
+  }
+  return $out
+}
+
+function Show-SetupLog([string]$label) {
+  $cands = Setup-Log-Paths
+  $found = @($cands | Where-Object { Test-Path $_ })
+  if ($found.Count -eq 0) {
+    Beat ('  ' + $label + ': no ryxo-setup.log at ' + ($cands -join ' ; '))
+    $recent = @()
+    foreach ($d in @($env:TEMP, $env:RUNNER_TEMP, (Join-Path $env:LOCALAPPDATA 'Temp'))) {
+      if ($d -and (Test-Path $d)) {
+        $recent += @(Get-ChildItem $d -Filter '*.log' -File -ErrorAction SilentlyContinue |
+          Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-20) } |
+          ForEach-Object { $_.FullName })
+      }
+    }
+    if ($recent.Count -gt 0) { Beat ('  logs written in the last 20 minutes: ' + ($recent -join ' ; ')) }
+    else { Beat '  no .log file was written in the last 20 minutes' }
+    return
+  }
+  foreach ($p in $found) {
+    Beat ('  ' + $label + ' [' + $p + '] ' + (Get-Item $p).Length + ' bytes, verbatim:')
+    $raw = Get-Content $p -Raw
+    if ($null -eq $raw) { $raw = '' }
+    $clean = $raw -replace "$([char]27)\[[0-9;]*[A-Za-z]", ''
+    $clean -split '\r?\n' | ForEach-Object { Beat ('    ' + $_) }
+    $dest = Join-Path $OutDir ('ryxo-setup-' + ($p -replace '[^A-Za-z0-9]', '_') + '.log')
+    Copy-Item $p $dest -Force -ErrorAction SilentlyContinue
+  }
+}
+
 function Probe-Network([string]$label) {
   $ok = $false
   $detail = ''
@@ -92,6 +131,12 @@ Beat ('  add or remove entry exists: ' + [bool](Uninstall-Entry))
 Beat ('  wallpaper: ' + (Reg-Wallpaper))
 $runBefore = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
 Beat ('  Run key entry named Ryxo: ' + [bool]($runBefore.PSObject.Properties.Name -contains 'Ryxo'))
+foreach ($sp in (Setup-Log-Paths)) {
+  if (Test-Path $sp) {
+    Remove-Item $sp -Force -ErrorAction SilentlyContinue
+    Beat ('  removed a stale log at ' + $sp + ', so anything read later is this run')
+  }
+}
 Beat '  network before the block:'
 $null = Probe-Network '  github reachable'
 
@@ -176,6 +221,7 @@ if (Test-Path $instLog) {
   Beat ('  install log [' + $instLog + '], verbatim:')
   Get-Content $instLog | ForEach-Object { Beat ('    ' + $_) }
 }
+Show-SetupLog 'the log Setup writes, after the install attempt'
 
 Beat '4: what landed in the install folder'
 Beat ('  install folder exists: ' + (Test-Path $appDir))
@@ -270,4 +316,5 @@ if (Test-Path $instLog) {
 }
 Beat ('  everything was removed without help: ' + $settled)
 Shot 'after-uninstall.png'
+Show-SetupLog 'the log Setup writes, after the uninstall'
 Beat 'done'
