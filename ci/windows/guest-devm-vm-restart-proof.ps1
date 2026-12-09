@@ -88,6 +88,13 @@ try {
 }
 Set-VMProcessor -VMName $vm -Count 4
 Set-VM -Name $vm -AutomaticCheckpointsEnabled $false
+if ($gen -eq 2) {
+  try { Enable-VMTPM -VMName $vm -ErrorAction Stop; Beat '  a virtual TPM was enabled for the guest' }
+  catch { Beat ('  a virtual TPM could not be enabled: ' + $_.Exception.Message.Split([Environment]::NewLine)[0]) }
+}
+$sec = ConvertTo-SecureString -String $GuestPass -AsPlainText -Force
+$cred = New-Object System.Management.Automation.PSCredential($GuestUser, $sec)
+Beat ('  the guest will be read as ' + $GuestUser + ' over PowerShell Direct')
 $t2 = Get-Date
 Start-VM -Name $vm
 Beat ('  the guest was started at ' + (Get-Date -Format 'HH:mm:ss') + ', generation ' + $gen)
