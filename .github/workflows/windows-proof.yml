@@ -47,6 +47,10 @@ on:
         description: 'comma separated size list for railsweep, empty means the default four'
         required: false
         default: ''
+      screen:
+        description: 'screen resolution for the rtl job, e.g. 1280x800 (empty means 1920x1080)'
+        required: false
+        default: ''
       page:
         description: 'rail item to open for the pagecapture job, by its label (default Theme Engine)'
         required: false
@@ -593,7 +597,9 @@ jobs:
         timeout-minutes: 65
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/rtl-capture-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Lang ar -Pages '${{ inputs.pages }}'
+          $scr = '${{ inputs.screen }}'.Trim()
+          if ($scr -eq '') { $scr = '1920x1080' }
+          ./ci/windows/rtl-capture-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Lang ar -Pages '${{ inputs.pages }}' -Screen $scr
 
       - name: 'The language picker: seven entries, German picked, the choice across a restart, then Arabic and the layout'
         if: ${{ inputs.job == 'langswitch' }}
