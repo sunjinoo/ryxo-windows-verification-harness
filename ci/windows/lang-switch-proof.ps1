@@ -292,17 +292,56 @@ function Start-App([string]$why) {
   return $aw
 }
 
+
+function Find-El([string]$name) {
+  try {
+    $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+    foreach ($pid2 in (App-Pids)) {
+      $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $pid2)
+      foreach ($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
+        foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+          $nm = ''
+          try { $nm = $el.Current.Name } catch { }
+          if (-not $nm) { continue }
+          $t = $nm.Trim()
+          if ($t -eq $name -or $t.StartsWith($name)) {
+            $ct = ''
+            try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
+            if ($ct -match 'ToggleButton|Button') { return $el }
+          }
+        }
+      }
+    }
+  } catch { }
+  return $null
+}
+
+function Activate-El($el, [string]$why) {
+  if (-not $el) { return $false }
+  try {
+    $el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Beat ('  ' + $why + ': selected through the accessibility action, not a coordinate')
+    return $true
+  } catch { }
+  try {
+    $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Beat ('  ' + $why + ': invoked through the accessibility action, not a coordinate')
+    return $true
+  } catch { }
+  return $false
+}
+
 function Click-Named([string]$target, [string]$why) {
   if (-not $target) { Beat ('  ' + $why + ': no label to look for'); return $false }
   for ($i = 0; $i -lt 16; $i++) { [DS]::WheelOne($script:railX, $script:railY, -1) }
   Start-Sleep -Milliseconds 400
-  for ($step = 0; $step -lt 16; $step++) {
-    $els = @(Get-Elements)
-    $cand = @($els | Where-Object { $_.Type -match 'ToggleButton|Button' -and $_.Name -and ($_.Name.Trim() -eq $target -or $_.Name.Trim().StartsWith($target)) })
-    if ($cand.Count -gt 0) {
-      $e = $cand[0]
-      $cx = $e.X + [int]($e.W / 2); $cy = $e.Y + [int]($e.H / 2)
-      Beat ('  ' + $why + ': clicking [' + (Clean-Name $e.Name) + '] at ' + $cx + ',' + $cy)
+  for ($step = 0; $step -lt 20; $step++) {
+    $el = Find-El $target
+    if ($el) {
+      if (Activate-El $el $why) { Start-Sleep -Seconds 3; return $true }
+      $r = $el.Current.BoundingRectangle
+      $cx = [int]($r.X + $r.Width / 2); $cy = [int]($r.Y + $r.Height / 2)
+      Beat ('  ' + $why + ': no accessibility action; clicking its centre at ' + $cx + ',' + $cy)
       if ($cx -le 0 -or $cy -le 0) { Beat '  that item has no position, so no click was sent'; return $false }
       [DS]::Click($cx, $cy)
       Start-Sleep -Seconds 3
