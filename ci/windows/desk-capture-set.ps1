@@ -1045,6 +1045,80 @@ if (Has-Mode 'enginemix') {
   return
 }
 
+if (Has-Mode 'aifallback') {
+  Beat 'AF0: ask the assistant a question with the model in place, then with the model file moved out of the engine folder, then again with it back - and read the app log at each step'
+  Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+  $model = Join-Path $appDir 'ai\engine\qwen2.5-0.5b-instruct-q5_k_m.gguf'
+  Beat ('  the model file the app ships: ' + $model + ' present: ' + (Test-Path $model))
+  if (Test-Path $model) { Beat ('  its size: ' + (Get-Item $model).Length + ' bytes') }
+  $engineDir = Join-Path $appDir 'ai\engine'
+  if (Test-Path $engineDir) { foreach ($f in (Get-ChildItem $engineDir -File)) { Beat ('  engine folder file: ' + $f.Name + ' ' + $f.Length) } }
+  function Ask([string]$tag) {
+    $els = @(Get-MainElements)
+    $field = $els | Where-Object { $_.Type -match '(?i)Edit|Document|TextArea' -and $_.X -gt 250 } | Select-Object -First 1
+    if (-not $field) { $field = $els | Where-Object { $_.Type -match '(?i)Edit|Document|TextArea' } | Select-Object -First 1 }
+    if (-not $field) { Beat ('  ' + $tag + ': no field to type into on the page'); return }
+    Beat ('  ' + $tag + ': typing into [' + ($field.Type -replace 'ControlType\.', '') + '] at ' + $field.X + ',' + $field.Y)
+    [DS]::Click($field.X + [int]($field.W / 2), $field.Y + [int]($field.H / 2))
+    Start-Sleep -Milliseconds 700
+    [System.Windows.Forms.SendKeys]::SendWait('In one sentence, what is this desktop for?')
+    Start-Sleep -Milliseconds 800
+    $send = @(Get-MainElements) | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -match '(?i)^send$|^إرسال$' } | Select-Object -First 1
+    if ($send) { Beat ('  ' + $tag + ': pressing [Send] at ' + $send.X + ',' + $send.Y); [DS]::Click($send.X + [int]($send.W / 2), $send.Y + [int]($send.H / 2)) }
+    else { Beat ('  ' + $tag + ': no Send button, pressing Enter'); [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+    Start-Sleep -Seconds 40
+    Hide-RunnerConsole
+    Dismiss-OSDialogs
+    Start-Sleep -Milliseconds 800
+    $null = Shot ('ai-' + $tag)
+    Beat ('  ' + $tag + ': the text on the page after asking:')
+    foreach ($e in @(Get-MainElements)) { if ($e.Name -and $e.Name.Trim().Length -gt 3) { Beat ('    [' + ($e.Type -replace 'ControlType\.', '') + '] ' + (Clean-Name $e.Name)) } }
+    Beat ('  ' + $tag + ': app log lines about the engine, the model or a fallback:')
+    if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Where-Object { $_ -match '(?i)engine|fallback|command|model|assistant' } | Select-Object -Last 20)) { Beat ('    ' + $l) } }
+  }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1500
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
+  $cmd = Join-Path $appDir 'Ryxo.cmd'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=assistant"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  window up after ' + $t + ' s: ' + [bool]$aw)
+  if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
+  Start-Sleep -Seconds 12
+  Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Milliseconds 800
+  Ask 'model-in-place'
+  if (Test-Path $model) {
+    $moved = $model + '.moved-away'
+    Move-Item $model $moved -Force
+    Beat ('  moved the model out of the engine folder: ' + $model + ' present now: ' + (Test-Path $model) + '; the moved file is ' + $moved + ' ' + (Get-Item $moved).Length + ' bytes')
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Start-Sleep -Seconds 3
+    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=assistant"')) -WorkingDirectory $appDir -PassThru | Out-Null
+    $aw = ''; $t = 0
+    while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+    Beat ('  restart with the model gone: window up after ' + $t + ' s: ' + [bool]$aw)
+    Start-Sleep -Seconds 12
+    Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Milliseconds 800
+    Ask 'model-moved-away'
+    Move-Item $moved $model -Force
+    Beat ('  put the model back: ' + $model + ' present: ' + (Test-Path $model) + ' ' + (Get-Item $model).Length + ' bytes')
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Start-Sleep -Seconds 3
+    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=assistant"')) -WorkingDirectory $appDir -PassThru | Out-Null
+    $aw = ''; $t = 0
+    while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+    Beat ('  restart with the model back: window up after ' + $t + ' s: ' + [bool]$aw)
+    Start-Sleep -Seconds 12
+    Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Milliseconds 800
+    Ask 'model-restored'
+  } else { Beat '  there is no model file at that path, so the fallback test cannot be set up this way' }
+  if (Test-Path $appLog) { Copy-Item $appLog (Join-Path $OutDir 'ryxo-aifallback.log') -Force; Beat ('  copied the whole log to ' + (Join-Path $OutDir 'ryxo-aifallback.log')) }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if (Has-Mode 'assistpage') {
   Beat 'AP0: open the AI Assistant page the way a person would and photograph what is actually on it'
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
@@ -1086,9 +1160,11 @@ if (Has-Mode 'assistpage') {
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.SendKeys]::SendWait('What is this desktop for? One sentence.')
     Start-Sleep -Milliseconds 700
-    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-    Beat '  typed the question and pressed Enter; waiting 25 s'
-    Start-Sleep -Seconds 25
+    $send = @(Get-MainElements) | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -match '(?i)^send$|^إرسال$' } | Select-Object -First 1
+    if ($send) { Beat ('  pressing [Send] at ' + $send.X + ',' + $send.Y); [DS]::Click($send.X + [int]($send.W / 2), $send.Y + [int]($send.H / 2)) }
+    else { Beat '  no Send button found, pressing Enter'; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+    Beat '  sent the question; waiting 35 s for the answer'
+    Start-Sleep -Seconds 35
     Hide-RunnerConsole
     Dismiss-OSDialogs
     Start-Sleep -Milliseconds 800
