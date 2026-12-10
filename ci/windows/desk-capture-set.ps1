@@ -1469,33 +1469,32 @@ if (Has-Mode 'skincapture') {
 }
 
 if (Has-Mode 'autostarttoggle') {
-  Beat 'AT0: baseline after a first run, then turn the autostart control on from the app Settings page'
+  Beat 'AT0: read the Run entry, flip the Settings switch off and back on, re-read the six locations and the settings file each time, then run the Run entry''s own command line'
   $cmd0 = Join-Path $appDir 'Ryxo.cmd'
   Beat ('  app folder: ' + $appDir + ' launcher present: ' + (Test-Path $cmd0))
   if (-not (Test-Path $cmd0)) { Beat '  the step before this one did not install the package; stopping'; Beat 'done'; return }
-  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
-  $cmd = Join-Path $appDir 'Ryxo.cmd'
-  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
-  $aw = ''; $t = 0
-  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
-  Beat ('  first run window up after ' + $t + ' s: ' + [bool]$aw)
-  Start-Sleep -Seconds 18
-  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
-  Start-Sleep -Seconds 3
   $settingsPath = Join-Path $env:APPDATA 'Ryxo\settings-infinity.json'
-  if (Test-Path $settingsPath) { foreach ($l in (Get-Content $settingsPath | Where-Object { $_ -match 'autostart' })) { Beat ('  settings before: ' + $l.Trim()) } } else { Beat '  no settings file before' }
-  function Read-All($tag) {
-    foreach ($k in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce')) {
-      if (Test-Path $k) { foreach ($n in (Get-Item $k).Property) { if ($n -match 'ryxo') { Beat ('  ' + $tag + ' ' + $k + ' :: ' + $n + ' = ' + (Get-ItemProperty $k).$n) } } }
+  function Read-All([string]$tag) {
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $found = 0
+    foreach ($k in @($runKey, 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run')) {
+      $exists = Test-Path $k
+      Beat ('  ' + $tag + ' key ' + $k + ' exists: ' + $exists)
+      if ($exists) { foreach ($n in (Get-Item $k).Property) { if ($n -match 'ryxo') { $found++; Beat ('  ' + $tag + ' ENTRY ' + $k + ' :: ' + $n + ' = ' + (Get-ItemProperty $k).$n) } } }
     }
-    $u = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
-    $m = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Startup'
-    foreach ($d in @($u, $m)) { if (Test-Path $d) { foreach ($f in (Get-ChildItem $d -ErrorAction SilentlyContinue)) { if ($f.Name -match 'ryxo') { Beat ('  ' + $tag + ' startup file: ' + $f.FullName) } } } }
+    foreach ($d in @((Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'), (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Startup'))) {
+      if (Test-Path $d) { $n2 = @(Get-ChildItem $d -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'ryxo' }); Beat ('  ' + $tag + ' startup folder ' + $d + ': ' + $n2.Count + ' RYXO file(s)'); foreach ($f in $n2) { $found++; Beat ('  ' + $tag + ' STARTUPFILE ' + $f.FullName) } }
+    }
     $t2 = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -match 'ryxo' -or ($_.Actions | ForEach-Object { $_.Execute + ' ' + $_.Arguments }) -match 'ryxo' })
     Beat ('  ' + $tag + ' scheduled tasks naming RYXO: ' + $t2.Count)
+    $found += $t2.Count
+    Beat ('  ' + $tag + ' RYXO autostart entries in total: ' + $found)
+    if (Test-Path $settingsPath) { foreach ($l in (Get-Content $settingsPath)) { if ($l -match 'autostart|signIn|startWith|StartWith') { Beat ('  ' + $tag + ' settings: ' + $l.Trim()) } } } else { Beat ('  ' + $tag + ' no settings file') }
+    return $found
   }
-  Read-All 'BEFORE'
-  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=settings"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  Read-All 'BEFORE' | Out-Null
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd0 + ' --nav=settings"')) -WorkingDirectory $appDir -PassThru | Out-Null
   $aw = ''; $t = 0
   while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
   Beat ('  settings window up after ' + $t + ' s: ' + [bool]$aw)
@@ -1504,529 +1503,47 @@ if (Has-Mode 'autostarttoggle') {
   Hide-RunnerConsole
   Dismiss-OSDialogs
   Start-Sleep -Milliseconds 800
+  $null = Shot 'settings-page-before'
   $els = @(Get-MainElements)
-  Beat ('  elements on the settings page: ' + $els.Count)
-  foreach ($e in $els) { if ($e.Name) { Beat ('    ' + $e.Type + ' [' + $e.Name + '] at ' + $e.X + ',' + $e.Y) } }
-  $targets = @($els | Where-Object { $_.Name -and $_.Name -match 'autostart|start with windows|start automatically|بدء|تشغيل تلقائي' })
-  Beat ('  autostart-like controls: ' + $targets.Count)
-  foreach ($tg in $targets) { Beat ('    candidate ' + $tg.Type + ' [' + $tg.Name + '] at ' + $tg.X + ',' + $tg.Y) }
-  foreach ($tg in $targets) {
-    Beat ('  clicking [' + $tg.Name + '] at ' + $tg.X + ',' + $tg.Y)
+  $tg = $els | Where-Object { $_.Name -and $_.Name -match '(?i)start ryxo when i sign in|autostart|start with windows' } | Select-Object -First 1
+  Beat ('  the switch: ' + $(if ($tg) { '[' + $tg.Type + '] [' + $tg.Name + '] at ' + $tg.X + ',' + $tg.Y } else { 'not found' }))
+  if (-not $tg) {
+    foreach ($e in $els) { if ($e.Name -and $e.Type -match 'CheckBox|Toggle') { Beat ('    checkbox on the page: [' + $e.Name + '] at ' + $e.X + ',' + $e.Y) } }
+    Beat 'done'; return
+  }
+  for ($i = 1; $i -le 2; $i++) {
+    Beat ('  --- click ' + $i + ' on [' + $tg.Name + '] ---')
     [DS]::Click($tg.X + [int]($tg.W / 2), $tg.Y + [int]($tg.H / 2))
     Start-Sleep -Seconds 4
     Hide-RunnerConsole
     Dismiss-OSDialogs
-    Start-Sleep -Milliseconds 500
-    $null = Shot ('autostart-toggle-' + ($tg.Name -replace '[^A-Za-z0-9]', '_'))
-    if (Test-Path $settingsPath) { foreach ($l in (Get-Content $settingsPath | Where-Object { $_ -match 'autostart' })) { Beat ('    settings after: ' + $l.Trim()) } }
-    Read-All 'AFTER'
+    Start-Sleep -Milliseconds 600
+    $null = Shot ('settings-after-click-' + $i)
+    $n = Read-All ('AFTER' + $i)
+    Beat ('  AFTER' + $i + ' entries: ' + $n)
+    $hit = @(); if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -match '(?i)autostart|sign.?in|run key' } | Select-Object -Last 6) }
+    foreach ($l in $hit) { Beat ('    app log: ' + $l) }
+    if ($hit.Count -eq 0) { Beat '    the app log gained no autostart line for this click' }
   }
-  if (Test-Path $appLog) {
-    $all = @(Get-Content $appLog)
-    Beat ('  the app log in full: ' + $appLog + ' (' + $all.Count + ' lines)')
-    foreach ($l in $all) { Beat ('    LOG ' + $l) }
-    $copy = Join-Path $OutDir 'ryxo-autostart.log'
-    Copy-Item $appLog $copy -Force
-    Beat ('  copied the whole log to ' + $copy)
-  } else { Beat ('  there is no app log at ' + $appLog) }
+  $runVal = ''
+  $rk = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+  if (Test-Path $rk) { if ((Get-Item $rk).Property -contains 'Ryxo') { $runVal = (Get-ItemProperty $rk).'Ryxo' } }
+  Beat ('  the Run entry as it now reads: [' + $runVal + ']')
+  if ($runVal) {
+    Beat '  now running that exact command line, to see what Windows would start at sign-in'
+    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('start "" ' + $runVal)) -WorkingDirectory $appDir -PassThru | Out-Null
+    Start-Sleep -Seconds 20
+    $pids = @(App-Pids)
+    Beat ('  processes after it: ' + $pids.Count + ' [' + ($pids -join ', ') + ']')
+    $w = App-Window
+    Beat ('  a main window is up: ' + [bool]$w + $(if ($w) { ' [' + $w.Name + '] ' + $w.X + ',' + $w.Y + ' ' + $w.W + 'x' + $w.H } else { '' }))
+    $dw = @(App-Windows-List | Where-Object { $_.Title -match 'RYXO Desktop Dock' })
+    Beat ('  dock windows: ' + $dw.Count)
+    $null = Shot 'after-run-entry-launch'
+    if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog -Tail 25)) { Beat ('    app log: ' + $l) } }
+  }
+  if (Test-Path $appLog) { Copy-Item $appLog (Join-Path $OutDir 'ryxo-autostart.log') -Force; Beat ('  copied the whole log to ' + (Join-Path $OutDir 'ryxo-autostart.log')) }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
-  Beat 'done'
-  return
-}
-
-if ($Flicker -or (Has-Mode 'flicker')) {
-  Beat 'F0: five theme changes with the layer up, and what the screen shows at each moment'
-  $from = '89'
-  if ($keyList.Count -gt 0) { $from = $keyList[0].Trim() }
-  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
-  Start-Sleep -Milliseconds 1500
-  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=' + $from
-  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=themes')) -WorkingDirectory $appDir -PassThru | Out-Null
-  $aw = ''; $t = 0
-  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
-  Beat ('  the app window is up after ' + $t + ' s: ' + [bool]$aw)
-  if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
-  Start-Sleep -Seconds 8
-  foreach ($e in @(Get-MainElements)) {
-    if ($e.Type -match 'Button' -and $e.Name -and ($e.Name.Trim() -eq 'Change theme')) {
-      Beat ('  opening the grid: clicking Change theme at ' + $e.X + ',' + $e.Y)
-      [DS]::Click($e.X + [int]($e.W / 2), $e.Y + [int]($e.H / 2))
-      break
-    }
-  }
-  Start-Sleep -Seconds 4
-  Hide-RunnerConsole
-  Dismiss-OSDialogs
-  Start-Sleep -Seconds 1
-  function Dock-Count {
-    $n = 0
-    foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ($q[3] -eq 'RYXO Desktop Dock') { $n++ } }
-    return $n
-  }
-  Beat ('  dock windows before any change: ' + (Dock-Count))
-  $targets = @(104, 276, 89, 104, 276)
-  $rep = 0
-  foreach ($target in $targets) {
-    $lwBefore = @(Layer-Windows)
-    $t0 = Get-Date
-    $inv = Invoke-Element -regex ('^\s*' + [int]$target + '\.')
-    if (-not $inv) { Beat ('  rep ' + $rep + ': the card for ' + $target + ' could not be found or invoked'); $rep++; continue }
-    $states = @()
-    $sampleCount = 0
-    $gaps = @()
-    $prevH = ''
-    $prevMs = 0
-    $sw = [Diagnostics.Stopwatch]::StartNew()
-    $stripW = 600; $stripH = 60; $stripX = 200; $stripY = 690
-    while ($sw.ElapsedMilliseconds -lt 2500) {
-      $msNow = [int]$sw.ElapsedMilliseconds
-      $bmp = New-Object System.Drawing.Bitmap $stripW, $stripH
-      $g = [System.Drawing.Graphics]::FromImage($bmp)
-      $g.CopyFromScreen($stripX, $stripY, 0, 0, (New-Object System.Drawing.Size $stripW, $stripH))
-      $g.Dispose()
-      $msS = New-Object System.IO.MemoryStream
-      $bmp.Save($msS, [System.Drawing.Imaging.ImageFormat]::Bmp)
-      $bytes = $msS.ToArray(); $msS.Dispose()
-      $hsh = [BitConverter]::ToString(([System.Security.Cryptography.SHA1]::Create()).ComputeHash($bytes)).Replace('-', '').Substring(0, 10)
-      if ($sampleCount -gt 0) { $gaps += ($msNow - $prevMs) }
-      $sampleCount++
-      $prevMs = $msNow
-      if ($hsh -ne $prevH) {
-        $nm = 'flicker-r' + $rep + '-t' + $msNow
-        $bmp.Save((Join-Path $OutDir ($nm + '.png')), [System.Drawing.Imaging.ImageFormat]::Png) | Out-Null
-        $states += [pscustomobject]@{ ms = $msNow; h = $hsh; shot = $nm }
-        $prevH = $hsh
-      }
-      $bmp.Dispose()
-    }
-    $sw.Stop()
-    $med = 0
-    if ($gaps.Count -gt 0) { $sg = @($gaps | Sort-Object); $med = $sg[[int]($sg.Count / 2)] }
-    Beat ('  rep ' + $rep + ': [' + $inv + '] - ' + $sampleCount + ' pixel samples of a ' + $stripW + 'x' + $stripH + ' strip at ' + $stripX + ',' + $stripY + ' over ' + $sw.ElapsedMilliseconds + ' ms, median gap ' + $med + ' ms')
-    Beat ('    distinct screen states in that window: ' + $states.Count)
-    foreach ($st in $states) { Beat ('      first seen at ' + $st.ms + ' ms: state ' + $st.h + ' (' + $st.shot + '.png)') }
-    $lwAfter = @(Layer-Windows)
-    $wp = Wallpaper-Now
-    $h = 'none'; if ($wp -and (Test-Path $wp)) { $h = (Get-FileHash -Algorithm SHA256 -Path $wp).Hash.Substring(0, 16) }
-    Beat ('    dock before [' + $lwBefore[0] + '] after [' + $lwAfter[0] + ']; wallpaper hash ' + $h + '; dock windows now ' + (Dock-Count))
-    $rep++
-    Start-Sleep -Seconds 8
-  }
-  Beat ('  dock windows after five changes: ' + (Dock-Count))
-  $hit = @()
-  if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like '*applied to the running layer in place*' }) }
-  Beat ('  [applied to the running layer in place] ' + $hit.Count + ' line(s)')
-  foreach ($l in $hit) { Beat ('    ' + $l) }
-  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
-  Beat 'done'
-  return
-}
-
-if ($SkinShot -or (Has-Mode 'skinshot')) {
-  Beat 'S0: capture every app skin the package ships, the same way as the themes'
-  $skinDir = Join-Path $appDir 'assets\skins'
-  Beat ('  the skin folder: ' + $skinDir + ' exists ' + (Test-Path $skinDir))
-  $all = @(Get-ChildItem $skinDir -File -ErrorAction SilentlyContinue | Sort-Object Name)
-  $named = @($all | Where-Object { $_.Name -notlike 'lib-*' })
-  $lib = @($all | Where-Object { $_.Name -like 'lib-*' })
-  Beat ('  skin files: ' + $all.Count + ' in total; ' + $named.Count + ' without the lib- prefix; ' + $lib.Count + ' generated')
-  Beat '  the ones without the lib- prefix, in order:'
-  foreach ($f in $named) { Beat ('    ' + $f.BaseName + '  (' + $f.Name + ', ' + $f.Length + ' bytes)') }
-  if ($named.Count -eq 0) { Beat '  there is no named skin to capture on this edition'; Beat 'done'; return }
-  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
-  $records = @()
-  foreach ($f in $named) {
-    $id = $f.BaseName
-    $t0 = Get-Date
-    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
-    Start-Sleep -Milliseconds 1200
-    $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
-    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '" --skin=' + $id + ' --hide-window-after=8')) -WorkingDirectory $appDir -PassThru | Out-Null
-    $aw = ''; $t = 0
-    while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
-    $waited = 0
-    while ($waited -lt 14) { Start-Sleep -Seconds 1; $waited++ }
-    $main = Get-MainWindowHwnd
-    $lw = @(Layer-Windows)
-    $alive = @((App-Pids) | Where-Object { $null -ne (Get-Process -Id $_ -ErrorAction SilentlyContinue) })
-    Hide-RunnerConsole
-    Dismiss-OSDialogs
-    Start-Sleep -Seconds 1
-    $null = Shot ('skin-' + $Edition + '-' + $id)
-    $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
-    Beat ('  ' + $id + ': window up ' + [bool]$aw + ', main hidden ' + ($main -eq 0) + ', layer [' + $lw[0] + '], alive ' + ($alive.Count -gt 0) + ', captured skin-' + $Edition + '-' + $id + '.png in ' + $secs + ' s')
-    $records += ($id + ' layer=' + $lw[0] + ' mainHidden=' + ($main -eq 0) + ' alive=' + ($alive.Count -gt 0))
-    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
-  }
-  Beat ('  captured ' + $records.Count + ' skin picture(s)')
-  foreach ($r in $records) { Beat ('    ' + $r) }
-  Beat '  the skin lines the app logged:'
-  foreach ($pat in @('skin applied', 'skin library', 'skin')) {
-    $hit = @()
-    if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') } | Select-Object -Last 4) }
-    Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
-    foreach ($l in $hit) { Beat ('      ' + $l) }
-  }
-  Beat 'done'
-  return
-}
-
-if ($AiAsk) {
-  Beat ('AIQ0: ask the running app itself: [' + $AiAsk + ']')
-  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
-  Start-Sleep -Milliseconds 1500
-  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
-  $navArg = '--nav=assistant'
-  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' ' + $navArg + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
-  $aw = ''; $t = 0
-  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
-  Beat ('  the app window is up after ' + $t + ' s: ' + [bool]$aw + ', started with ' + $navArg)
-  if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
-  Start-Sleep -Seconds 10
-  $hasEdit = @(@(Get-MainElements) | Where-Object { $_.Type -match 'Edit' }).Count
-  if ($hasEdit -eq 0) {
-    Beat ('  ' + $navArg + ' left no text field on screen, so the nav rail has to be scrolled to reach the assistant button')
-    $found = $null
-    for ($i = 0; $i -lt 12 -and (-not $found); $i++) {
-      [DS]::WheelOne(120, 500, -1)
-      Start-Sleep -Milliseconds 500
-      foreach ($e in @(Get-MainElements)) {
-        if ($e.Name -and ($e.Name.Trim() -match '(?i)^(ai|assistant|ai assistant)') -and $e.Y -gt 40 -and $e.Y -lt 730) { $found = $e; break }
-      }
-      if (($i % 3) -eq 0) { Beat ('    after ' + ($i + 1) + ' wheel notches on the rail: ' + $(if ($found) { 'the button is at y=' + $found.Y } else { 'still not on screen' })) }
-    }
-    if ($found) {
-      Beat ('  clicking [' + $found.Name + '] at ' + $found.X + ',' + $found.Y)
-      [DS]::Click($found.X + [int]($found.W / 2), $found.Y + [int]($found.H / 2))
-      Start-Sleep -Seconds 5
-    } else { Beat '  the assistant button never came on screen even after scrolling the rail' }
-  }
-  $nav = $null
-  foreach ($e in @(Get-MainElements)) {
-    if (-not $e.Name) { continue }
-    if ($e.Type -match 'Button' -and ($e.Name.Trim() -match '(?i)^(ai|assistant|ryxo ai|ai assistant)')) { $nav = $e; break }
-  }
-  $opened = $null
-  if ($nav -and $nav.Y -lt 740) {
-    Beat ('  opening the assistant page: clicking [' + $nav.Name + '] at ' + $nav.X + ',' + $nav.Y)
-    [DS]::Click($nav.X + [int]($nav.W / 2), $nav.Y + [int]($nav.H / 2))
-    Start-Sleep -Seconds 5
-    $opened = $nav.Name
-  } else {
-    if ($nav) { Beat ('  the [' + $nav.Name + '] button sits at y=' + $nav.Y + ', below the screen, so a click cannot reach it') }
-    $opened = Invoke-Element -regex '(?i)^\s*(ai assistant|ai|assistant)\s*$'
-    if ($opened) { Beat ('  opened the page through its accessibility action instead: [' + $opened + ']'); Start-Sleep -Seconds 5 }
-    else { Beat '  no navigation button named AI or assistant could be reached; asking on whatever page is open' }
-  }
-  $els = @(Get-MainElements)
-  $field = $els | Where-Object { $_.Type -match 'Edit' } | Select-Object -First 1
-  if (-not $field) {
-    $lbl = $els | Where-Object { $_.Name -and $_.Name.Trim() -match '(?i)^type a question$' } | Select-Object -First 1
-    if ($lbl) {
-      Beat ('  the prompt box does not expose itself as an Edit control; it is labelled [Type a question] at ' + $lbl.X + ',' + $lbl.Y + ', so the click goes into that box')
-      $field = [pscustomobject]@{ Type = 'ControlType.Text (prompt box)'; Name = 'Type a question'; X = $lbl.X; Y = $lbl.Y; W = 760; H = 24 }
-    }
-  }
-  Beat ('  input fields exposed: ' + @($els | Where-Object { $_.Type -match 'Edit' }).Count)
-  if ($null -eq $field) {
-    Beat '  there is no text field on this page, so the question cannot be typed. The named elements are:'
-    foreach ($e in ($els | Where-Object { $_.Name } | Select-Object -First 40)) { Beat ('    [' + ($e.Type -replace 'ControlType\.', '') + '] ' + (Clean-Name $e.Name) + ' at ' + $e.X + ',' + $e.Y) }
-    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
-    Beat 'done'
-    return
-  }
-  Beat ('  clicking the field at ' + $field.X + ',' + $field.Y + ' ' + $field.W + 'x' + $field.H)
-  [DS]::Click($field.X + 120, $field.Y + 8)
-  Start-Sleep -Milliseconds 600
-  Add-Type -AssemblyName System.Windows.Forms
-  [System.Windows.Forms.SendKeys]::SendWait($AiAsk)
-  Start-Sleep -Milliseconds 600
-  [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-  Start-Sleep -Milliseconds 900
-  foreach ($e in @(Get-MainElements)) {
-    if ($e.Type -match 'Button' -and $e.Name -and $e.Name.Trim() -eq 'Send') {
-      Beat ('  also clicking [Send] at ' + $e.X + ',' + $e.Y)
-      [DS]::Click($e.X + [int]($e.W / 2), $e.Y + [int]($e.H / 2))
-      break
-    }
-  }
-  Beat '  typed it, pressed Enter and pressed Send; waiting 25 s for an answer'
-  Start-Sleep -Seconds 25
-  $els2 = @(Get-MainElements)
-  Beat ('  elements now: ' + $els2.Count + '; the text that looks like an answer or a badge:')
-  foreach ($e in ($els2 | Where-Object { $_.Name -and $_.Name.Trim().Length -gt 3 })) {
-    $nm = Clean-Name $e.Name
-    if ($nm -match '(?i)ai|model|engine|answer|fallback|local|badge|ryxo') { Beat ('    [' + ($e.Type -replace 'ControlType\.', '') + '] ' + $nm) }
-  }
-  Hide-RunnerConsole
-  Dismiss-OSDialogs
-  Start-Sleep -Seconds 1
-  $null = Shot ('ai-ask-' + $Edition)
-  Beat ('  captured ai-ask-' + $Edition + '.png')
-  Beat '  the app own lines about who answered:'
-  foreach ($pat in @('ai engine', 'llama', 'gguf', 'model', 'fallback', 'not linked', 'local ai', 'assistant', 'command engine', 'answered')) {
-    $hit = @()
-    if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') } | Select-Object -Last 5) }
-    Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
-    foreach ($l in $hit) { Beat ('      ' + $l) }
-  }
-  Beat '  the app log tail, unedited:'
-  if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog -Tail 30)) { Beat ('    ' + $l) } }
-  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
-  Beat 'done'
-  return
-}
-
-if ($GridProbe -or (Has-Mode 'gridprobe')) {
-  Beat 'G0: can the Theme Engine grid reach past the first few cards, driven the way a person would'
-  $from = '89'
-  if ($keyList.Count -gt 0) { $from = $keyList[0].Trim() }
-  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
-  Start-Sleep -Milliseconds 1500
-  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=' + $from
-  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '" --nav=themes')) -WorkingDirectory $appDir -PassThru | Out-Null
-  $aw = ''; $t = 0
-  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
-  Beat ('  the app window is up after ' + $t + ' s: ' + [bool]$aw)
-  if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
-  Start-Sleep -Seconds 8
-  foreach ($e in @(Get-MainElements)) {
-    if ($e.Type -match 'Button' -and $e.Name -and ($e.Name.Trim() -eq 'Change theme')) {
-      Beat ('  opening the grid: clicking Change theme at ' + $e.X + ',' + $e.Y)
-      [DS]::Click($e.X + [int]($e.W / 2), $e.Y + [int]($e.H / 2))
-      break
-    }
-  }
-  Start-Sleep -Seconds 4
-  function Card-Ids {
-    $ids = @()
-    foreach ($e in @(Get-MainElements)) {
-      if (-not $e.Name) { continue }
-      $m = [regex]::Match($e.Name.Trim(), '^(\d{1,3})\.\s')
-      if ($m.Success) { $ids += [int]$m.Groups[1].Value }
-    }
-    return @($ids | Sort-Object -Unique)
-  }
-  function Say-Ids($label) {
-    $ids = @(Card-Ids)
-    Beat ('    ' + $label + ': ' + $ids.Count + ' distinct theme ids present, first ' + (($ids | Select-Object -First 10) -join ',') + ' ... last ' + (($ids | Select-Object -Last 4) -join ','))
-    return $ids
-  }
-  $ids0 = Say-Ids 'on opening the grid'
-  Beat '  G1: mouse wheel over the grid, twenty notches down'
-  for ($i = 0; $i -lt 20; $i++) { [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 350 }
-  $ids1 = Say-Ids 'after twenty wheel notches'
-  Beat '  G2: click inside the grid and press Page Down ten times'
-  [DS]::Click(700, 420)
-  Start-Sleep -Milliseconds 400
-  for ($i = 0; $i -lt 10; $i++) { [DS]::KeyDown(0x22); [DS]::KeyUp(0x22); Start-Sleep -Milliseconds 350 }
-  $ids2 = Say-Ids 'after ten Page Downs'
-  Beat '  G3: press End'
-  [DS]::Click(700, 420)
-  Start-Sleep -Milliseconds 400
-  [DS]::KeyDown(0x23); [DS]::KeyUp(0x23)
-  Start-Sleep -Seconds 2
-  $ids3 = Say-Ids 'after End'
-  Beat '  G4: drag the scrollbar to the bottom'
-  $bars = @(@(Get-MainElements) | Where-Object { $_.Type -match 'Thumb|ScrollBar' -or $_.Name -match '(?i)scroll' })
-  Beat ('    scroll bar or thumb elements exposed: ' + $bars.Count)
-  foreach ($b in $bars) { Beat ('      [' + ($b.Type -replace 'ControlType\.', '') + '] [' + (Clean-Name $b.Name) + '] at ' + $b.X + ',' + $b.Y + ' ' + $b.W + 'x' + $b.H) }
-  $thumb = $bars | Where-Object { $_.Type -match 'Thumb' } | Select-Object -First 1
-  $ids4 = @()
-  if ($null -ne $thumb) {
-    $sx = $thumb.X + [int]($thumb.W / 2); $sy = $thumb.Y + [int]($thumb.H / 2)
-    Beat ('    dragging the thumb from ' + $sx + ',' + $sy + ' down to ' + $sx + ',720')
-    [DS]::SetCursorPos($sx, $sy); Start-Sleep -Milliseconds 300
-    [DS]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 200
-    for ($y = $sy; $y -lt 720; $y += 40) { [DS]::SetCursorPos($sx, $y); Start-Sleep -Milliseconds 80 }
-    [DS]::SetCursorPos($sx, 720); Start-Sleep -Milliseconds 200
-    [DS]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
-    Start-Sleep -Seconds 2
-    $ids4 = Say-Ids 'after dragging the thumb'
-  } else { Beat '    no thumb element was exposed, so the drag could not be done' }
-  $all = @(@($ids0) + @($ids1) + @($ids2) + @($ids3) + @($ids4) | Sort-Object -Unique)
-  Beat ('  G5: theme ids seen across every method: ' + $all.Count + ' of 300; the highest id ever seen: ' + (($all | Measure-Object -Maximum).Maximum))
-  Beat '  what the app itself logged about the grid:'
-  foreach ($pat in @('theme grid', 'cards', 'theme engine', 'scroll')) {
-    $hit = @()
-    if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') } | Select-Object -Last 5) }
-    Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
-    foreach ($l in $hit) { Beat ('      ' + $l) }
-  }
-  Hide-RunnerConsole
-  Dismiss-OSDialogs
-  Start-Sleep -Seconds 1
-  $null = Shot ('grid-probe-' + $from)
-  Beat ('  captured grid-probe-' + $from + '.png')
-  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
-  Beat 'done'
-  return
-}
-
-if ($AiProbe -or (Has-Mode 'aiprobe')) {
-  Beat 'AI0: what this edition actually carries for the local engine, read off the installed files'
-  Beat ('  installed edition file says: ' + (Edition-File))
-  Beat ('  install root: ' + $appDir)
-  $ai = Join-Path $appDir 'ai'
-  if (Test-Path $ai) {
-    $aiFiles = @(Get-ChildItem $ai -Recurse -File -ErrorAction SilentlyContinue)
-    Beat ('  ai folder exists, ' + $aiFiles.Count + ' file(s), ' + [math]::Round((($aiFiles | Measure-Object Length -Sum).Sum / 1MB), 1) + ' MB in total')
-    foreach ($f in $aiFiles) { Beat ('    ' + $f.FullName.Substring($appDir.Length) + '  ' + $f.Length + ' bytes') }
-  } else { Beat '  no ai folder under the install root' }
-  $cli = @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'llama-cli*.exe' -or $_.Name -eq 'llama-cli.exe' })
-  Beat ('  llama-cli found: ' + $cli.Count)
-  foreach ($c in $cli) { Beat ('    ' + $c.FullName + '  ' + $c.Length + ' bytes') }
-  $models = @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.gguf', '.bin') -and $_.Length -gt 100MB })
-  Beat ('  model files over 100 MB found: ' + $models.Count)
-  foreach ($m in $models) { Beat ('    ' + $m.FullName + '  ' + [math]::Round(($m.Length / 1MB), 1) + ' MB') }
-  Beat '  the settings keys that decide which engine is used:'
-  $sf = Join-Path $env:APPDATA ('Ryxo\settings-' + $Edition + '.json')
-  if (Test-Path $sf) { foreach ($l in (Get-Content $sf | Select-String -Pattern 'ai|engine|model' -CaseSensitive:$false)) { Beat ('    ' + $l.Line.Trim()) } } else { Beat '    no settings file yet' }
-  if ($cli.Count -gt 0 -and $models.Count -gt 0) {
-    $exe = $cli[0].FullName
-    $model = $models[0].FullName
-    Beat ('  AI1: run the engine directly on [' + $model + ']')
-    $out = Join-Path $env:RUNNER_TEMP 'ai-out.txt'
-    $err = Join-Path $env:RUNNER_TEMP 'ai-err.txt'
-    $args = @('-m', ('"' + $model + '"'), '-p', '"Say in one short sentence what this desktop is."', '-n', '24', '-t', '4')
-    Beat ('    command line: "' + $exe + '" ' + ($args -join ' '))
-    $t0 = Get-Date
-    $pr = $null
-    try {
-      $pr = Start-Process -FilePath $exe -ArgumentList $args -WorkingDirectory (Split-Path $exe) -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -NoNewWindow -ErrorAction Stop
-    } catch {
-      Beat ('    the engine could not be started: ' + $_.Exception.Message)
-    }
-    if ($null -eq $pr) {
-      Beat '    nothing ran, so there are no timings to report for this edition. The file list above is what ships.'
-      Beat 'done'
-      return
-    }
-    $peak = 0
-    $done = $false
-    $limit = 300
-    while (-not $done -and ((Get-Date) - $t0).TotalSeconds -lt $limit) {
-      Start-Sleep -Milliseconds 500
-      try { $pr.Refresh(); if ($pr.WorkingSet64 -gt $peak) { $peak = $pr.WorkingSet64 } } catch {}
-      if ($pr.HasExited) { $done = $true }
-    }
-    if (-not $done) { Beat ('    the engine was still running after ' + $limit + ' s, stopping it'); try { & taskkill /f /pid $pr.Id 2>&1 | Out-Null } catch {} }
-    $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 2)
-    try { $pr.Refresh() } catch {}
-    Beat ('    it ran for ' + $secs + ' s; exit code ' + $(if ($done) { $pr.ExitCode } else { 'killed' }) + '; peak working set ' + [math]::Round(($peak / 1MB), 1) + ' MB')
-    Beat '    what the engine printed, verbatim, last 40 lines of stdout:'
-    if (Test-Path $out) { foreach ($l in (Get-Content $out | Select-Object -Last 40)) { Beat ('      ' + $l) } }
-    Beat '    stderr, last 20 lines:'
-    if (Test-Path $err) { foreach ($l in (Get-Content $err | Select-Object -Last 20)) { Beat ('      ' + $l) } }
-    Beat '  AI1b: the same engine again with the install runtime on PATH, which is what the app would have'
-    $envline = 'set "PATH=' + $appDir + '\runtime\bin;' + $appDir + '\ai\engine\bin;%PATH%" && "' + $exe + '" ' + ($args -join ' ')
-    Beat ('    command line: cmd /c ' + $envline)
-    $t1 = Get-Date
-    $p2 = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $envline) -WorkingDirectory (Split-Path $exe) -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -NoNewWindow
-    $done2 = $false
-    while (-not $done2 -and ((Get-Date) - $t1).TotalSeconds -lt 300) { Start-Sleep -Milliseconds 500; try { $p2.Refresh(); if ($p2.HasExited) { $done2 = $true } } catch { $done2 = $true } }
-    if (-not $done2) { Beat '    still running after 300 s, stopping it'; try { & taskkill /f /pid $p2.Id 2>&1 | Out-Null } catch {} }
-    Beat ('    it ran for ' + [math]::Round(((Get-Date) - $t1).TotalSeconds, 2) + ' s; exit code ' + $(if ($done2) { $p2.ExitCode } else { 'killed' }))
-    Beat '    stdout, last 30 lines:'
-    if (Test-Path $out) { foreach ($l in (Get-Content $out | Select-Object -Last 30)) { Beat ('      ' + $l) } }
-    Beat '    stderr, last 20 lines:'
-    if (Test-Path $err) { foreach ($l in (Get-Content $err | Select-Object -Last 20)) { Beat ('      ' + $l) } }
-    Beat '    the timing lines the engine itself reported:'
-    foreach ($f2 in @($out, $err)) {
-      if (-not (Test-Path $f2)) { continue }
-      foreach ($l in (Get-Content $f2 | Where-Object { $_ -match 'load time|eval time|tokens per second|ms per token|total time|sample time|prompt eval' })) { Beat ('      ' + $l) }
-    }
-  } else {
-    Beat '  no engine and model pair to run on this edition, so nothing was run. That is the answer for this edition.'
-  }
-  Beat '  AI1c: load every module in ai\engine\bin by hand, so the one that cannot load is named'
-  $binPath = Join-Path $appDir 'ai\engine\bin'
-  if (Test-Path $binPath) {
-    foreach ($d in @(Get-ChildItem $binPath -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.dll', '.exe') })) {
-      $h = [DS]::LoadLibraryW($d.FullName)
-      if ($h -eq [IntPtr]::Zero) {
-        $code = [DS]::GetLastError()
-        $msg = ''
-        try { $msg = (New-Object System.ComponentModel.Win32Exception([int]$code)).Message } catch { }
-        Beat ('    FAILED to load ' + $d.Name + ': error ' + $code + ' (' + $msg + ')')
-      } else { Beat ('    loaded ' + $d.Name) }
-    }
-  } else { Beat ('    ' + $binPath + ' does not exist') }
-  Beat '  AI1e: the import table of the engine files, read out of the PE headers, so a missing module is named rather than guessed'
-  function Get-PEImports([string]$path) {
-    try {
-      $bytes = [System.IO.File]::ReadAllBytes($path)
-      $peOff = [BitConverter]::ToInt32($bytes, 0x3C)
-      if ([BitConverter]::ToUInt32($bytes, $peOff) -ne 0x00004550) { return @() }
-      $numSections = [BitConverter]::ToUInt16($bytes, $peOff + 6)
-      $optSize = [BitConverter]::ToUInt16($bytes, $peOff + 20)
-      $optOff = $peOff + 24
-      $magic = [BitConverter]::ToUInt16($bytes, $optOff)
-      $importRva = 0
-      if ($magic -eq 0x20b) { $importRva = [BitConverter]::ToInt32($bytes, $optOff + 120) } else { $importRva = [BitConverter]::ToInt32($bytes, $optOff + 104) }
-      if ($importRva -le 0) { return @() }
-      $secOff = $optOff + $optSize
-      $secs = @()
-      for ($i = 0; $i -lt $numSections; $i++) {
-        $o = $secOff + $i * 40
-        $secs += [pscustomobject]@{ VA = [BitConverter]::ToInt32($bytes, $o + 12); VSize = [BitConverter]::ToInt32($bytes, $o + 8); ROff = [BitConverter]::ToInt32($bytes, $o + 20); RSize = [BitConverter]::ToInt32($bytes, $o + 16) }
-      }
-      $names = @()
-      $off = -1
-      foreach ($s in $secs) { if ($importRva -ge $s.VA -and $importRva -lt ($s.VA + [Math]::Max($s.VSize, $s.RSize))) { $off = $importRva - $s.VA + $s.ROff; break } }
-      if ($off -lt 0) { return @() }
-      while ($off -gt 0 -and ($off + 20) -lt $bytes.Length) {
-        $nameRva = [BitConverter]::ToInt32($bytes, $off + 12)
-        if ($nameRva -eq 0) { break }
-        $no = -1
-        foreach ($s in $secs) { if ($nameRva -ge $s.VA -and $nameRva -lt ($s.VA + [Math]::Max($s.VSize, $s.RSize))) { $no = $nameRva - $s.VA + $s.ROff; break } }
-        if ($no -lt 0) { break }
-        $sb = New-Object System.Text.StringBuilder
-        while ($no -lt $bytes.Length -and $bytes[$no] -ne 0) { [void]$sb.Append([char]$bytes[$no]); $no++ }
-        $names += $sb.ToString()
-        $off += 20
-      }
-      return $names
-    } catch { return @() }
-  }
-  $engineFiles = @()
-  if (Test-Path $binPath) { $engineFiles = @(Get-ChildItem $binPath -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.exe', '.dll') }) }
-  foreach ($f in $engineFiles) {
-    $imps = @(Get-PEImports $f.FullName)
-    Beat ('    ' + $f.Name + ' imports ' + $imps.Count + ' module(s):')
-    foreach ($m in $imps) {
-      $where = 'NOT FOUND'
-      foreach ($d in @($binPath, (Join-Path $appDir 'runtime\bin'), (Join-Path $appDir 'lib'), ($env:SystemRoot + '\System32'))) {
-        if ($d -and (Test-Path (Join-Path $d $m))) { $where = $d; break }
-      }
-      Beat ('      ' + $m + '  ->  ' + $where)
-    }
-  }
-  Beat '  AI1d: which runtime modules are present, and what Windows said when the engine failed'
-  $dirs = @((Join-Path $appDir 'ai\engine\bin'), (Join-Path $appDir 'runtime\bin'), (Join-Path $appDir 'bin'), $env:SystemRoot + '\System32')
-  foreach ($d in $dirs) {
-    if (-not (Test-Path $d)) { Beat ('    ' + $d + ' does not exist'); continue }
-    $mods = @(Get-ChildItem $d -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)^(vcruntime|msvcp|msvcr|ucrtbase|vcomp|libomp|concrt|api-ms-win)' })
-    Beat ('    ' + $d + ': ' + $mods.Count + ' runtime module(s)')
-    foreach ($m in $mods) { Beat ('      ' + $m.Name + '  ' + $m.Length + ' bytes') }
-  }
-  Beat '    the Windows event log entries from the last fifteen minutes that name a module:'
-  try {
-    $ev = @(Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-15)} -ErrorAction Stop | Select-Object -First 25)
-    if ($ev.Count -eq 0) { Beat '      no application events in that window' }
-    foreach ($e in $ev) {
-      $msg = ($e.Message -replace "`r?`n", ' ')
-      if ($msg.Length -gt 400) { $msg = $msg.Substring(0, 400) }
-      Beat ('      [' + $e.TimeCreated.ToString('HH:mm:ss') + '] ' + $e.ProviderName + ': ' + $msg)
-    }
-  } catch { Beat ('      could not read the event log: ' + $_.Exception.Message) }
-  Beat '  AI2: the app own AI lines, if it has been started in this run'
-  foreach ($pat in @('ai engine', 'llama', 'gguf', 'model', 'fallback', 'not linked', 'local ai', 'assistant')) {
-    $hit = @()
-    if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') } | Select-Object -Last 4) }
-    Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
-    foreach ($l in $hit) { Beat ('      ' + $l) }
-  }
   Beat 'done'
   return
 }
