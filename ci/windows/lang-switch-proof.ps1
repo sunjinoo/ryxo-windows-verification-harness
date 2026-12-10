@@ -315,10 +315,42 @@ function Click-Named([string]$target, [string]$why) {
   return $false
 }
 
+function Get-Elements-All {
+  $out = @()
+  try {
+    $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+    foreach ($pid2 in (App-Pids)) {
+      $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $pid2)
+      foreach ($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
+        foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+          $nm = ''
+          try { $nm = $el.Current.Name } catch { }
+          $ct = ''
+          try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
+          $ai = ''
+          try { $ai = $el.Current.AutomationId } catch { }
+          $r = $el.Current.BoundingRectangle
+          if ($ct -eq '') { continue }
+          $out = $out + [pscustomobject]@{ Name = [string]$nm; Type = [string]$ct; AutoId = [string]$ai; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
+        }
+      }
+    }
+  } catch { Beat ('  the accessibility tree could not be read: ' + $_.Exception.Message) }
+  return $out
+}
+
 function Combo-Box {
-  $els = @(Get-Elements)
-  $c = @($els | Where-Object { $_.Type -match 'ComboBox' -and $_.W -gt 0 })
-  if ($c.Count -eq 0) { return $null }
+  $els = @(Get-Elements-All)
+  $types = @($els | Group-Object Type | Sort-Object Count -Descending)
+  Beat ('  every element type the app exposes here: ' + (($types | ForEach-Object { ($_.Name -replace 'ControlType\.', '') + '=' + $_.Count }) -join ', '))
+  $c = @($els | Where-Object { $_.Type -eq 'ControlType.ComboBox' -and $_.W -gt 0 })
+  if ($c.Count -eq 0) { $c = @($els | Where-Object { $_.Type -match 'ComboBox' -and $_.W -gt 0 }) }
+  if ($c.Count -eq 0) {
+    $near = @($els | Where-Object { $_.Y -ge 280 -and $_.Y -le 360 -and $_.W -gt 60 -and $_.W -lt 400 })
+    Beat ('  no ComboBox was exposed; elements in the language card row: ' + $near.Count)
+    foreach ($n in ($near | Sort-Object Y, X | Select-Object -First 12)) { Beat ('    near y=' + $n.Y + ' x=' + $n.X + ' ' + $n.W + 'x' + $n.H + ' ' + ($n.Type -replace 'ControlType\.', '') + ' [' + (Clean-Name $n.Name) + ']') }
+    return $null
+  }
   return ($c | Sort-Object Y | Select-Object -First 1)
 }
 
@@ -326,10 +358,10 @@ function Open-Combo([string]$why) {
   $box = Combo-Box
   if (-not $box) { Beat ('  ' + $why + ': no dropdown is on the Settings page'); return $false }
   Beat ('  ' + $why + ': the dropdown shows [' + (Clean-Name $box.Name) + '] at ' + $box.X + ',' + $box.Y + ' ' + $box.W + 'x' + $box.H)
-  $before = @(Get-Elements | ForEach-Object { $_.Name.Trim() })
+  $before = @(Get-Elements-All | ForEach-Object { $_.Name.Trim() })
   [DS]::Click(($box.X + [int]($box.W / 2)), ($box.Y + [int]($box.H / 2)))
   Start-Sleep -Seconds 2
-  $after = @(Get-Elements)
+  $after = @(Get-Elements-All)
   $new = @($after | Where-Object { $_.Name -and $_.Name.Trim() -ne '' -and ($before -notcontains $_.Name.Trim()) } | Sort-Object Y)
   Beat ('  ' + $why + ': entries the open dropdown exposes: ' + $new.Count)
   foreach ($n in $new) { Beat ('    entry y=' + $n.Y + ' x=' + $n.X + ' ' + $n.W + 'x' + $n.H + ' ' + ($n.Type -replace 'ControlType\.', '') + ' [' + (Clean-Name $n.Name) + ']') }
