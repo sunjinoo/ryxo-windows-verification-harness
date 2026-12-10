@@ -306,6 +306,11 @@ function Click-Rail([string]$label) {
   return $false
 }
 
+Beat 'P0: the Windows wallpaper before the app is started at all'
+Wallpaper-Read | Out-Null
+$wpDir = Join-Path $env:APPDATA 'Ryxo\wallpapers'
+if (Test-Path $wpDir) { Beat ('  the app wallpaper folder holds ' + @(Get-ChildItem $wpDir -File).Count + ' files; newest three:'); foreach ($f in @(Get-ChildItem $wpDir -File | Sort-Object LastWriteTime -Descending | Select-Object -First 3)) { Beat ('    ' + $f.Name + ' ' + $f.Length + ' bytes ' + $f.LastWriteTime.ToString('HH:mm:ss')) } } else { Beat '  there is no app wallpaper folder yet' }
+
 $ids = @($Ids -split ',' | Where-Object { $_ -ne '' })
 if ($ids.Count -eq 0) { $ids = @('arctic-white') }
 Beat ('P1: ' + $ids.Count + ' theme(s): ' + ($ids -join ', '))
@@ -347,8 +352,10 @@ foreach ($tid in $ids) {
   }
   Beat '  before touching the Windows desktop, the wallpaper reads:'
   Wallpaper-Read | Out-Null
-  Beat '  going to the Desktop page and pressing its own Apply this theme'
+  if (Test-Path $wpDir) { Beat ('  after applying the theme, the app wallpaper folder holds ' + @(Get-ChildItem $wpDir -File).Count + ' files; newest two:'); foreach ($f in @(Get-ChildItem $wpDir -File | Sort-Object LastWriteTime -Descending | Select-Object -First 2)) { Beat ('    ' + $f.Name + ' ' + $f.Length + ' bytes ' + $f.LastWriteTime.ToString('HH:mm:ss')) } }
+  Beat '  going to the Desktop page and listing every button it has'
   if (Click-Rail 'Desktop') {
+    foreach ($b in (@(Get-MainElements) | Where-Object { $_.Type -match 'Button|ToggleButton' -and $_.Name } | Sort-Object Y, X)) { Beat ('    button [' + (Clean-Name $b.Name) + '] ' + $b.W + 'x' + $b.H + ' at ' + $b.X + ',' + $b.Y) }
     $ap2 = Find-Button 'Apply this theme'
     if ($ap2) {
       Beat ('    the Apply this theme button is ' + $ap2.W + 'x' + $ap2.H + ' at ' + $ap2.X + ',' + $ap2.Y + '; clicking it')
