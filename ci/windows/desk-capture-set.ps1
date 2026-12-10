@@ -539,9 +539,11 @@ if ($Shard -ne '') {
     's5' = @(241..300)
   }
   if ($map.ContainsKey($Shard)) { $keyList = @($map[$Shard] | ForEach-Object { [string]$_ }) } else { $keyList = @() }
+  if ($Shard -eq 'keys') { $keyList = @() }
   Beat ('C0: shard [' + $Shard + '] read inside the script as ' + $keyList.Count + ' key(s): ' + ($keyList -join ' '))
-  if ($keyList.Count -eq 0) { Beat '  that shard name is not defined in this script, so nothing was launched'; Beat 'done'; return }
+  if ($keyList.Count -eq 0 -and $Shard -ne 'keys') { Beat '  that shard name is not defined in this script, so nothing was launched'; Beat 'done'; return }
   $raw = ''
+  if ($Shard -eq 'keys') { $raw = [string]$Keys }
 } else {
 $raw = [string]$Keys
 $keyList = @()
