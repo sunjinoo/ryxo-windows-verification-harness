@@ -793,6 +793,13 @@ if ($ThemeChange -ne '') {
   $h0 = 'none'; if ($wp0 -and (Test-Path $wp0)) { $h0 = (Get-FileHash -Algorithm SHA256 -Path $wp0).Hash.Substring(0, 16) }
   Beat ('  the layer before the change: dock [' + $lw[0] + '] widgets [' + $lw[1] + '], wallpaper [' + $wp0 + '] hash ' + $h0)
   Start-Sleep -Seconds 6
+  $openBtn = $null
+  foreach ($e in @(Get-MainElements)) { if ($e.Type -match 'Button' -and $e.Name -and ($e.Name.Trim() -eq 'Change theme')) { $openBtn = $e; break } }
+  if ($null -ne $openBtn) {
+    Beat ('  clicking the Change theme button at ' + $openBtn.X + ',' + $openBtn.Y + ' ' + $openBtn.W + 'x' + $openBtn.H + ' to open the grid')
+    [DS]::Click($openBtn.X + [int]($openBtn.W / 2), $openBtn.Y + [int]($openBtn.H / 2))
+    Start-Sleep -Seconds 4
+  } else { Beat '  there is no button named Change theme on this page' }
   Beat '  every named element the Themes page exposes right now, in reading order:'
   $els0 = @(Get-MainElements)
   Beat ('    elements: ' + $els0.Count)
