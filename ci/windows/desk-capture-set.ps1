@@ -553,6 +553,7 @@ function Close-MainWindow {
 $modesList = @()
 if ($Modes) { $modesList = @($Modes.Split(',') | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ }) }
 function Has-Mode($n) { return ($modesList -contains $n) }
+function Edition-File { return (@(Get-Content (Join-Path $appDir 'installed-edition.txt') -ErrorAction SilentlyContinue) -join ' ') }
 Beat ('  modes asked for on this run: [' + ($modesList -join ',') + ']')
 
 if ($Shard -eq '' -and $Keys -eq 'index') {
@@ -1004,7 +1005,7 @@ if ($AiProbe -or (Has-Mode 'aiprobe')) {
     Beat ('  ai folder exists, ' + $aiFiles.Count + ' file(s), ' + [math]::Round((($aiFiles | Measure-Object Length -Sum).Sum / 1MB), 1) + ' MB in total')
     foreach ($f in $aiFiles) { Beat ('    ' + $f.FullName.Substring($appDir.Length) + '  ' + $f.Length + ' bytes') }
   } else { Beat '  no ai folder under the install root' }
-  $cli = @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'llama-cli*' })
+  $cli = @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'llama-cli*.exe' -or $_.Name -eq 'llama-cli.exe' })
   Beat ('  llama-cli found: ' + $cli.Count)
   foreach ($c in $cli) { Beat ('    ' + $c.FullName + '  ' + $c.Length + ' bytes') }
   $models = @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.gguf', '.bin') -and $_.Length -gt 100MB })
@@ -1022,7 +1023,17 @@ if ($AiProbe -or (Has-Mode 'aiprobe')) {
     $args = @('-m', $model, '-p', 'Say in one short sentence what this desktop is.', '-n', '24', '-t', '4')
     Beat ('    command line: "' + $exe + '" ' + ($args -join ' '))
     $t0 = Get-Date
-    $pr = Start-Process -FilePath $exe -ArgumentList $args -WorkingDirectory (Split-Path $exe) -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -NoNewWindow
+    $pr = $null
+    try {
+      $pr = Start-Process -FilePath $exe -ArgumentList $args -WorkingDirectory (Split-Path $exe) -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -NoNewWindow -ErrorAction Stop
+    } catch {
+      Beat ('    the engine could not be started: ' + $_.Exception.Message)
+    }
+    if ($null -eq $pr) {
+      Beat '    nothing ran, so there are no timings to report for this edition. The file list above is what ships.'
+      Beat 'done'
+      return
+    }
     $peak = 0
     $done = $false
     $limit = 300
