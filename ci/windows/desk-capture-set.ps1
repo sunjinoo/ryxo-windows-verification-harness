@@ -1399,17 +1399,24 @@ if (Has-Mode 'pagesweep') {
       $b2 = $e.Y + $e.H
       if ($b2 -gt $bottom) { $bottom = $b2; $who = (($e.Type -replace 'ControlType\.', '') + ' [' + (Clean-Name $e.Name) + '] at y=' + $e.Y) }
     }
-    $canV = $false
+    # The page's own pane is the largest scrollable on the window; the rail has a scroll pane of its own, so a
+    # "does anything scroll" test answers yes on every page and says nothing about the page. Take the largest.
+    $canV = $false; $pane = 'none'
     try {
       $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+      $best = $null; $bestArea = 0
       foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
         $sp = $null
         try { $sp = $el.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) } catch { }
-        if ($sp) { try { if ($sp.Current.VerticallyScrollable) { $canV = $true } } catch { } }
+        if (-not $sp) { continue }
+        $rr = $el.Current.BoundingRectangle
+        $area = [int]$rr.Width * [int]$rr.Height
+        if ($area -gt $bestArea) { $bestArea = $area; $best = $sp; $pane = ('rect ' + [int]$rr.Width + 'x' + [int]$rr.Height + ' at ' + [int]$rr.X + ',' + [int]$rr.Y) }
       }
+      if ($best) { try { $canV = $best.Current.VerticallyScrollable } catch { } }
     } catch { }
     $over = $bottom - ($wy + $wh)
-    Beat ('  ' + $pageId + ': window 1280x' + $wh + ' bottom y=' + ($wy + $wh) + '; bottom-most content control ' + $who + ' bottom y=' + $bottom + '; ' + $over + ' px past the window bottom; page scrolls vertically: ' + $canV)
+    Beat ('  ' + $pageId + ': window 1280x' + $wh + ' bottom y=' + ($wy + $wh) + '; bottom-most content control ' + $who + ' bottom y=' + $bottom + '; ' + $over + ' px past the window bottom; the page pane ' + $pane + ' scrolls vertically: ' + $canV)
     $null = Shot ('ps-' + $pageId)
     $rows = $rows + [pscustomobject]@{ Page = $pageId; Bottom = $bottom; WinBottom = ($wy + $wh); Over = $over; Scroll = $canV; Note = $who }
   }
