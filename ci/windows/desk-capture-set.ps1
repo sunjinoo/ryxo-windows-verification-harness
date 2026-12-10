@@ -1287,8 +1287,21 @@ public static void DragPath(int x1, int y1, int x2, int y2) {
     }
     return @($ids | Sort-Object -Unique)
   }
+  function Visible-Cards {
+    $out = @()
+    foreach ($e in @(Get-MainElements)) {
+      if (-not $e.Name) { continue }
+      $m = [regex]::Match($e.Name.Trim(), '^(\d{1,3})\.\s')
+      if (-not $m.Success) { continue }
+      if ($e.Y -ge 60 -and $e.Y -le 735) { $out += [pscustomobject]@{ id = [int]$m.Groups[1].Value; y = $e.Y } }
+    }
+    return @($out | Sort-Object y)
+  }
+  $visBefore = @(Visible-Cards)
   $before = @(Cards)
-  Beat ('  cards on screen before the drag: ' + $before.Count + ' of them, first ' + $before[0] + ', last ' + $before[-1])
+  Beat ('  the tree holds ' + $before.Count + ' cards in total')
+  Beat ('  cards whose own position is inside the grid viewport before the drag: ' + $visBefore.Count)
+  if ($visBefore.Count -gt 0) { Beat ('    from id ' + $visBefore[0].id + ' at y=' + $visBefore[0].y + ' to id ' + $visBefore[-1].id + ' at y=' + $visBefore[-1].y) }
   $null = Shot 'drag-before'
   $w = [System.Windows.Forms.SystemInformation]::VirtualScreen.Width
   Beat ('  dragging at x = ' + ($w - 14) + ' (width - 14) from y=170 to y=735')
@@ -1299,9 +1312,11 @@ public static void DragPath(int x1, int y1, int x2, int y2) {
   Start-Sleep -Milliseconds 600
   $null = Shot 'drag-after'
   $after = @(Cards)
-  Beat ('  cards on screen after the drag: ' + $after.Count + ' of them, first ' + $after[0] + ', last ' + $after[-1])
-  Beat ('  the last four ids seen: ' + (($after | Select-Object -Last 4) -join ', '))
-  Beat ('  ids 297, 298, 299, 300 present after the drag: ' + ((297 -in $after) -and (298 -in $after) -and (299 -in $after) -and (300 -in $after)))
+  $visAfter = @(Visible-Cards)
+  Beat ('  cards whose own position is inside the grid viewport after the drag: ' + $visAfter.Count)
+  if ($visAfter.Count -gt 0) { Beat ('    from id ' + $visAfter[0].id + ' at y=' + $visAfter[0].y + ' to id ' + $visAfter[-1].id + ' at y=' + $visAfter[-1].y) }
+  Beat ('  the last four ids the tree holds: ' + (($after | Select-Object -Last 4) -join ', '))
+  Beat ('  ids 297, 298, 299, 300 present in the tree: ' + ((297 -in $after) -and (298 -in $after) -and (299 -in $after) -and (300 -in $after)))
   Beat ('  any element named scrollbar or thumb: ' + (@(Get-MainElements | Where-Object { $_.Name -and $_.Name -match '(?i)scroll|thumb' }).Count))
   $sc = @()
   if (Test-Path $appLog) { $sc = @(Get-Content $appLog | Where-Object { $_ -match '(?i)scroll' } | Select-Object -Last 6) }
