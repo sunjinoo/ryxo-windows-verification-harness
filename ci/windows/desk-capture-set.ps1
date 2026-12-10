@@ -807,13 +807,14 @@ if ($ThemeChange -ne '') {
     Beat ('    y=' + $e.Y + ' x=' + $e.X + ' ' + $e.W + 'x' + $e.H + ' [' + ($e.Type -replace 'ControlType\.', '') + '] ' + (Clean-Name $e.Name))
   }
   $card = $null
-  for ($i = 0; $i -lt 25 -and ($null -eq $card); $i++) {
+  for ($i = 0; $i -lt 150 -and ($null -eq $card); $i++) {
     foreach ($e in @(Get-MainElements)) {
       if (-not $e.Name) { continue }
       $nm = $e.Name.Trim()
       $isCard = ($nm -match ('^' + [int]$target + '\.')) -or ($nm -match ('^' + [int]$target + '\b')) -or ($nm -match ('#' + [int]$target + '\b')) -or ($nm -match ('\b' + [int]$target + '\.\s'))
       if ($isCard -and $e.Y -gt 60 -and (($e.Y + $e.H) -lt 700) -and $e.W -gt 40) { $card = $e; break }
     }
+    if (($i % 10) -eq 0) { $nums = @(@(Get-MainElements) | Where-Object { $_.Name -and ($_.Name -match '^\s*\d{1,3}\.') } | ForEach-Object { ($_.Name -match '^\s*(\d{1,3})').Groups[1].Value }); Beat ('    scroll ' + $i + ': numbered cards on screen now: ' + (($nums | Select-Object -First 8) -join ',')) }
     if ($null -eq $card) { [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 800 }
   }
   if ($null -eq $card) {
