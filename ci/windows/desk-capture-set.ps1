@@ -443,7 +443,7 @@ function Close-MainWindow {
   if ($h -eq 0) { return $false }
   $q = @([DS]::Windows() | Where-Object { $_.Split('|')[0] -eq [string]$h }) | Select-Object -First 1
   if ($q) { $mpid = [int]$q.Split('|')[1]; $pr = Get-Process -Id $mpid -ErrorAction SilentlyContinue; if ($pr) { $null = $pr.CloseMainWindow() } }
-  for ($i = 0; $i -lt 12; $i++) {
+  for ($i = 0; $i -lt 4; $i++) {
     Start-Sleep -Seconds 1
     if ((Get-MainWindowHwnd) -eq 0) { Beat ('    the main window left the screen after ' + ($i + 1) + ' s'); return $true }
   }
