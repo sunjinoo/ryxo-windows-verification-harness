@@ -34,6 +34,7 @@ param(
   [string]$ThemeChange = '',
   [switch]$MarkerScan,
   [switch]$MinimizeShot,
+  [string]$HideAfter = '0',
   [switch]$TrayExit
 )
 $ErrorActionPreference = 'Continue'
@@ -690,6 +691,56 @@ if ([int]$TraySwitch -gt 0) {
     foreach ($l in @(Get-Content $appLog -Tail 45)) { Beat ('    ' + $l) }
   }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
+if ([int]$HideAfter -gt 0) {
+  $ha = [int]$HideAfter
+  Beat ('H0: launch each theme with --hide-window-after=' + $ha + ' and shoot with the layer up and the main window hidden')
+  Beat ('  the Windows wallpaper before anything starts: [' + (Wallpaper-Now) + ']')
+  $records = @()
+  foreach ($key in $keyList) {
+    $k = $key.Trim().PadLeft(2, '0')
+    $t0 = Get-Date
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Start-Sleep -Milliseconds 1200
+    $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=' + $k
+    $argline = '"' + $cmd + '" --hide-window-after=' + $ha
+    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $argline) -WorkingDirectory $appDir -PassThru | Out-Null
+    $aw = ''; $t = 0
+    while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+    $lw = @(Layer-Windows); $w = 0
+    while ($w -lt 30 -and $lw[0] -eq '') { Start-Sleep -Milliseconds 500; $w++; $lw = @(Layer-Windows) }
+    $waited = 0
+    while ($waited -lt ($ha + 8)) { Start-Sleep -Seconds 1; $waited++ }
+    $main = Get-MainWindowHwnd
+    $lw2 = @(Layer-Windows)
+    $ap = App-Pids
+    $alive = @($ap | Where-Object { $null -ne (Get-Process -Id $_ -ErrorAction SilentlyContinue) })
+    $wpNow = Wallpaper-Now
+    $hash = 'none'
+    if ($wpNow -and (Test-Path $wpNow)) { $hash = (Get-FileHash -Algorithm SHA256 -Path $wpNow).Hash.Substring(0, 16) }
+    Beat ('  ' + $k + ': window up ' + [bool]$aw + ' after ' + $t + ' s; main window handle now ' + $main + ' (0 means hidden); app pid(s) [' + ($ap -join ',') + '] alive [' + ($alive -join ',') + ']')
+    Beat ('  ' + $k + ': layer [' + $lw2[0] + '] / [' + $lw2[1] + ']; wallpaper [' + $wpNow + '] hash ' + $hash)
+    Hide-RunnerConsole
+    Dismiss-OSDialogs
+    Start-Sleep -Seconds 1
+    $null = Shot ('theme-' + $Edition + '-' + $k)
+    $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
+    Beat ('  ' + $k + ': captured theme-' + $Edition + '-' + $k + '.png in ' + $secs + ' s')
+    $records += ($k + ' ' + $lw2[0] + ' ' + $hash + ' mainHidden=' + ($main -eq 0) + ' alive=' + ($alive.Count -gt 0) + ' secs=' + $secs)
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  }
+  Beat '  the lines this build is being read for, over the whole log:'
+  foreach ($pat in @('hide-window-after', 'detached; desktop wallpaper is', 'closing the window ends the app', 'close request', 'was not found yet')) {
+    $hit = @()
+    if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') }) }
+    Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
+    foreach ($l in ($hit | Select-Object -Last 3)) { Beat ('      ' + $l) }
+  }
+  Beat '  the records:'
+  foreach ($r in $records) { Beat ('    ' + $r) }
   Beat 'done'
   return
 }
