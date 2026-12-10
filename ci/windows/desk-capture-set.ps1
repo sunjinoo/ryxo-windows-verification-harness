@@ -375,14 +375,17 @@ function Dismiss-Boxes {
 function Dismiss-OSDialogs {
   $ap = App-Pids
   $n = 0
+  for ($pass = 1; $pass -le 2; $pass++) {
   foreach ($f in [DS]::Windows()) {
     $q = $f.Split('|')
     if ($q[2] -ne '#32770') { continue }
     if ($ap -contains [int]$q[1]) { continue }
-    if ($q[3] -notmatch '^System Pro') { continue }
+    if ($q[3] -notmatch '^(System Pro|Performance Options|Virtual Memory|Environment Variables|Advanced)') { continue }
     $null = [DS]::CloseWin([int64]$q[0])
     Beat ('  asked the machine dialog [' + $q[3] + '] pid ' + $q[1] + ' to close, so it is not in the picture')
     $n++
+  }
+  Start-Sleep -Milliseconds 500
   }
   if ($n -gt 0) { Start-Sleep -Seconds 2 }
 }
