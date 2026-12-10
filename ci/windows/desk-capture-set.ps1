@@ -37,6 +37,7 @@ param(
   [switch]$Autostart,
   [switch]$AiProbe,
   [switch]$AssistantPage,
+  [switch]$DamageCheck,
   [string]$HideAfter = '0',
   [switch]$TrayExit
 )
@@ -697,6 +698,79 @@ if ([int]$TraySwitch -gt 0) {
     foreach ($l in @(Get-Content $appLog -Tail 45)) { Beat ('    ' + $l) }
   }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
+if ($DamageCheck) {
+  Beat 'D0: install is done; now damage one runtime binary under ai\engine\bin and run Setup.cmd again'
+  Beat ('  package root: ' + $Root)
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Seconds 2
+  $binDir = Join-Path $appDir 'ai\engine\bin'
+  Beat ('  the runtime folder ' + $binDir + ' exists: ' + (Test-Path $binDir))
+  $victim = $null
+  if (Test-Path $binDir) {
+    $files = @(Get-ChildItem $binDir -File -Recurse -ErrorAction SilentlyContinue | Sort-Object Length -Descending)
+    Beat ('  files under it: ' + $files.Count)
+    foreach ($f in $files) { Beat ('    ' + $f.Name + '  ' + $f.Length + ' bytes') }
+    $victim = $files | Where-Object { $_.Extension -in @('.exe', '.dll') } | Select-Object -First 1
+    if (-not $victim) { $victim = $files | Select-Object -First 1 }
+  }
+  if (-not $victim) {
+    Beat '  there is no runtime file to damage under ai\engine\bin, so this check cannot run on this edition. That is the answer for this edition.'
+    Beat 'done'
+    return
+  }
+  Beat ('  the file that will be damaged: ' + $victim.FullName + '  ' + $victim.Length + ' bytes')
+  $orig = [System.IO.File]::ReadAllBytes($victim.FullName)
+  $origHash = (Get-FileHash -Algorithm SHA256 -Path $victim.FullName).Hash
+  Beat ('  its sha256 before: ' + $origHash)
+  $copy = [byte[]]$orig.Clone()
+  $mid = [int]($copy.Length / 2)
+  $copy[$mid] = [byte](($copy[$mid] + 1) % 256)
+  try {
+    [System.IO.File]::WriteAllBytes($victim.FullName, $copy)
+    Beat ('  changed one byte at offset ' + $mid + ', name and size unchanged; sha256 now: ' + (Get-FileHash -Algorithm SHA256 -Path $victim.FullName).Hash)
+  } catch {
+    Beat ('  could not write the file: ' + $_.Exception.Message)
+    Beat 'done'
+    return
+  }
+  $setup = Join-Path $Root 'Setup.cmd'
+  Beat ('  running Setup.cmd again from [' + $setup + '] with that file damaged')
+  $o = Join-Path $env:RUNNER_TEMP 'setup-damaged-out.txt'
+  $e = Join-Path $env:RUNNER_TEMP 'setup-damaged-err.txt'
+  $t0 = Get-Date
+  $sp = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '"')) -WorkingDirectory $Root -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -NoNewWindow
+  $done = $false
+  while (-not $done -and ((Get-Date) - $t0).TotalSeconds -lt 600) { Start-Sleep -Seconds 2; try { $sp.Refresh(); if ($sp.HasExited) { $done = $true } } catch { $done = $true } }
+  if (-not $done) { Beat '  Setup.cmd was still running after 600 s, stopping it'; try { & taskkill /f /pid $sp.Id 2>&1 | Out-Null } catch {} }
+  Beat ('  Setup.cmd finished in ' + [math]::Round(((Get-Date) - $t0).TotalSeconds, 1) + ' s; exit code ' + $(if ($done) { $sp.ExitCode } else { 'killed' }))
+  Beat '  what it printed, stdout last 60 lines:'
+  if (Test-Path $o) { foreach ($l in (Get-Content $o | Select-Object -Last 60)) { Beat ('    ' + $l) } }
+  Beat '  stderr last 30 lines:'
+  if (Test-Path $e) { foreach ($l in (Get-Content $e | Select-Object -Last 30)) { Beat ('    ' + $l) } }
+  Beat '  the lines that decide whether it stopped where it should:'
+  foreach ($pat in @('step', '2/8', 'ai', 'engine', 'damaged', 'corrupt', 'hash', 'failed', 'error')) {
+    $hit = @()
+    foreach ($f2 in @($o, $e)) { if (Test-Path $f2) { $hit += @(Get-Content $f2 | Where-Object { $_ -like ('*' + $pat + '*') }) } }
+    Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
+    foreach ($l in ($hit | Select-Object -Last 3)) { Beat ('      ' + $l) }
+  }
+  Beat ('  the installed app is still there after the failed install: ' + (Test-Path (Join-Path $appDir 'ryxo.exe')))
+  Beat '  restoring the byte and running Setup.cmd once more, to show the stop was caused by the damage'
+  try { [System.IO.File]::WriteAllBytes($victim.FullName, $orig) } catch { Beat ('  could not restore: ' + $_.Exception.Message) }
+  Beat ('  sha256 after restoring: ' + (Get-FileHash -Algorithm SHA256 -Path $victim.FullName).Hash)
+  $o2 = Join-Path $env:RUNNER_TEMP 'setup-repaired-out.txt'
+  $e2 = Join-Path $env:RUNNER_TEMP 'setup-repaired-err.txt'
+  $t1 = Get-Date
+  $sp2 = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '"')) -WorkingDirectory $Root -RedirectStandardOutput $o2 -RedirectStandardError $e2 -PassThru -NoNewWindow
+  $done2 = $false
+  while (-not $done2 -and ((Get-Date) - $t1).TotalSeconds -lt 600) { Start-Sleep -Seconds 2; try { $sp2.Refresh(); if ($sp2.HasExited) { $done2 = $true } } catch { $done2 = $true } }
+  if (-not $done2) { Beat '  the repaired run was still running after 600 s, stopping it'; try { & taskkill /f /pid $sp2.Id 2>&1 | Out-Null } catch {} }
+  Beat ('  repaired run finished in ' + [math]::Round(((Get-Date) - $t1).TotalSeconds, 1) + ' s; exit code ' + $(if ($done2) { $sp2.ExitCode } else { 'killed' }))
+  if (Test-Path $o2) { foreach ($l in (Get-Content $o2 | Select-Object -Last 25)) { Beat ('    ' + $l) } }
   Beat 'done'
   return
 }
