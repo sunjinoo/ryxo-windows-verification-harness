@@ -420,6 +420,21 @@ foreach ($pg in @($Pages -split ',' | ForEach-Object { $_.Trim().ToLower() } | W
     Start-Sleep -Milliseconds 350
   }
   if (-not $el) { Beat ('  [' + $target + '] never appeared in the rail after scrolling it; the page is not measured'); continue }
+  # A rail item can be found while its bounds sit above or below the window, because a wheel scroll leaves items
+  # half out. A click at those coordinates lands on nothing, which is how an earlier run measured the same page six
+  # times and called it six pages. So the item is scrolled into the window before anything is pressed.
+  for ($guard = 0; $guard -lt 30; $guard++) {
+    $rb = $el.Current.BoundingRectangle
+    $cy0 = [int]($rb.Y + $rb.Height / 2)
+    if ($cy0 -gt ($winT + 70) -and $cy0 -lt ($winB - 60)) { break }
+    if ($cy0 -le ($winT + 70)) { [DS]::WheelOne($script:railX, $script:railY, 1) } else { [DS]::WheelOne($script:railX, $script:railY, -1) }
+    Start-Sleep -Milliseconds 300
+    $el = Find-El $target
+    if (-not $el) { break }
+  }
+  if (-not $el) { Beat ('  [' + $target + '] scrolled out of reach while bringing it into the window'); continue }
+  $rb = $el.Current.BoundingRectangle
+  Beat ('  the item sits at y=' + [int]$rb.Y + ', usable rows are ' + ($winT + 70) + '..' + ($winB - 60))
   $sigBefore = (@(Get-Elements | ForEach-Object { $_.Name.Trim() }) -join '|')
   $ok = Activate-El $el $pg
   if (-not $ok) {
