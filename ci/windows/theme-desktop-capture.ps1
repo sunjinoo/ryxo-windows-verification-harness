@@ -284,6 +284,7 @@ function Widget-Lines {
 }
 
 $ids = @($Ids -split ',' | Where-Object { $_ -ne '' })
+if ($ids.Count -eq 0) { $ids = @('arctic-white') }
 Beat ('P1: ' + $ids.Count + ' theme(s): ' + ($ids -join ', '))
 foreach ($tid in $ids) {
   $t0 = Get-Date
@@ -305,6 +306,22 @@ foreach ($tid in $ids) {
   if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Where-Object { $_ -match '(?i)theme applied|notification' } | Select-Object -Last 2)) { Beat ('    log: ' + $l) } }
   Beat ('  ' + $tid + ': what the widgets read before hiding the window')
   Widget-Lines
+  if (Test-Path $appLog) {
+    $lines = @(Get-Content $appLog)
+    $hits = 0
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+      if ($lines[$i] -match '(?i)metrics sample failed') {
+        $hits++
+        Beat ('    log, verbatim: ' + $lines[$i])
+        for ($j = 1; $j -le 20 -and ($i + $j) -lt $lines.Count; $j++) { Beat ('      ' + $lines[$i + $j]) }
+        if ($hits -ge 2) { break }
+      }
+    }
+    if ($hits -eq 0) {
+      Beat '    the app log carries no "metrics sample failed" line in this run'
+      foreach ($l in @($lines | Where-Object { $_ -match '(?i)metric|oshi' } | Select-Object -Last 8)) { Beat ('    log: ' + $l) }
+    }
+  }
   $h = Get-MainWindowHwnd
   [DS]::ShowWindow([IntPtr]$h, 0) | Out-Null
   Start-Sleep -Seconds 4
