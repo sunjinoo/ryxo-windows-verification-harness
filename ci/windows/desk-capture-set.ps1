@@ -84,6 +84,7 @@ public static class DS {
   [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
   public static bool CloseWin(long h) { return PostMessageW(new IntPtr(h), 0x0010, IntPtr.Zero, IntPtr.Zero); }
+  public static bool ShowWin(long h, int c) { return ShowWindow(new IntPtr(h), c); }
 
   public static string Mode(int i) {
     DEVMODE d = new DEVMODE();
@@ -351,6 +352,32 @@ function Dismiss-OSDialogs {
   }
   if ($n -gt 0) { Start-Sleep -Seconds 2 }
 }
+function Runner-Console-Windows {
+  $out = @()
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    if ($q[2] -eq 'CASCADIA_HOSTING_WINDOW_CLASS' -or $q[3] -match 'HostedComputeAgent') { $out = $out + ,$q }
+  }
+  return $out
+}
+function Hide-RunnerConsole {
+  foreach ($q in @(Runner-Console-Windows)) {
+    $null = [DS]::ShowWin([int64]$q[0], 0)
+    Beat ('  hid the runner terminal [' + $q[3] + '] hwnd ' + $q[0] + ' so no console is in the picture')
+  }
+}
+function Show-RunnerConsole {
+  foreach ($q in @(Runner-Console-Windows)) { $null = [DS]::ShowWin([int64]$q[0], 5) }
+}
+function All-Windows-With-Process {
+  Beat '  every top level window, titled or not, with pid and process name'
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    $pn = ''
+    try { $pn = (Get-Process -Id ([int]$q[1]) -ErrorAction Stop).ProcessName } catch { $pn = 'unknown' }
+    Beat ('    hwnd ' + $q[0] + ' pid ' + $q[1] + ' [' + $pn + '] class [' + $q[2] + '] title [' + $q[3] + '] rect ' + $q[4] + ' style ' + $q[5])
+  }
+}
 function Wallpaper-Now {
   $wp = ''
   try { $wp = (Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name Wallpaper -ErrorAction SilentlyContinue).Wallpaper } catch { }
@@ -489,10 +516,13 @@ foreach ($key in $keyList) {
   $closed = Close-MainWindow
   Dismiss-Boxes
   Dismiss-OSDialogs
+  Hide-RunnerConsole
+  All-Windows-With-Process
   Start-Sleep -Seconds 2
   $mainLeft = ((Get-MainWindowHwnd) -eq 0)
   $shot = 'theme-' + $Edition + '-' + $k + '.png'
   Shot $shot
+  Show-RunnerConsole
   $lw = @(Layer-Windows)
   $layer = 'no'
   if ($lw[0] -ne '' -or $lw[1] -ne '') { $layer = 'yes' }
