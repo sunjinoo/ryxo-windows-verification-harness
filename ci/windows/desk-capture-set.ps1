@@ -658,6 +658,13 @@ if ([int]$TraySwitch -gt 0) {
   $lw2 = @(Layer-Windows)
   Beat ('  the layer on the second start: dock [' + $lw2[0] + '] widgets [' + $lw2[1] + '], wallpaper [' + (Wallpaper-Now) + ']')
   Beat ('  settings after the second start: ' + (SafeFlag))
+  $sf = Join-Path $cfg ('settings-' + $Edition + '.json')
+  if (Test-Path $sf) {
+    Beat ('  the settings file ' + $sf + ', ' + (Get-Item $sf).Length + ' bytes, unedited, first 80 lines:')
+    foreach ($l in @(Get-Content $sf -TotalCount 80)) { Beat ('    ' + $l) }
+    $keys = @([regex]::Matches((Get-Content $sf -Raw), '"(\w+)"\s*:') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+    Beat ('  every key name in the settings file: ' + ($keys -join ', '))
+  } else { Beat ('  there is no settings file at ' + $sf) }
   if (Test-Path $appLog) {
     $smAll = @(Get-Content $appLog | Where-Object { $_ -match '(?i)safe.?mode' })
     Beat ('  safe mode lines in the whole log: ' + $smAll.Count)
