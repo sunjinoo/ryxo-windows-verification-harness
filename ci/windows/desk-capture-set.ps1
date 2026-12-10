@@ -1064,10 +1064,11 @@ if (Has-Mode 'firstrun') {
       if (Test-Path $d) { foreach ($f in @(Get-ChildItem $d -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'ryxo' })) { $found++; Beat ('  ' + $tag + ' STARTUPFILE ' + $f.FullName) } }
     }
     Beat ('  ' + $tag + ': RYXO autostart entries in total: ' + $found)
-    foreach ($sf in @(Join-Path $env:APPDATA 'Ryxo\settings-infinity.json', (Join-Path $env:APPDATA 'Ryxo\settings.json'))) {
-      if (Test-Path $sf) {
-        Beat ('  ' + $tag + ': settings file ' + $sf)
-        foreach ($l in (Get-Content $sf)) { if ($l -match '(?i)autostart|signin|sign_in|startwith|firstrun|first_run|tray') { Beat ('    ' + $tag + ' settings: ' + $l.Trim()) } }
+    $cfgRoot = Join-Path $env:APPDATA 'Ryxo'
+    if (Test-Path $cfgRoot) {
+      foreach ($sf in @(Get-ChildItem $cfgRoot -Filter 'settings*.json' -File -ErrorAction SilentlyContinue)) {
+        Beat ('  ' + $tag + ': settings file ' + $sf.FullName + ' ' + $sf.Length + ' bytes, every line as it stands')
+        foreach ($l in (Get-Content $sf.FullName)) { Beat ('    ' + $tag + ' settings: ' + $l.Trim()) }
       }
     }
     $cfgDir = Join-Path $env:APPDATA 'Ryxo'
@@ -1113,6 +1114,22 @@ if (Has-Mode 'firstrun') {
   if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Where-Object { $_ -match '(?i)autostart|sign.?in|first.?run|run key|start with' } | Select-Object -Last 12)) { Beat ('    app log: ' + $l) } }
   $v2 = RunVal
   Beat ('  the Run entry at the end reads [' + $v2 + ']')
+  Beat '  --- what the Settings page says about start-with-Windows now that the entry is gone ---'
+  $sb = @(Get-MainElements) | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -match '(?i)^settings$' } | Select-Object -First 1
+  if ($sb) {
+    Beat ('  pressing [Settings] at ' + $sb.X + ',' + $sb.Y)
+    [DS]::Click(($sb.X + [int]($sb.W / 2)), ($sb.Y + [int]($sb.H / 2)))
+    Start-Sleep -Seconds 5
+    Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Milliseconds 600
+    $null = Shot 'fr-settings-after-removal'
+    $any = 0
+    foreach ($e in @(Get-MainElements)) {
+      if ($e.Name -and $e.Name -match '(?i)start ryxo|sign in|autostart|start with windows') { $any++; Beat ('    on the page: [' + ($e.Type -replace 'ControlType\.', '') + '] [' + (Clean-Name $e.Name) + '] at ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
+    }
+    if ($any -eq 0) { Beat '    the settings page shows nothing about start with Windows' }
+    $st = @(Get-MainElements) | Where-Object { $_.Type -match 'CheckBox|Toggle' } | ForEach-Object { $_.Name + ' @' + $_.X + ',' + $_.Y }
+    Beat ('    every checkbox or toggle on the page: ' + ($st -join ' | '))
+  } else { Beat '    no Settings button in the tree, so the page was not opened' }
   if ($v2) {
     Beat '  running that exact command line, to see what Windows would start at sign-in'
     foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
