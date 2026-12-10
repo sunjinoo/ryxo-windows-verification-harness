@@ -270,10 +270,28 @@ function Text-Width([string]$t, [int]$h) {
 }
 
 function Rail-Items($els, [int]$winL, [int]$winR) {
+  # The rail is a column of nav buttons down one edge, about 220 px wide. Counting every button as "the rail" made
+  # the band cover half the window on pages that draw their own buttons across the middle, and then the page's own
+  # labels were thrown away as rail - which read as "all the text hugs the left". So the column is picked out first:
+  # the largest group of edge-adjacent buttons of rail width that share an x. If no such column exists, every button
+  # is used, as before.
   $mid = $winL + [int](($winR - $winL) / 2)
   $items = @($els | Where-Object { $_.Type -match 'ToggleButton|Button' -and $_.W -gt 0 })
-  $left = @($items | Where-Object { ($_.X + [int]($_.W / 2)) -lt $mid })
-  $right = @($items | Where-Object { ($_.X + [int]($_.W / 2)) -ge $mid })
+  $edge = @($items | Where-Object { ($_.W -ge 150 -and $_.W -le 260) -and ((($_.X - $winL) -lt 340) -or (($winR - ($_.X + $_.W)) -lt 340)) })
+  $col = $items
+  if ($edge.Count -ge 6) {
+    $groups = @{}
+    foreach ($e in $edge) {
+      $k = [string]([int]([math]::Round($e.X / 10) * 10))
+      if (-not $groups.ContainsKey($k)) { $groups[$k] = @() }
+      $groups[$k] = $groups[$k] + $e
+    }
+    $bestKey = ''; $bestN = 0
+    foreach ($k in @($groups.Keys)) { if ($groups[$k].Count -gt $bestN) { $bestN = $groups[$k].Count; $bestKey = $k } }
+    if ($bestN -ge 6) { $col = @($groups[$bestKey]) }
+  }
+  $left = @($col | Where-Object { ($_.X + [int]($_.W / 2)) -lt $mid })
+  $right = @($col | Where-Object { ($_.X + [int]($_.W / 2)) -ge $mid })
   return @{ left = $left; right = $right }
 }
 
