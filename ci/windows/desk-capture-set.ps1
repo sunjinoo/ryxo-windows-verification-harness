@@ -751,6 +751,18 @@ foreach ($key in $keyList) {
       Beat ('    entries: ' + $ev.Count)
       foreach ($e in ($ev | Select-Object -First 10)) { Beat ('    ' + $e.TimeCreated.ToString('HH:mm:ss') + ' [' + $e.ProviderName + '] id ' + $e.Id + ' ' + (($e.Message -split "`n")[0])) }
     } catch { Beat ('    the event log could not be read: ' + $_.Exception.Message) }
+    if (Test-Path $appLog) {
+      $lastW = @(Get-Content $appLog | Where-Object { $_ -match 'for the widgets' }) | Select-Object -Last 1
+      if ($lastW) {
+        $mm = [regex]::Match($lastW, 'window (\d+)x(\d+) at desktop (\d+),(\d+) for the widgets')
+        if ($mm.Success) { Beat ('  the widget rectangle the app own log computed for this theme: ' + $mm.Groups[1].Value + 'x' + $mm.Groups[2].Value + ' at ' + $mm.Groups[3].Value + ',' + $mm.Groups[4].Value + '   (log line: ' + $lastW.Trim() + ')') }
+      }
+      $lastD = @(Get-Content $appLog | Where-Object { $_ -match 'for the dock' }) | Select-Object -Last 1
+      if ($lastD) {
+        $md = [regex]::Match($lastD, 'window (\d+)x(\d+) at desktop (\d+),(\d+) for the dock')
+        if ($md.Success) { Beat ('  the dock rectangle the app own log computed for this theme: ' + $md.Groups[1].Value + 'x' + $md.Groups[2].Value + ' at ' + $md.Groups[3].Value + ',' + $md.Groups[4].Value) }
+      }
+    }
     Beat '  the lines this build is being read for, counted over the whole log:'
     foreach ($pat in @('has no native window after 2000 ms', 'shown again, showing=', 'applied to the running layer in place', 'detached; desktop wallpaper is', 'RYXO Desktop Widgets shown', 'widget surface window was not found yet')) {
       $hit = @()
