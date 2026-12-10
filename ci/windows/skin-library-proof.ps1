@@ -453,7 +453,15 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
       Beat ('  card ' + $n + ' at scroll ' + $pct + '%: the number node ' + $c.W + 'x' + $c.H + ' at ' + $c.X + ',' + $c.Y + ', and the lines in its column:')
       foreach ($t in ($col | Select-Object -First 12)) { Beat ('    [' + $t.Name + '] at ' + $t.X + ',' + $t.Y + ' ' + $t.W + 'x' + $t.H) }
       # the button that belongs to this card: nearest centre x in the same column, below the number
-      $cands = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -gt $c.Y -and $_.Y -le ($c.Y + 520) -and [math]::Abs(($_.X + [int]($_.W / 2)) - $ccx) -le 200 })
+      $all = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -gt $c.Y -and $_.Y -le ($c.Y + 520) -and [math]::Abs(($_.X + [int]($_.W / 2)) - $ccx) -le 200 })
+      # a click only reaches the card if the button is inside the visible pane; a rectangle below the viewport is a
+      # scene coordinate the mouse cannot touch, so the page is scrolled further instead of clicking empty screen
+      $cands = @($all | Where-Object { $_.Y -ge $top -and ($_.Y + $_.H) -le $bottom })
+      if ($all.Count -gt 0 -and $cands.Count -eq 0) {
+        $b0 = $all | Select-Object -First 1
+        Beat ('    the Apply button for card ' + $n + ' is at ' + $b0.X + ',' + $b0.Y + ' ' + $b0.W + 'x' + $b0.H + ', below the visible pane (which ends at ' + $bottom + '), so this scroll position cannot click it; scrolling on')
+        continue
+      }
       if ($cands.Count -eq 0) {
         Beat ('    no Apply button in this card''s column at scroll ' + $pct + '%')
         continue
