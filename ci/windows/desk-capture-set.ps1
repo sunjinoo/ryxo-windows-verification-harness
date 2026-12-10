@@ -31,6 +31,7 @@ param(
   [switch]$Watch,
   [string]$TraySwitch = '0',
   [switch]$SafeProbe,
+  [string]$ThemeChange = '',
   [switch]$TrayExit
 )
 $ErrorActionPreference = 'Continue'
@@ -676,6 +677,67 @@ if ([int]$TraySwitch -gt 0) {
     foreach ($l in @(Get-Content $appLog -Tail 45)) { Beat ('    ' + $l) }
   }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
+if ($ThemeChange -ne '') {
+  $target = $ThemeChange.Trim().PadLeft(2, '0')
+  $from = (@($keyList)[0]).Trim().PadLeft(2, '0')
+  Beat ('X0: change the theme on the running app, from ' + $from + ' to ' + $target + ', from the Themes grid')
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1500
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=' + $from
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '" --nav=themes')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  the app window is up after ' + $t + ' s: ' + [bool]$aw)
+  if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
+  $lw = @(Layer-Windows); $w = 0
+  while ($w -lt 40 -and $lw[0] -eq '') { Start-Sleep -Seconds 1; $w++; $lw = @(Layer-Windows) }
+  $wp0 = Wallpaper-Now
+  $h0 = 'none'; if ($wp0 -and (Test-Path $wp0)) { $h0 = (Get-FileHash -Algorithm SHA256 -Path $wp0).Hash.Substring(0, 16) }
+  Beat ('  the layer before the change: dock [' + $lw[0] + '] widgets [' + $lw[1] + '], wallpaper [' + $wp0 + '] hash ' + $h0)
+  Start-Sleep -Seconds 6
+  $card = $null
+  for ($i = 0; $i -lt 40 -and ($null -eq $card); $i++) {
+    foreach ($e in @(Get-MainElements)) {
+      if ($e.Name -and ($e.Name -match ('^\s*' + [int]$target + '\.\s*(.+)$')) -and $e.Y -gt 60 -and (($e.Y + $e.H) -lt 700) -and $e.W -gt 40) { $card = $e; break }
+    }
+    if ($null -eq $card) { [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 700 }
+  }
+  if ($null -eq $card) {
+    Beat ('  the card for ' + $target + ' was not found in the grid, so no change was made')
+    Beat 'done'
+    return
+  }
+  Beat ('  the card: [' + (Clean-Name $card.Name) + '] at ' + $card.X + ',' + $card.Y + ' ' + $card.W + 'x' + $card.H + ', clicking its centre')
+  [DS]::Click($card.X + [int]($card.W / 2), $card.Y + [int]($card.H / 2))
+  Start-Sleep -Seconds 10
+  $lw2 = @(Layer-Windows)
+  $wp1 = Wallpaper-Now
+  $h1 = 'none'; if ($wp1 -and (Test-Path $wp1)) { $h1 = (Get-FileHash -Algorithm SHA256 -Path $wp1).Hash.Substring(0, 16) }
+  Beat ('  10 s after the click: app pid(s) [' + ((App-Pids) -join ',') + ']; dock [' + $lw2[0] + '] widgets [' + $lw2[1] + ']')
+  Beat ('  the wallpaper after the change: [' + $wp1 + '] hash ' + $h1 + ' (before: hash ' + $h0 + ')')
+  Beat ('  same dock hwnd as before: ' + (($lw2[0].Split(' ')[0]) -eq ($lw[0].Split(' ')[0])) + '; same widget hwnd as before: ' + (($lw2[1].Split(' ')[0]) -eq ($lw[1].Split(' ')[0])))
+  Beat '  the lines this build is being read for, counted over the whole log:'
+  foreach ($pat in @('applied to the running layer in place', 'no window was closed', 'detached; desktop wallpaper is', 'RYXO Desktop Widgets shown', 'has no native window after 2000 ms', 'shown again, showing=')) {
+    $hit = @()
+    if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') }) }
+    Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
+    foreach ($l in ($hit | Select-Object -Last 4)) { Beat ('      ' + $l) }
+  }
+  if (Test-Path $appLog) {
+    $lastW = @(Get-Content $appLog | Where-Object { $_ -match 'for the widgets' }) | Select-Object -Last 1
+    if ($lastW) { Beat ('  the widget rectangle the app own log computed last: ' + $lastW.Trim()) }
+  }
+  Beat '  the app log tail, unedited:'
+  if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog -Tail 40)) { Beat ('    ' + $l) } }
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Seconds 1
+  $null = Shot ('theme-change-' + $from + '-to-' + $target)
+  Beat ('  captured theme-change-' + $from + '-to-' + $target + '.png')
   Beat 'done'
   return
 }
