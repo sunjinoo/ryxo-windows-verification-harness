@@ -33,6 +33,7 @@ param(
   [switch]$SafeProbe,
   [string]$ThemeChange = '',
   [switch]$MarkerScan,
+  [switch]$MinimizeShot,
   [switch]$TrayExit
 )
 $ErrorActionPreference = 'Continue'
@@ -689,6 +690,48 @@ if ([int]$TraySwitch -gt 0) {
     foreach ($l in @(Get-Content $appLog -Tail 45)) { Beat ('    ' + $l) }
   }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
+if ($MinimizeShot) {
+  Add-Type -Namespace RyxoProof -Name WinShow -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+'@ -ErrorAction SilentlyContinue
+  Beat 'N0: minimise the main window instead of closing it, and shoot while the layer is up'
+  foreach ($key in $keyList) {
+    $k = $key.Trim().PadLeft(2, '0')
+    $null = Start-Theme $k
+    $aw = ''; $t = 0
+    while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+    Beat ('  theme ' + $k + ': the app window is up after ' + $t + ' s: ' + [bool]$aw)
+    $lw = @(Layer-Windows); $w = 0
+    while ($w -lt 30 -and $lw[0] -eq '') { Start-Sleep -Milliseconds 500; $w++; $lw = @(Layer-Windows) }
+    Beat ('  theme ' + $k + ': the layer as soon as it is seen: dock [' + $lw[0] + '] widgets [' + $lw[1] + '], wallpaper [' + (Wallpaper-Now) + ']')
+    $h = Get-MainWindowHwnd
+    if ($h -ne 0) { $null = [RyxoProof.WinShow]::ShowWindow([IntPtr]$h, 6); Beat ('  theme ' + $k + ': minimised the main window hwnd ' + $h + ' (ShowWindow SW_MINIMIZE), visible now: ' + [RyxoProof.WinShow]::IsWindowVisible([IntPtr]$h)) }
+    else { Beat ('  theme ' + $k + ': there was no main window to minimise') }
+    Start-Sleep -Seconds 3
+    $lw2 = @(Layer-Windows)
+    Beat ('  theme ' + $k + ': the layer 3 s after the minimise: dock [' + $lw2[0] + '] widgets [' + $lw2[1] + ']')
+    Hide-RunnerConsole
+    Dismiss-OSDialogs
+    Start-Sleep -Seconds 1
+    $lw3 = @(Layer-Windows)
+    Beat ('  theme ' + $k + ': the layer at the moment of the shot: dock [' + $lw3[0] + '] widgets [' + $lw3[1] + ']')
+    $null = Shot ('minimised-' + $k)
+    Beat ('  captured minimised-' + $k + '.png')
+    if (Test-Path $appLog) {
+      $tail = @(Get-Content $appLog -Tail 25)
+      Beat '  the app log tail at the shot:'
+      foreach ($l in $tail) { Beat ('    ' + $l) }
+      foreach ($pat in @('detached; desktop wallpaper is', 'appeared late and was placed', 'was not found yet')) {
+        $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') })
+        Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s) so far')
+      }
+    }
+  }
   Beat 'done'
   return
 }
