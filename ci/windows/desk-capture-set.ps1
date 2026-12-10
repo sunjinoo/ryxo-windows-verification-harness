@@ -1245,6 +1245,73 @@ if (Has-Mode 'themenames') {
   return
 }
 
+if (Has-Mode 'griddrag') {
+  Beat 'GD0: drag the grid scrollbar by pointer at x = width - 14, the way you described, and read the cards afterwards'
+  Add-Type -Namespace RyxoProof -Name WinDrag -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);
+public static void DragPath(int x1, int y1, int x2, int y2) {
+  SetCursorPos(x1, y1); System.Threading.Thread.Sleep(150);
+  mouse_event(0x0002, 0, 0, 0, 0);
+  int steps = 24;
+  for (int i = 1; i <= steps; i++) {
+    int x = x1 + (x2 - x1) * i / steps;
+    int y = y1 + (y2 - y1) * i / steps;
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(35);
+  }
+  mouse_event(0x0004, 0, 0, 0, 0);
+}
+'@ -ErrorAction SilentlyContinue
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1500
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=themes"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  window up after ' + $t + ' s: ' + [bool]$aw)
+  if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
+  Start-Sleep -Seconds 8
+  foreach ($e in @(Get-MainElements)) {
+    if ($e.Type -match 'Button' -and $e.Name -and ($e.Name.Trim() -eq 'Change theme')) { [DS]::Click($e.X + [int]($e.W / 2), $e.Y + [int]($e.H / 2)); break }
+  }
+  Start-Sleep -Seconds 5
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Milliseconds 800
+  function Cards {
+    $ids = @()
+    foreach ($e in @(Get-MainElements)) {
+      if (-not $e.Name) { continue }
+      $m = [regex]::Match($e.Name.Trim(), '^(\d{1,3})\.\s')
+      if ($m.Success) { $ids += [int]$m.Groups[1].Value }
+    }
+    return @($ids | Sort-Object -Unique)
+  }
+  $before = @(Cards)
+  Beat ('  cards on screen before the drag: ' + $before.Count + ' of them, first ' + $before[0] + ', last ' + $before[-1])
+  $null = Shot 'drag-before'
+  $w = [System.Windows.Forms.SystemInformation]::VirtualScreen.Width
+  Beat ('  dragging at x = ' + ($w - 14) + ' (width - 14) from y=170 to y=735')
+  [RyxoProof.WinDrag]::DragPath(($w - 14), 170, ($w - 14), 735)
+  Start-Sleep -Seconds 3
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Milliseconds 600
+  $null = Shot 'drag-after'
+  $after = @(Cards)
+  Beat ('  cards on screen after the drag: ' + $after.Count + ' of them, first ' + $after[0] + ', last ' + $after[-1])
+  Beat ('  the last four ids seen: ' + (($after | Select-Object -Last 4) -join ', '))
+  Beat ('  ids 297, 298, 299, 300 present after the drag: ' + ((297 -in $after) -and (298 -in $after) -and (299 -in $after) -and (300 -in $after)))
+  Beat ('  any element named scrollbar or thumb: ' + (@(Get-MainElements | Where-Object { $_.Name -and $_.Name -match '(?i)scroll|thumb' }).Count))
+  $sc = @()
+  if (Test-Path $appLog) { $sc = @(Get-Content $appLog | Where-Object { $_ -match '(?i)scroll' } | Select-Object -Last 6) }
+  Beat ('  the app own lines that mention scrolling: ' + $sc.Count)
+  foreach ($l in $sc) { Beat ('    ' + $l) }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if ($Flicker -or (Has-Mode 'flicker')) {
   Beat 'F0: five theme changes with the layer up, and what the screen shows at each moment'
   $from = '89'
