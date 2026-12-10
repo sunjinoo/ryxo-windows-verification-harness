@@ -538,19 +538,25 @@ if ($Shard -ne '') {
     's4' = @(181..240)
     's5' = @(241..300)
   }
-  if ($map.ContainsKey($Shard)) { $keyList = @($map[$Shard] | ForEach-Object { [string]$_ }) } else { $keyList = @() }
-  if ($Shard -eq 'keys') { $keyList = @() }
-  Beat ('C0: shard [' + $Shard + '] read inside the script as ' + $keyList.Count + ' key(s): ' + ($keyList -join ' '))
-  if ($keyList.Count -eq 0 -and $Shard -ne 'keys') { Beat '  that shard name is not defined in this script, so nothing was launched'; Beat 'done'; return }
-  $raw = ''
-  if ($Shard -eq 'keys') { $raw = [string]$Keys }
+  if ($Shard -eq 'keys') {
+    $raw = [string]$Keys
+    Beat ('C0: shard [keys], so the key list is the -Keys value: [' + $raw + ']')
+  } elseif ($map.ContainsKey($Shard)) {
+    $raw = (@($map[$Shard] | ForEach-Object { [string]$_ }) -join ',')
+    Beat ('C0: shard [' + $Shard + '] is the range ' + $raw)
+  } else {
+    Beat ('C0: shard [' + $Shard + '] is not defined in this script (pilot, s1..s5, keys), so nothing was launched')
+    Beat 'done'
+    return
+  }
 } else {
-$raw = [string]$Keys
+  $raw = [string]$Keys
+}
 $keyList = @()
 $seps = [char[]]@(',', ';', ' ', "`t", "`r", "`n")
 foreach ($part in $raw.Split($seps, [System.StringSplitOptions]::RemoveEmptyEntries)) { $t = $part.Trim(); if ($t -ne '') { $keyList = $keyList + $t } }
-Beat ('C0: the key list arrived as [' + $raw + '] (' + $raw.Length + ' characters), read as ' + $keyList.Count + ' key(s): ' + ($keyList -join ' | '))
-}
+Beat ('C0: the key list is [' + $raw + '] (' + $raw.Length + ' characters), read as ' + $keyList.Count + ' key(s): ' + ($keyList -join ' | '))
+if ($keyList.Count -eq 0) { Beat '  no keys, so nothing was launched'; Beat 'done'; return }
 Beat ('  the Windows wallpaper before anything starts: [' + (Wallpaper-Now) + ']')
 $records = @()
 foreach ($key in $keyList) {
