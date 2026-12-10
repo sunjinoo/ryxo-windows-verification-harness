@@ -360,8 +360,21 @@ function Close-MainWindow {
   if ($h -eq 0) { return $false }
   $q = @([DS]::Windows() | Where-Object { $_.Split('|')[0] -eq [string]$h }) | Select-Object -First 1
   if ($q) { $mpid = [int]$q.Split('|')[1]; $pr = Get-Process -Id $mpid -ErrorAction SilentlyContinue; if ($pr) { $null = $pr.CloseMainWindow() } }
-  Start-Sleep -Seconds 4
-  return $true
+  for ($i = 0; $i -lt 12; $i++) {
+    Start-Sleep -Seconds 1
+    if ((Get-MainWindowHwnd) -eq 0) { Beat ('    the main window left the screen after ' + ($i + 1) + ' s'); return $true }
+  }
+  $r = @([DS]::Windows() | Where-Object { $_.Split('|')[0] -eq [string]$h }) | Select-Object -First 1
+  if ($r) {
+    $rect = $r.Split('|')[4]
+    $parts = $rect -split ','
+    $x = [int]$parts[2] - 18; $y = [int]$parts[1] + 14
+    Beat ('    the main window was still there, clicking its close box at ' + $x + ',' + $y)
+    [DS]::Click($x, $y)
+    for ($i = 0; $i -lt 12; $i++) { Start-Sleep -Seconds 1; if ((Get-MainWindowHwnd) -eq 0) { Beat ('    the main window left the screen after the close box, ' + ($i + 1) + ' s'); return $true } }
+  }
+  Beat '    the main window is still on screen; the capture will show it'
+  return $false
 }
 
 if ($Keys -eq 'index') {
@@ -418,15 +431,20 @@ foreach ($key in $keys) {
   if ($wpNow -and (Test-Path $wpNow)) { $hash = (Get-FileHash -Algorithm SHA256 -Path $wpNow).Hash.Substring(0, 16) }
   $lw = @(Layer-Windows)
   if (-not $ok) { Beat ('  ' + $k + ': NOT CAPTURED after ' + $w + ' s, wallpaper [' + $wpNow + '], dock [' + $lw[0] + '], widgets [' + $lw[1] + ']'); $records += ($k + ' NOT CAPTURED ' + $wpNow); continue }
-  $null = Close-MainWindow
+  $closed = Close-MainWindow
   Dismiss-Boxes
   Start-Sleep -Seconds 2
+  $mainLeft = ((Get-MainWindowHwnd) -eq 0)
   $shot = 'theme-' + $Edition + '-' + $k + '.png'
   Shot $shot
   $lw = @(Layer-Windows)
+  $layer = 'no'
+  if ($lw[0] -ne '' -or $lw[1] -ne '') { $layer = 'yes' }
+  if (-not $mainLeft) { Beat ('  WARNING: the app window was still on screen when ' + $k + ' was captured') }
+  if ($layer -eq 'no') { Beat ('  WARNING: ' + $k + ' was captured with no layer window') }
   $el = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
   Beat ('  ' + $k + ': captured ' + $shot + ' in ' + $el + ' s; wallpaper [' + $wpNow + '] hash ' + $hash + '; dock [' + $lw[0] + ']; widgets [' + $lw[1] + ']')
-  $records += ($k + ' VERIFIED ' + $shot + ' ' + $wpNow + ' ' + $hash + ' dock[' + $lw[0] + '] widgets[' + $lw[1] + ']')
+  $records += ($k + ' VERIFIED ' + $shot + ' ' + $wpNow + ' ' + $hash + ' layer=' + $layer + ' mainclosed=' + $mainLeft + ' dock[' + $lw[0] + '] widgets[' + $lw[1] + ']')
 }
 $rec = Join-Path $OutDir ('capture-record-' + $Edition + '.txt')
 Set-Content -Path $rec -Value $records
