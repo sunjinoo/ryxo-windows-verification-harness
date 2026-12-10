@@ -1218,7 +1218,7 @@ if (Has-Mode 'aigeom') {
   Beat ('  step 4: can the field be clicked where it is: ' + $visible)
   if ($visible) {
     Beat ('  typing into the field at ' + ($p.X + 300) + ',' + ($p.Y + 8))
-    [DS]::Click(($p.X + 300), ($p.Y + 8)); Start-Sleep -Milliseconds 900
+    [DS]::Click(($p.X + [int]($p.W / 2)), ($p.Y + [int]($p.H / 2))); Start-Sleep -Milliseconds 900
     $q = 'What is this desktop for?'
     foreach ($ch in $q.ToCharArray()) { [System.Windows.Forms.SendKeys]::SendWait([string]$ch); Start-Sleep -Milliseconds 45 }
     Start-Sleep -Milliseconds 900
@@ -1571,9 +1571,10 @@ if (Has-Mode 'aiboth') {
     $els = @(Get-MainElements)
     $prompt = $els | Where-Object { $_.Name -and $_.Name.Trim() -match '(?i)^type a question' } | Select-Object -First 1
     if (-not $prompt) { Beat ('  ' + $tag + ': no "Type a question" prompt in the tree, so the field was not found'); return }
-    Beat ('  ' + $tag + ': the prompt text is at ' + $prompt.X + ',' + $prompt.Y + '; clicking at ' + ($prompt.X + 300) + ',' + ($prompt.Y + 8))
+    $cx = $prompt.X + [int]($prompt.W / 2); $cy = $prompt.Y + [int]($prompt.H / 2)
+    Beat ('  ' + $tag + ': the prompt text is at ' + $prompt.X + ',' + $prompt.Y + ' ' + $prompt.W + 'x' + $prompt.H + '; clicking its own centre at ' + $cx + ',' + $cy)
     $null = Shot ('ab-' + $tag + '-before')
-    [DS]::Click($prompt.X + 300, $prompt.Y + 8)
+    [DS]::Click($cx, $cy)
     Start-Sleep -Milliseconds 900
     $q = 'What is this desktop for?'
     foreach ($ch in $q.ToCharArray()) { [System.Windows.Forms.SendKeys]::SendWait([string]$ch); Start-Sleep -Milliseconds 45 }
@@ -1581,6 +1582,15 @@ if (Has-Mode 'aiboth') {
     $null = Shot ('ab-' + $tag + '-after-typing')
     $typed = @(Get-MainElements) | Where-Object { $_.Name -and $_.Name -match 'desktop for' } | Select-Object -First 1
     Beat ('  ' + $tag + ': the typed text is in the tree after typing: ' + [bool]$typed + $(if ($typed) { ' [' + $typed.Name + ']' } else { '' }))
+    if (-not $typed) {
+      Beat ('  ' + $tag + ': the characters did not land, so clicking the field centre once more and typing again')
+      [DS]::Click($cx, $cy); Start-Sleep -Milliseconds 700
+      foreach ($ch in $q.ToCharArray()) { [System.Windows.Forms.SendKeys]::SendWait([string]$ch); Start-Sleep -Milliseconds 45 }
+      Start-Sleep -Milliseconds 900
+      $null = Shot ('ab-' + $tag + '-after-typing-2')
+      $typed = @(Get-MainElements) | Where-Object { $_.Name -and $_.Name -match 'desktop for' } | Select-Object -First 1
+      Beat ('  ' + $tag + ': after the second attempt the typed text is in the tree: ' + [bool]$typed)
+    }
     $send = @(Get-MainElements) | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -match '(?i)^send$|^إرسال$' } | Select-Object -First 1
     if ($send) { Beat ('  ' + $tag + ': pressing [Send] at ' + $send.X + ',' + $send.Y); [DS]::Click($send.X + [int]($send.W / 2), $send.Y + [int]($send.H / 2)) }
     else { Beat ('  ' + $tag + ': no Send button, pressing Enter'); [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
