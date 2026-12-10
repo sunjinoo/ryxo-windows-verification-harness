@@ -598,6 +598,12 @@ if ([int]$TraySwitch -gt 0) {
     Start-Sleep -Seconds 3
     Beat ('  settings right after the kill: ' + (SafeFlag))
     Beat ('  the app pid(s) after the kill: [' + ((App-Pids) -join ',') + ']')
+    $markerPath = Join-Path $cfg 'last-run-crashed'
+    $ms = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    [System.IO.File]::WriteAllText($markerPath, [string]$ms, (New-Object System.Text.UTF8Encoding($false)))
+    Beat ('  placed the crash marker at ' + $markerPath + ': ' + (Get-Item $markerPath).Length + ' bytes, content ' + $ms)
+    Beat ('  the marker is there before the launch: ' + (Test-Path $markerPath))
+    Beat ('  the settings the next start will read: ' + (SafeFlag))
   }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   Start-Sleep -Milliseconds 1200
@@ -671,6 +677,11 @@ if ([int]$TraySwitch -gt 0) {
     Beat ('  every key name in the settings file: ' + ($keys -join ', '))
   } else { Beat ('  there is no settings file at ' + $sf) }
   if (Test-Path $appLog) {
+    foreach ($pat in @('previous run did not exit cleanly', 'safe mode cleared', 'safe mode is on')) {
+      $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') })
+      Beat ('  [' + $pat + '] ' + $hit.Count + ' line(s)')
+      foreach ($l in $hit) { Beat ('    ' + $l) }
+    }
     $smAll = @(Get-Content $appLog | Where-Object { $_ -match '(?i)safe.?mode' })
     Beat ('  safe mode lines in the whole log: ' + $smAll.Count)
     foreach ($l in $smAll) { Beat ('    ' + $l) }
