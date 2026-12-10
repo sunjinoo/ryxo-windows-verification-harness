@@ -435,59 +435,157 @@ for ($pct = 0; $pct -le 100; $pct = $pct + 20) {
 }
 Beat ('  cards whose Preview was exercised: ' + $done.Count + ' (' + (($done.Keys | Sort-Object) -join ', ') + ')')
 
-Beat 'K7c: applying a named set of cards, one at a time, and reading the line the app writes for each'
+# ---- helpers for the behaviour record
+function Nav-Box([object[]]$els) {
+  $nav = @($els | Where-Object { $_.AutoId -match '^nav-' -and $_.W -gt 0 -and $_.H -gt 0 })
+  if ($nav.Count -eq 0) { return $null }
+  $x1 = ($nav | Measure-Object X -Minimum).Minimum
+  $y1 = ($nav | Measure-Object Y -Minimum).Minimum
+  $x2 = ($nav | ForEach-Object { $_.X + $_.W } | Measure-Object -Maximum).Maximum
+  $y2 = ($nav | ForEach-Object { $_.Y + $_.H } | Measure-Object -Maximum).Maximum
+  $vertical = (($x2 - $x1) -lt ($y2 - $y1))
+  return [ordered]@{ count = $nav.Count; box = ("" + $x1 + "," + $y1 + " to " + $x2 + "," + $y2); width = ($x2 - $x1); height = ($y2 - $y1); layout = $(if ($vertical) { 'a column' } else { 'a row' }) }
+}
+
+function Colours([string]$png, [int]$x, [int]$y, [int]$w, [int]$h) {
+  $out = @()
+  try {
+    $bmp = [System.Drawing.Bitmap]::FromFile($png)
+    $counts = @{}
+    for ($px = $x; $px -lt ($x + $w) -and $px -lt $bmp.Width; $px = $px + 6) {
+      for ($py = $y; $py -lt ($y + $h) -and $py -lt $bmp.Height; $py = $py + 6) {
+        $c = $bmp.GetPixel($px, $py)
+        $k = '' + $c.R + ',' + $c.G + ',' + $c.B
+        if ($counts.ContainsKey($k)) { $counts[$k] = $counts[$k] + 1 } else { $counts[$k] = 1 }
+      }
+    }
+    $bmp.Dispose()
+    $out = @($counts.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 6 | ForEach-Object { $_.Key + ' (' + $_.Value + ' samples)' })
+  } catch { $out = @('the screenshot could not be read: ' + $_.Exception.Message) }
+  return $out
+}
+
+function Digits([object[]]$els) {
+  $t = @($els | Where-Object { $_.Type -match 'Text|Label' -and $_.Name -match '^[0-9][0-9.,: /%GBMB]*$' -and $_.Name.Trim().Length -ge 4 -and $_.W -gt 0 })
+  if ($t.Count -eq 0) { return $null }
+  $adv = @($t | ForEach-Object { [math]::Round($_.W / $_.Name.Trim().Length, 2) })
+  $mean = ($adv | Measure-Object -Average).Average
+  $var = 0; foreach ($a in $adv) { $var = $var + [math]::Pow(($a - $mean), 2) }
+  $sd = [math]::Sqrt($var / $adv.Count)
+  return [ordered]@{ samples = $t.Count; mean_advance = [math]::Round($mean, 2); sd = [math]::Round($sd, 2); examples = @($t | Select-Object -First 4 | ForEach-Object { '[' + $_.Name + '] ' + $_.W + ' px' }) }
+}
+
+function Skin-Css([string]$jarPath, [string]$skinId, [string]$outDir) {
+  $res = @()
+  try {
+    $z = [System.IO.Compression.ZipFile]::OpenRead($jarPath)
+    $hits = @($z.Entries | Where-Object { $_.FullName -match ('(?i)(' + [regex]::Escape($skinId) + ')\.(css|properties|json|txt)$') })
+    if ($hits.Count -eq 0) { $hits = @($z.Entries | Where-Object { $_.FullName -match ('(?i)' + [regex]::Escape($skinId)) }) }
+    $res += ('  stylesheet entries in the jar for [' + $skinId + ']: ' + $hits.Count)
+    foreach ($h in ($hits | Select-Object -First 3)) {
+      $res += ('    ' + $h.FullName + '  ' + $h.Length + ' bytes')
+      if ($h.Length -lt 400000) {
+        $sr = New-Object System.IO.StreamReader($h.Open())
+        $txt = $sr.ReadToEnd(); $sr.Close()
+        $dest = Join-Path $outDir ('skin-' + $skinId + '-' + (Split-Path $h.FullName -Leaf))
+        Set-Content -Path $dest -Value $txt -Encoding utf8
+        $res += ('    saved to ' + $dest)
+        foreach ($l in ($txt -split "`r?`n" | Where-Object { $_ -match '(?i)font-family|background-color|-fx-base|-fx-text|border-radius|background-radius|border-width|-fx-border-color' } | Select-Object -First 25)) {
+          $res += ('    css: ' + $l.Trim())
+        }
+      }
+    }
+    $z.Dispose()
+  } catch { $res += ('  the jar could not be read for [' + $skinId + ']: ' + $_.Exception.Message) }
+  return $res
+}
+
+Beat 'K7c: applying a named set of cards, one at a time, with the behaviour before and after each apply'
 if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
   $want = @($ApplyCards -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
   Beat ('  the cards asked for: ' + ($want -join ', '))
   $applied = @{}
   foreach ($n in $want) {
-    # phase 1: find the card's number on screen, and the button that belongs to its column
-    $colx = $null; $btn = $null; $pct0 = $null
+    $colx = $null; $btn = $null; $pct0 = $null; $cardLines = @()
     for ($pct = 0; $pct -le 100 -and -not $colx; $pct = $pct + 10) {
       if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct) } catch { }; Start-Sleep -Seconds 2 }
       $els = @(Get-Elements)
       $c = @($els | Where-Object { $_.Name -eq $n -and $_.W -le 24 -and $_.Y -ge ($top + 60) -and $_.Y -le ($bottom - 60) }) | Select-Object -First 1
       if (-not $c) { continue }
       $ccx = $c.X + [int]($c.W / 2)
-      $col = @($els | Where-Object { $_.Type -match 'Text|Label' -and $_.Name.Trim() -ne '' -and [math]::Abs(($_.X + [int]($_.W / 2)) - $ccx) -le 190 -and $_.Y -ge ($c.Y - 30) -and $_.Y -le ($c.Y + 520) })
+      $cardLines = @($els | Where-Object { $_.Type -match 'Text|Label' -and $_.Name.Trim() -ne '' -and [math]::Abs(($_.X + [int]($_.W / 2)) - $ccx) -le 190 -and $_.Y -ge ($c.Y - 30) -and $_.Y -le ($c.Y + 520) } | Select-Object -First 14)
       Beat ('  card ' + $n + ' at scroll ' + $pct + '%: the number node ' + $c.W + 'x' + $c.H + ' at ' + $c.X + ',' + $c.Y + ', and the lines in its column:')
-      foreach ($t in ($col | Select-Object -First 12)) { Beat ('    [' + $t.Name + '] at ' + $t.X + ',' + $t.Y + ' ' + $t.W + 'x' + $t.H) }
+      foreach ($t in $cardLines) { Beat ('    [' + $t.Name + '] at ' + $t.X + ',' + $t.Y + ' ' + $t.W + 'x' + $t.H) }
       $b1 = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and [math]::Abs(($_.X + [int]($_.W / 2)) - $ccx) -le 200 }) | Sort-Object { [math]::Abs(($_.X + [int]($_.W / 2)) - $ccx) } | Select-Object -First 1
       if (-not $b1) { Beat ('    no Apply button in this card''s column at scroll ' + $pct + '%'); continue }
       $colx = $ccx; $btn = $b1; $pct0 = $pct
     }
     if (-not $btn) { Beat ('  card ' + $n + ': never came on screen with an Apply button in its own column, so nothing was clicked for it'); continue }
-    # phase 2: scroll in small steps until that button is inside the visible pane, then click it
-    $pct = $pct0
-    $guard = 0
+    $pct = $pct0; $guard = 0
     while ($btn -and ($btn.Y -lt $top -or ($btn.Y + $btn.H) -gt $bottom) -and $pct -lt 100 -and $guard -lt 25) {
-      $pct = [math]::Min(100, $pct + 3)
-      $guard++
+      $pct = [math]::Min(100, $pct + 3); $guard++
       if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct) } catch { }; Start-Sleep -Seconds 1 }
       $els2 = @(Get-Elements)
       $btn = @($els2 | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Select-Object -First 1
     }
     if (-not $btn -or $btn.Y -lt $top -or ($btn.Y + $btn.H) -gt $bottom) {
-      Beat ('  card ' + $n + ': its Apply button could not be brought inside the visible pane (pane ' + $top + '..' + $bottom + '); nothing was clicked')
+      Beat ('  card ' + $n + ': its Apply button could not be brought inside the window (' + $left + ',' + $top + ' to ' + $right + ',' + $bottom + '); nothing was clicked')
       continue
     }
+    # ---- the state before the click
+    $elsB = @(Get-Elements)
+    $navB = Nav-Box $elsB
+    if (-not $navB) { $navB = [ordered]@{ count = 0; box = 'none exposed'; width = 0; height = 0; layout = 'unknown' } }
+    $digB = Digits $elsB
+    Shot ('theme-' + $n + '-before.png')
+    $colB = Colours (Join-Path $OutDir ('theme-' + $n + '-before.png')) $left $top ($right - $left) ($bottom - $top)
+    Beat ('  before [' + $n + ']: rail/nav box ' + $navB.box + ' (' + $navB.count + ' items, ' + $navB.layout + ')')
+    Beat ('  before [' + $n + ']: the most common colours on screen: ' + ($colB -join '; '))
+    if ($digB) { Beat ('  before [' + $n + ']: digit advance mean ' + $digB.mean_advance + ' px, sd ' + $digB.sd + ' over ' + $digB.samples + ' strings') }
+    # ---- the click, and where it is
     $ax = $btn.X + [int]($btn.W / 2); $ay = $btn.Y + [int]($btn.H / 2)
-    Beat ('  card ' + $n + ': clicking Apply at ' + $ax + ',' + $ay + ' (button ' + $btn.W + 'x' + $btn.H + ' at ' + $btn.X + ',' + $btn.Y + ', centre x ' + $ax + ' against the column ' + $colx + ', scroll ' + $pct + '%)')
+    $inside = ($ax -ge $left -and $ax -le $right -and $ay -ge $top -and $ay -le $bottom)
+    Beat ('  card ' + $n + ': clicking Apply at ' + $ax + ',' + $ay + ' (button ' + $btn.W + 'x' + $btn.H + ' at ' + $btn.X + ',' + $btn.Y + ', column ' + $colx + ', scroll ' + $pct + '%)')
+    Beat ('  card ' + $n + ': the click point is inside the app window (' + $left + ',' + $top + ' to ' + $right + ',' + $bottom + '): ' + $inside + '; inside the button rectangle: ' + ($ax -ge $btn.X -and $ax -le ($btn.X + $btn.W) -and $ay -ge $btn.Y -and $ay -le ($btn.Y + $btn.H)))
     [DS]::Click($ax, $ay)
     Start-Sleep -Seconds 4
-    Shot ('skin-' + $Edition + '-applied-' + $n + '.png')
-    $applied[$n] = 1
+    Shot ('theme-' + $n + '-after.png')
+    $elsA = @(Get-Elements)
+    $navA = Nav-Box $elsA
+    if (-not $navA) { $navA = [ordered]@{ count = 0; box = 'none exposed'; width = 0; height = 0; layout = 'unknown' } }
+    $digA = Digits $elsA
+    $colA = Colours (Join-Path $OutDir ('theme-' + $n + '-after.png')) $left $top ($right - $left) ($bottom - $top)
+    Beat ('  after [' + $n + ']: rail/nav box ' + $navA.box + ' (' + $navA.count + ' items, ' + $navA.layout + ')')
+    Beat ('  after [' + $n + ']: the most common colours on screen: ' + ($colA -join '; '))
+    if ($digA) { Beat ('  after [' + $n + ']: digit advance mean ' + $digA.mean_advance + ' px, sd ' + $digA.sd + ' over ' + $digA.samples + ' strings') }
+    # ---- the app's own line, and the skin's own stylesheet
+    $idLine = ''; $lines = @()
     if (Test-Path $appLog) {
       $now3 = (Get-Item $appLog).Length
       if ($now3 -gt $prev) {
         $fs2 = [System.IO.File]::Open($appLog, 'Open', 'Read', 'ReadWrite'); $fs2.Position = $prev
         $sr2 = New-Object System.IO.StreamReader($fs2); $add2 = $sr2.ReadToEnd(); $sr2.Close(); $fs2.Close()
-        $ap = @($add2 -split "`r?`n" | Where-Object { $_.Trim() -ne '' -and $_ -match '(?i)skin|notification' })
-        if ($ap.Count -eq 0) { Beat '    the app log did not mention a skin after this click' }
-        foreach ($l in $ap) { Beat ('    added: ' + $l) }
+        $lines = @($add2 -split "`r?`n" | Where-Object { $_.Trim() -ne '' -and $_ -match '(?i)skin|notification' })
+        if ($lines.Count -eq 0) { Beat '    the app log did not mention a skin after this click' }
+        foreach ($l in $lines) { Beat ('    added: ' + $l) }
         $prev = $now3
       } else { Beat '    the app log did not change after this click' }
     }
+    $idLine = @($lines | Where-Object { $_ -match '(?i)application skin applied:\s*(\S+)' }) | Select-Object -First 1
+    $skinId = ''
+    if ($idLine -and $idLine -match '(?i)application skin applied:\s*(\S+)') { $skinId = $Matches[1] }
+    Beat ('  the skin id the app named: [' + $skinId + ']')
+    if ($skinId) { foreach ($l in (Skin-Css $jar $skinId $OutDir)) { Beat $l } }
+    $applied[$n] = 1
+    $rec = [ordered]@{
+      card = $n; skin_id = $skinId; applied_line = $idLine
+      click = [ordered]@{ x = $ax; y = $ay; inside_window = $inside; button = ("" + $btn.X + "," + $btn.Y + " " + $btn.W + "x" + $btn.H); scroll_percent = $pct }
+      before = [ordered]@{ nav = $navB; colours = $colB; digits = $digB; screenshot = ('theme-' + $n + '-before.png') }
+      after = [ordered]@{ nav = $navA; colours = $colA; digits = $digA; screenshot = ('theme-' + $n + '-after.png') }
+      card_lines = @($cardLines | ForEach-Object { $_.Name })
+      log_lines = $lines
+    }
+    $rec | ConvertTo-Json -Depth 8 | Set-Content -Path (Join-Path $OutDir ('theme-behaviour-' + $n + '.json')) -Encoding utf8
   }
   Beat ('  cards applied: ' + $applied.Count + ' of ' + $want.Count + ' (' + (($applied.Keys | Sort-Object) -join ', ') + ')')
   if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 0) } catch { }; Start-Sleep -Seconds 1 }
