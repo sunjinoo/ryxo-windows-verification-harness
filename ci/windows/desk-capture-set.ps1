@@ -1765,7 +1765,7 @@ if ($AiProbe -or (Has-Mode 'aiprobe')) {
     Beat ('  AI1: run the engine directly on [' + $model + ']')
     $out = Join-Path $env:RUNNER_TEMP 'ai-out.txt'
     $err = Join-Path $env:RUNNER_TEMP 'ai-err.txt'
-    $args = @('-m', $model, '-p', 'Say in one short sentence what this desktop is.', '-n', '24', '-t', '4')
+    $args = @('-m', ('"' + $model + '"'), '-p', '"Say in one short sentence what this desktop is."', '-n', '24', '-t', '4')
     Beat ('    command line: "' + $exe + '" ' + ($args -join ' '))
     $t0 = Get-Date
     $pr = $null
