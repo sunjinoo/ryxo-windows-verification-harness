@@ -65,6 +65,10 @@ on:
         description: 'yes - exit through the tray menu at the end and read the app log for safe mode'
         required: false
         default: 'no'
+      trayswitch:
+        description: 'seconds, or 0 - launch with --tray-exit-after=<seconds> and read the Exit restore path'
+        required: false
+        default: '0'
       shard:
         description: 'pilot, s1..s5 - the key list lives inside the capture script'
         required: false
@@ -372,7 +376,7 @@ jobs:
         timeout-minutes: 55
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/desk-capture-set.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen 1280x800 -Shard '${{ inputs.shard }}' -Keys '${{ inputs.themes }}' -Watch:('${{ inputs.watch }}' -eq 'yes') -TrayExit:('${{ inputs.trayexit }}' -eq 'yes')
+          ./ci/windows/desk-capture-set.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen 1280x800 -Shard '${{ inputs.shard }}' -Keys '${{ inputs.themes }}' -Watch:('${{ inputs.watch }}' -eq 'yes') -TrayExit:('${{ inputs.trayexit }}' -eq 'yes') -TraySwitch '${{ inputs.trayswitch }}'
 
       - name: 'The click path to a theme detail, and everything the Theme Studio page holds'
         if: ${{ inputs.job == 'clickpath' }}

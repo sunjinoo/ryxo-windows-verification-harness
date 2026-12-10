@@ -29,6 +29,7 @@ param(
   [string]$Keys = 'index',
   [string]$Shard = '',
   [switch]$Watch,
+  [string]$TraySwitch = '0',
   [switch]$TrayExit
 )
 $ErrorActionPreference = 'Continue'
@@ -558,6 +559,70 @@ foreach ($part in $raw.Split($seps, [System.StringSplitOptions]::RemoveEmptyEntr
 Beat ('C0: the key list is [' + $raw + '] (' + $raw.Length + ' characters), read as ' + $keyList.Count + ' key(s): ' + ($keyList -join ' | '))
 if ($keyList.Count -eq 0) { Beat '  no keys, so nothing was launched'; Beat 'done'; return }
 Beat ('  the Windows wallpaper before anything starts: [' + (Wallpaper-Now) + ']')
+
+if ([int]$TraySwitch -gt 0) {
+  $secs = [int]$TraySwitch
+  $k = (@($keyList)[0]).Trim().PadLeft(2, '0')
+  $before = Wallpaper-Now
+  $beforeHash = 'none'
+  if ($before -and (Test-Path $before)) { $beforeHash = (Get-FileHash -Algorithm SHA256 -Path $before).Hash.Substring(0, 16) }
+  Beat ('T0: tray exit switch run, theme ' + $k + ', launched with --tray-exit-after=' + $secs)
+  Beat ('  the wallpaper before the app started: [' + $before + '] hash ' + $beforeHash)
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1200
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=' + $k
+  $argline = '"' + $cmd + '" --tray-exit-after=' + $secs
+  Beat ('  the command line handed to the launcher: ' + $argline)
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $argline) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  the app window is up after ' + $t + ' s: ' + [bool]$aw)
+  $lw = @(Layer-Windows); $w = 0
+  while ($w -lt 40 -and $lw[0] -eq '') { Start-Sleep -Seconds 1; $w++; $lw = @(Layer-Windows) }
+  Beat ('  the layer before the switch fires: dock [' + $lw[0] + '] widgets [' + $lw[1] + '], wallpaper [' + (Wallpaper-Now) + ']')
+  $t0 = Get-Date
+  $fired = $false
+  while (((Get-Date) - $t0).TotalSeconds -lt ($secs + 12)) {
+    Start-Sleep -Seconds 1
+    if ((-not $fired) -and (Test-Path $appLog)) { $fired = [bool](@(Get-Content $appLog | Where-Object { $_ -match 'tray exit switch' }).Count) }
+  }
+  $ap = App-Pids
+  $alive = @($ap | Where-Object { $null -ne (Get-Process -Id $_ -ErrorAction SilentlyContinue) })
+  Beat ('  ' + ($secs + 12) + ' s after the launch: app pid(s) [' + ($ap -join ',') + '], still running [' + ($alive -join ',') + ']')
+  $lw = @(Layer-Windows)
+  Beat ('  the layer now: dock [' + $lw[0] + '] widgets [' + $lw[1] + ']')
+  $after = Wallpaper-Now
+  $afterHash = 'none'
+  if ($after -and (Test-Path $after)) { $afterHash = (Get-FileHash -Algorithm SHA256 -Path $after).Hash.Substring(0, 16) }
+  Beat ('  the wallpaper now: [' + $after + '] hash ' + $afterHash)
+  Beat ('  the wallpaper is back to the machine own: ' + ($after -eq $before))
+  $titles = @()
+  foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ($q[3] -match 'Ryxo') { $titles = $titles + ($q[3] + ' pid ' + $q[1] + ' ' + $q[4]) } }
+  Beat ('  windows named for Ryxo now: ' + ($titles -join ' | '))
+  Beat '  the app log tail, unedited:'
+  if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog -Tail 60)) { Beat ('    ' + $l) } } else { Beat '    there is no app log' }
+  if (Test-Path $appLog) {
+    $sw = @(Get-Content $appLog | Where-Object { $_ -match 'tray exit switch' })
+    Beat ('  lines matching tray exit switch: ' + $sw.Count)
+    foreach ($l in $sw) { Beat ('    ' + $l) }
+    $sm = @(Get-Content $appLog | Where-Object { $_ -match '(?i)safe.?mode' })
+    Beat ('  lines matching safe mode: ' + $sm.Count)
+    foreach ($l in $sm) { Beat ('    ' + $l) }
+  }
+  Beat '  the Windows event log, Application, errors and criticals in the last 10 minutes:'
+  try {
+    $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-10); Level = 1, 2 } -ErrorAction Stop)
+    Beat ('    entries: ' + $ev.Count)
+    foreach ($e in ($ev | Select-Object -First 10)) { Beat ('    ' + $e.TimeCreated.ToString('HH:mm:ss') + ' [' + $e.ProviderName + '] id ' + $e.Id + ' ' + (($e.Message -split "`n")[0])) }
+  } catch { Beat ('    the event log could not be read: ' + $_.Exception.Message) }
+  Beat '  every top level window, titled or not, with pid and process name'
+  foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); Beat ('    hwnd ' + $q[0] + ' pid ' + $q[1] + ' class [' + $q[2] + '] title [' + $q[3] + '] rect ' + $q[4]) }
+  $null = Shot ('tray-switch-' + $k)
+  Beat ('  captured tray-switch-' + $k + '.png')
+  Beat 'done'
+  return
+}
+
 $records = @()
 foreach ($key in $keyList) {
   $t0 = Get-Date
