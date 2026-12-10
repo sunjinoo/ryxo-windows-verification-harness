@@ -853,7 +853,7 @@ foreach ($key in $keyList) {
       }
     }
     Beat '  the lines this build is being read for, counted over the whole log:'
-    foreach ($pat in @('has no native window after 2000 ms', 'shown again, showing=', 'applied to the running layer in place', 'detached; desktop wallpaper is', 'RYXO Desktop Widgets shown', 'widget surface window was not found yet')) {
+    foreach ($pat in @('could not be built', 'has no native window after 2000 ms', 'shown again, showing=', 'applied to the running layer in place', 'detached; desktop wallpaper is', 'RYXO Desktop Widgets shown', 'widget surface window was not found yet')) {
       $hit = @()
       if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') }) }
       Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
