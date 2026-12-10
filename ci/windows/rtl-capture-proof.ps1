@@ -377,10 +377,23 @@ foreach ($pg in @($Pages -split ',' | ForEach-Object { $_.Trim().ToLower() } | W
   $cx = $hit.X + [int]($hit.W / 2); $cy = $hit.Y + [int]($hit.H / 2)
   Beat ('  clicking [' + (Clean-Name $hit.Name) + '] at ' + $cx + ',' + $cy)
   if ($cx -le 0 -or $cy -le 0) { Beat '  that item has no position, so no click was sent'; continue }
+  $sigBefore = (@(Get-Elements | ForEach-Object { $_.Name.Trim() }) -join '|')
   [DS]::Click($cx, $cy)
-  Start-Sleep -Seconds 3
-  Shot ('rtl-' + $Lang + '-' + $Edition + '-' + $pg + '.png')
+  Start-Sleep -Seconds 8
+  # The heavy pages take a long time to draw on a two-core runner and a click sits unprocessed while they do,
+  # so the page is waited for rather than assumed: the reading only starts once the screen's own text changes.
   $els = @(Get-Elements)
+  $waited = 8
+  for ($k = 0; $k -lt 26; $k++) {
+    $sig = (@($els | ForEach-Object { $_.Name.Trim() }) -join '|')
+    if ($sig -ne $sigBefore) { break }
+    Start-Sleep -Seconds 2
+    $waited = $waited + 2
+    $els = @(Get-Elements)
+  }
+  $sigAfter = (@($els | ForEach-Object { $_.Name.Trim() }) -join '|')
+  Beat ('  the page changed after ' + $waited + ' s: ' + ($sigAfter -ne $sigBefore))
+  Shot ('rtl-' + $Lang + '-' + $Edition + '-' + $pg + '.png')
   $m = Measure-Page $pg $els $winL $winT $winR $winB
   Dump-Page $pg $pg | Out-Null
   $summary = $summary + [pscustomobject]@{ page = $pg; railLeft = $m.railLeft; railRight = $m.railRight; right = $m.right; left = $m.left; full = $m.full; wide = $m.wide; out = $m.out }
