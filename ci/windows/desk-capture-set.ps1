@@ -1285,6 +1285,56 @@ if ($AiProbe -or (Has-Mode 'aiprobe')) {
       } else { Beat ('    loaded ' + $d.Name) }
     }
   } else { Beat ('    ' + $binPath + ' does not exist') }
+  Beat '  AI1e: the import table of the engine files, read out of the PE headers, so a missing module is named rather than guessed'
+  function Get-PEImports([string]$path) {
+    try {
+      $bytes = [System.IO.File]::ReadAllBytes($path)
+      $peOff = [BitConverter]::ToInt32($bytes, 0x3C)
+      if ([BitConverter]::ToUInt32($bytes, $peOff) -ne 0x00004550) { return @() }
+      $numSections = [BitConverter]::ToUInt16($bytes, $peOff + 6)
+      $optSize = [BitConverter]::ToUInt16($bytes, $peOff + 20)
+      $optOff = $peOff + 24
+      $magic = [BitConverter]::ToUInt16($bytes, $optOff)
+      $importRva = 0
+      if ($magic -eq 0x20b) { $importRva = [BitConverter]::ToInt32($bytes, $optOff + 112) } else { $importRva = [BitConverter]::ToInt32($bytes, $optOff + 96) }
+      if ($importRva -le 0) { return @() }
+      $secOff = $optOff + $optSize
+      $secs = @()
+      for ($i = 0; $i -lt $numSections; $i++) {
+        $o = $secOff + $i * 40
+        $secs += [pscustomobject]@{ VA = [BitConverter]::ToInt32($bytes, $o + 12); VSize = [BitConverter]::ToInt32($bytes, $o + 8); ROff = [BitConverter]::ToInt32($bytes, $o + 20); RSize = [BitConverter]::ToInt32($bytes, $o + 16) }
+      }
+      $names = @()
+      $off = -1
+      foreach ($s in $secs) { if ($importRva -ge $s.VA -and $importRva -lt ($s.VA + [Math]::Max($s.VSize, $s.RSize))) { $off = $importRva - $s.VA + $s.ROff; break } }
+      if ($off -lt 0) { return @() }
+      while ($off -gt 0 -and ($off + 20) -lt $bytes.Length) {
+        $nameRva = [BitConverter]::ToInt32($bytes, $off + 12)
+        if ($nameRva -eq 0) { break }
+        $no = -1
+        foreach ($s in $secs) { if ($nameRva -ge $s.VA -and $nameRva -lt ($s.VA + [Math]::Max($s.VSize, $s.RSize))) { $no = $nameRva - $s.VA + $s.ROff; break } }
+        if ($no -lt 0) { break }
+        $sb = New-Object System.Text.StringBuilder
+        while ($no -lt $bytes.Length -and $bytes[$no] -ne 0) { [void]$sb.Append([char]$bytes[$no]); $no++ }
+        $names += $sb.ToString()
+        $off += 20
+      }
+      return $names
+    } catch { return @() }
+  }
+  $engineFiles = @()
+  if (Test-Path $binPath) { $engineFiles = @(Get-ChildItem $binPath -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.exe', '.dll') }) }
+  foreach ($f in $engineFiles) {
+    $imps = @(Get-PEImports $f.FullName)
+    Beat ('    ' + $f.Name + ' imports ' + $imps.Count + ' module(s):')
+    foreach ($m in $imps) {
+      $where = 'NOT FOUND'
+      foreach ($d in @($binPath, (Join-Path $appDir 'runtime\bin'), (Join-Path $appDir 'lib'), ($env:SystemRoot + '\System32'))) {
+        if ($d -and (Test-Path (Join-Path $d $m))) { $where = $d; break }
+      }
+      Beat ('      ' + $m + '  ->  ' + $where)
+    }
+  }
   Beat '  AI1d: which runtime modules are present, and what Windows said when the engine failed'
   $dirs = @((Join-Path $appDir 'ai\engine\bin'), (Join-Path $appDir 'runtime\bin'), (Join-Path $appDir 'bin'), $env:SystemRoot + '\System32')
   foreach ($d in $dirs) {
