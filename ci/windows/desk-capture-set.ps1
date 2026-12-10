@@ -1274,7 +1274,7 @@ public static void DragPath(int x1, int y1, int x2, int y2) {
   foreach ($e in @(Get-MainElements)) {
     if ($e.Type -match 'Button' -and $e.Name -and ($e.Name.Trim() -eq 'Change theme')) { [DS]::Click($e.X + [int]($e.W / 2), $e.Y + [int]($e.H / 2)); break }
   }
-  Start-Sleep -Seconds 5
+  Start-Sleep -Seconds 12
   Hide-RunnerConsole
   Dismiss-OSDialogs
   Start-Sleep -Milliseconds 800
