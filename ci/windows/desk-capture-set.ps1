@@ -549,7 +549,11 @@ foreach ($key in $keyList) {
       $lw = @(Layer-Windows)
       $ap = App-Pids
       $titles = @()
-      foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ($ap -contains [int]$q[1]) { $titles = $titles + ($q[3] + ' (' + $q[2] + ') ' + $q[4]) } }
+      $wl = @([DS]::Windows())
+      foreach ($f in $wl) {
+        $q = $f.Split('|')
+        if ($ap -contains [int]$q[1]) { $titles = $titles + ($q[3] + ' (' + $q[2] + ') ' + $q[4]) }
+      }
       Beat ('  +' + $at + ' s after the close: dock [' + $lw[0] + '] widgets [' + $lw[1] + ']; every window of the app: ' + ($titles -join ' | '))
     }
     Beat '  the app log from the close onwards, unedited:'
@@ -561,7 +565,11 @@ foreach ($key in $keyList) {
       Start-Sleep -Seconds 2
       $ap = App-Pids
       $menu = $null
-      foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ($q[2] -eq '#32768' -and ($ap -contains [int]$q[1])) { $menu = $q; break } }
+      $winList = @([DS]::Windows())
+    foreach ($f in $winList) {
+      $q = $f.Split('|')
+      if ($q[2] -eq '#32768' -and ($ap -contains [int]$q[1])) { $menu = $q; break }
+    }
       if ($menu -eq $null) { Beat '  the right-click opened no menu owned by the app' }
       else {
         Beat ('  the menu window: hwnd ' + $menu[0] + ' pid ' + $menu[1] + ' rect ' + $menu[4])
@@ -612,7 +620,11 @@ if ($TrayExit) {
     Start-Sleep -Seconds 2
     $ap = App-Pids
     $menu = $null
-    foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ($q[2] -eq '#32768' -and ($ap -contains [int]$q[1])) { $menu = $q; break } }
+    $winList = @([DS]::Windows())
+    foreach ($f in $winList) {
+      $q = $f.Split('|')
+      if ($q[2] -eq '#32768' -and ($ap -contains [int]$q[1])) { $menu = $q; break }
+    }
     if ($menu -eq $null) { Beat '  the right-click opened no menu owned by the app, so no tray exit could be done' }
     else {
       $items = @()
