@@ -1442,7 +1442,7 @@ if (Has-Mode 'skincapture') {
     foreach ($lab in $labels) {
       $n = [int]$lab.Name
       if ($done.ContainsKey($n)) { continue }
-      $k = $keeps | Where-Object { [math]::Abs($_.X - $lab.X) -lt 240 -and $_.Y -ge ($lab.Y + 240) -and $_.Y -le ($lab.Y + 760) } | Sort-Object Y | Select-Object -First 1
+      $k = $keeps | Where-Object { [math]::Abs($_.X - $lab.X) -lt 150 -and $_.Y -ge ($lab.Y + 240) -and $_.Y -le ($lab.Y + 760) } | Sort-Object Y | Select-Object -First 1
       if (-not $k) { Beat ('    card ' + $lab.Name + ' at ' + $lab.X + ',' + $lab.Y + ': its own Keep button is not on screen yet'); continue }
       $before = @(); if (Test-Path $appLog) { $before = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' }) }
       Beat ('    card ' + $lab.Name + ' at ' + $lab.X + ',' + $lab.Y + ': clicking [Keep this skin] at ' + $k.X + ',' + $k.Y)
@@ -1466,10 +1466,30 @@ if (Has-Mode 'skincapture') {
     }
     if ($kept -eq 0 -and $labels.Count -eq 0) { $still++ } else { $still = 0 }
     if ($still -ge 3) { Beat '  the pane stopped producing new cards; stopping the sweep'; break }
-    [DS]::Click(700, 400)
-    Start-Sleep -Milliseconds 250
-    for ($q = 0; $q -lt 3; $q++) { [DS]::KeyDown(0x22); Start-Sleep -Milliseconds 60; [DS]::KeyUp(0x22); Start-Sleep -Milliseconds 220 }
+    $els = @(Get-MainElements)
+    $lab0 = @($els | Where-Object { $_.Name -and $_.Name.Trim() -match '^\d{2}$' -and $_.X -gt 250 -and $_.Y -gt 130 -and $_.Y -lt 745 } | Sort-Object Y | Select-Object -First 1)
+    $y0 = $(if ($lab0) { $lab0.Y } else { -999 })
+    [DS]::Click(1235, 400)
+    Start-Sleep -Milliseconds 300
+    for ($q = 0; $q -lt 4; $q++) { [DS]::KeyDown(0x22); Start-Sleep -Milliseconds 60; [DS]::KeyUp(0x22); Start-Sleep -Milliseconds 220 }
     Start-Sleep -Milliseconds 600
+    $els2 = @(Get-MainElements)
+    $lab1 = @($els2 | Where-Object { $_.Name -and $_.Name.Trim() -match '^\d{2}$' -and $_.X -gt 250 -and $_.Y -gt 130 -and $_.Y -lt 745 } | Sort-Object Y | Select-Object -First 1)
+    if ($lab0 -and $lab1 -and $lab1.Y -eq $y0) {
+      Beat ('    Page Down did not move the pane (top card still at y=' + $y0 + '); dragging the scrollbar thumb instead')
+      Add-Type -Namespace RyxoProof -Name WinDrag4 -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);
+public static void DragPath(int x1, int y1, int x2, int y2) {
+  SetCursorPos(x1, y1); System.Threading.Thread.Sleep(150);
+  mouse_event(0x0002, 0, 0, 0, System.IntPtr.Zero); System.Threading.Thread.Sleep(150);
+  for (int i = 1; i <= 10; i++) { SetCursorPos(x1 + (x2 - x1) * i / 10, y1 + (y2 - y1) * i / 10); System.Threading.Thread.Sleep(40); }
+  System.Threading.Thread.Sleep(150); mouse_event(0x0004, 0, 0, 0, System.IntPtr.Zero); System.Threading.Thread.Sleep(250);
+}
+'@ -ErrorAction SilentlyContinue
+      [RyxoProof.WinDrag4]::DragPath(1266, 250, 1266, 720)
+      Start-Sleep -Milliseconds 700
+    }
   }
   Beat '  the number, the label text and the skin id the app logged after keeping it:'
   foreach ($m in ($map | Sort-Object n)) { Beat ('    ' + ('{0:d2}' -f $m.n) + ' name[' + $(if ($names.ContainsKey(('{0:d2}' -f $m.n))) { $names[('{0:d2}' -f $m.n)] } else { '' }) + '] applied[' + $m.slug + '] ' + $m.ok) }
