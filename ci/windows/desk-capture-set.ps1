@@ -1468,6 +1468,45 @@ if (Has-Mode 'skincapture') {
   return
 }
 
+if (Has-Mode 'autostartrun') {
+  Beat 'AR0: with nothing running, launch each of the two command lines an autostart entry can hold, from a neutral working directory, and see which one starts the app'
+  $cmd0 = Join-Path $appDir 'Ryxo.cmd'
+  if (-not (Test-Path $cmd0)) { Beat '  the step before this one did not install the package; stopping'; Beat 'done'; return }
+  $javaw = Join-Path $appDir 'runtime\bin\javaw.exe'
+  Beat ('  launcher: ' + $cmd0 + ' present ' + (Test-Path $cmd0))
+  Beat ('  javaw: ' + $javaw + ' present ' + (Test-Path $javaw))
+  function Try-Launch([string]$label, [string]$line) {
+    Beat ('  --- ' + $label + ': ' + $line + ' ---')
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Start-Sleep -Seconds 4
+    Beat ('    processes before: ' + @(App-Pids).Count)
+    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('cd /d C:\Windows && start "" ' + $line)) -WorkingDirectory 'C:\Windows' -PassThru | Out-Null
+    Start-Sleep -Seconds 25
+    $pids = @(App-Pids)
+    Beat ('    processes after 25 s: ' + $pids.Count + ' [' + ($pids -join ', ') + ']')
+    $wins = @(App-Windows-List)
+    foreach ($w in $wins) { Beat ('    window: hwnd ' + $w.Handle + ' class [' + $w.Class + '] title [' + $w.Title + '] rect ' + $w.Rect + ' visible ' + $w.Visible) }
+    $main = $wins | Where-Object { $_.Title -match 'Ryxo - ' } | Select-Object -First 1
+    $dock = @($wins | Where-Object { $_.Title -match 'RYXO Desktop Dock' })
+    $dlg = @($wins | Where-Object { $_.Title -match 'Java Virtual Machine Launcher' -or $_.Class -match '32770' })
+    Beat ('    the app main window is up: ' + [bool]$main)
+    Beat ('    dock windows: ' + $dock.Count)
+    Beat ('    a dialog window is up: ' + $dlg.Count)
+    foreach ($d in $dlg) {
+      Beat ('    reading the dialog text')
+      $els = @(Get-MainElements)
+      foreach ($e in $els) { if ($e.Name) { Beat ('      dialog element ' + $e.Type + ' [' + $e.Name + ']') } }
+    }
+    $null = Shot ('autostartrun-' + $label)
+    if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog -Tail 12)) { Beat ('      app log: ' + $l) } }
+  }
+  Try-Launch 'launcher-tray' ('"' + $cmd0 + '" --tray')
+  Try-Launch 'javaw-tray-desktoplayer' ('"' + $javaw + '" --tray --desktop-layer')
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if (Has-Mode 'autostarttoggle') {
   Beat 'AT0: read the Run entry, flip the Settings switch off and back on, re-read the six locations and the settings file each time, then run the Run entry''s own command line'
   $cmd0 = Join-Path $appDir 'Ryxo.cmd'
