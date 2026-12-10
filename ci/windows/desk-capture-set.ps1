@@ -1550,6 +1550,137 @@ if (Has-Mode 'aifield2') {
   return
 }
 
+if (Has-Mode 'deepreach') {
+  Beat 'DR0: can a person reach the bottom-most control on themestudio and desktop, and by which scroll container'
+  Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+  Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
+  Add-Type -Namespace RyxoReach -Name Win -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+[StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+'@
+  $cmd = Join-Path $appDir 'Ryxo.cmd'
+
+  function Crop-Bottom([string]$name) {
+    $bmp = New-Object System.Drawing.Bitmap(1280, 300)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen(0, 452, 0, 0, (New-Object System.Drawing.Size 1280, 300))
+    $p = Join-Path $OutDir ($name + '-bottom')
+    $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
+    $g.Dispose(); $bmp.Dispose()
+    Beat ('  captured the bottom strip y=452..752 of the screen: ' + $p)
+  }
+  function Scroll-List {
+    $out = @()
+    $h = Get-MainWindowHwnd
+    if ($h -eq 0) { return $out }
+    try {
+      $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+      foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $sp = $null
+        try { $sp = $el.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) } catch { }
+        if (-not $sp) { continue }
+        $ct = ''; try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
+        $nm = ''; try { $nm = $el.Current.Name } catch { }
+        $r = $el.Current.BoundingRectangle
+        $canV = $false; $canH = $false; $pct = -1
+        try { $canV = $sp.Current.VerticallyScrollable; $canH = $sp.Current.HorizontallyScrollable; $pct = [int]$sp.Current.VerticalScrollPercent } catch { }
+        $out = $out + [pscustomobject]@{ El = $el; Sp = $sp; Type = ($ct -replace 'ControlType\.', ''); Name = $nm; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height; CanV = $canV; CanH = $canH; Pct = $pct }
+      }
+    } catch { }
+    return $out
+  }
+  function Bottom-Control {
+    $h = Get-MainWindowHwnd
+    $r = New-Object 'RyxoReach.Win+RECT'
+    $null = [RyxoReach.Win]::GetWindowRect([IntPtr]$h, [ref]$r)
+    $wx = $r.Left; $wy = $r.Top; $ww = $r.Right - $r.Left; $wh = $r.Bottom - $r.Top
+    $els = @(Get-MainElements)
+    $best = $null
+    foreach ($e in $els) {
+      if ($e.W -le 10 -or $e.H -le 5) { continue }
+      if ($e.X -lt ($wx + 260)) { continue }
+      if (-not $best) { $best = $e; continue }
+      if (($e.Y + $e.H) -gt ($best.Y + $best.H)) { $best = $e }
+    }
+    return @{ Win = @{ X = $wx; Y = $wy; W = $ww; H = $wh }; El = $best }
+  }
+  function Inside-Window($e, $win) {
+    if (-not $e) { return $false }
+    return (($e.X -ge $win.X) -and (($e.X + $e.W) -le ($win.X + $win.W)) -and ($e.Y -ge $win.Y) -and (($e.Y + $e.H) -le ($win.Y + $win.H)))
+  }
+
+  foreach ($pageId in @('themestudio', 'desktop')) {
+    Beat ('== page ' + $pageId)
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Start-Sleep -Seconds 2
+    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=' + $pageId + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
+    $aw = ''; $t = 0
+    while ($t -lt 60 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+    if (-not $aw) { Beat ('  ' + $pageId + ': no window came up'); continue }
+    Start-Sleep -Seconds 9
+    Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Milliseconds 600
+    $h = Get-MainWindowHwnd
+    if ($h -ne 0) { $null = [RyxoReach.Win]::SetWindowPos([IntPtr]$h, [IntPtr]::Zero, 0, 0, 1280, 752, 0x0004 -bor 0x0010); Start-Sleep -Seconds 3 }
+
+    $b0 = Bottom-Control
+    $win = $b0.Win; $b = $b0.El
+    Beat ('  window ' + $win.W + 'x' + $win.H + ' at ' + $win.X + ',' + $win.Y + ', bottom edge y=' + ($win.Y + $win.H))
+    if (-not $b) { Beat '  no content control found at all'; continue }
+    Beat ('  bottom-most content control: ' + ($b.Type -replace 'ControlType\.', '') + ' [' + (Clean-Name $b.Name) + '] at y=' + $b.Y + ' h=' + $b.H + ', bottom y=' + ($b.Y + $b.H) + ', ' + (($b.Y + $b.H) - ($win.Y + $win.H)) + ' px past the window bottom')
+    Beat ('  that control is fully inside the window before any scrolling: ' + (Inside-Window $b $win))
+    $null = Shot ('dr-' + $pageId + '-as-is')
+    Crop-Bottom ('dr-' + $pageId + '-as-is')
+
+    $sl = @(Scroll-List)
+    Beat ('  scroll containers on this page: ' + $sl.Count)
+    $i = 0
+    foreach ($s in $sl) {
+      $i++
+      Beat ('    [' + $i + '] ' + $s.Type + ' rect ' + $s.W + 'x' + $s.H + ' at ' + $s.X + ',' + $s.Y + '; scrolls vertically: ' + $s.CanV + '; horizontally: ' + $s.CanH + '; at ' + $s.Pct + ' percent')
+    }
+
+    # try every container that can scroll vertically, one at a time, and see whether the control comes into the window
+    $reachedBy = ''
+    $i = 0
+    foreach ($s in $sl) {
+      $i++
+      if (-not $s.CanV) { continue }
+      $before = $s.Pct
+      try { $s.Sp.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 100); Start-Sleep -Milliseconds 1200 } catch { Beat ('    [' + $i + '] refused to move: ' + $_.Exception.Message); continue }
+      $b1 = Bottom-Control
+      $inside = Inside-Window $b1.El $win
+      Beat ('    [' + $i + '] scrolled to the bottom: the bottom-most control is now at y=' + $b1.El.Y + ', bottom y=' + ($b1.El.Y + $b1.El.H) + ', inside the window: ' + $inside)
+      if ($inside -and -not $reachedBy) { $reachedBy = ('container [' + $i + '] ' + $s.Type + ' ' + $s.W + 'x' + $s.H + ' at ' + $s.X + ',' + $s.Y) }
+      try { $s.Sp.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $before); Start-Sleep -Milliseconds 600 } catch { }
+    }
+
+    if (-not $reachedBy) {
+      Beat '    no scroll container carried it into the window; trying the keyboard the way a person would'
+      [DS]::Click(700, 400); Start-Sleep -Milliseconds 700
+      for ($k = 0; $k -lt 8; $k++) { [System.Windows.Forms.SendKeys]::SendWait('{PGDN}'); Start-Sleep -Milliseconds 350 }
+      [System.Windows.Forms.SendKeys]::SendWait('{END}'); Start-Sleep -Milliseconds 1500
+      $b2 = Bottom-Control
+      Beat ('    after eight Page Downs and End: the bottom-most control is at y=' + $b2.El.Y + ', bottom y=' + ($b2.El.Y + $b2.El.H) + ', inside the window: ' + (Inside-Window $b2.El $win))
+      $null = Shot ('dr-' + $pageId + '-keys')
+      Crop-Bottom ('dr-' + $pageId + '-keys')
+      if (Inside-Window $b2.El $win) { $reachedBy = 'the keyboard (Page Down and End) moved the page' }
+    }
+
+    if ($reachedBy) {
+      Beat ('  VERDICT ' + $pageId + ': REACHABLE by ' + $reachedBy)
+    } else {
+      Beat ('  VERDICT ' + $pageId + ': UNREACHABLE - the bottom-most control stays below the window bottom with every scroll container this page has, and the keyboard does not move it. What is missing: a vertical scroll on the page, or on the container that holds that control.')
+    }
+    $null = Shot ('dr-' + $pageId + '-final')
+    Crop-Bottom ('dr-' + $pageId + '-final')
+    if (Test-Path $appLog) { Copy-Item $appLog (Join-Path $OutDir ('ryxo-deepreach-' + $pageId + '.log')) -Force }
+  }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if (Has-Mode 'aiboth') {
   Beat 'AB0: one session - ask with the model present and get an answer (proof B), then move the model out, restart, ask again and see whether the command engine answers (proof A), then put it back'
   Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
