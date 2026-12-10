@@ -602,6 +602,7 @@ foreach ($key in $keyList) {
   $closed = Close-MainWindow
   if ($Watch) {
     $tc = Get-Date
+    $watchWidgets = @()
     foreach ($at in @(1, 3, 6)) {
       while (((Get-Date) - $tc).TotalSeconds -lt $at) { Start-Sleep -Milliseconds 200 }
       $lw = @(Layer-Windows)
@@ -612,8 +613,16 @@ foreach ($key in $keyList) {
         $q = $f.Split('|')
         if ($ap -contains [int]$q[1]) { $titles = $titles + ($q[3] + ' (' + $q[2] + ') ' + $q[4]) }
       }
-      Beat ('  +' + $at + ' s after the close: dock [' + $lw[0] + '] widgets [' + $lw[1] + ']; every window of the app: ' + ($titles -join ' | '))
+      $alive = @($ap | Where-Object { $null -ne (Get-Process -Id $_ -ErrorAction SilentlyContinue) })
+      $watchWidgets = $watchWidgets + ([string]$lw[1])
+      Beat ('  +' + $at + ' s after the close: app pid(s) [' + ($ap -join ',') + '], still running [' + ($alive -join ',') + ']; dock [' + $lw[0] + '] widgets [' + $lw[1] + ']; ' + $titles.Count + ' window(s) of the app: ' + ($titles -join ' | '))
     }
+    $wh = @($watchWidgets | ForEach-Object { if ($_ -ne '') { ($_ -split ' ')[0] } else { '' } })
+    $sameHwnd = (($wh | Select-Object -Unique).Count -eq 1) -and ($wh[0] -ne '')
+    $allPresent = (@($wh | Where-Object { $_ -ne '' }).Count -eq 3)
+    Beat ('  the widget window across the three reads: ' + ($wh -join ' / ') + ' - present in ' + @($wh | Where-Object { $_ -ne '' }).Count + ' of 3, same hwnd in all three: ' + $sameHwnd)
+    if ($allPresent -and $sameHwnd) { Beat '  WATCH VERDICT: the widget window was there at 1, 3 and 6 s and it was the same window each time' }
+    else { Beat '  WATCH VERDICT: the widget window was NOT there, or not the same window, at 1, 3 and 6 s' }
     Beat '  the Windows event log, Application, errors and criticals in the last 10 minutes:'
     try {
       $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-10); Level = 1, 2 } -ErrorAction Stop)
