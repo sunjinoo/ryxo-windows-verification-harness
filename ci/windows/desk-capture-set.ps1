@@ -1156,6 +1156,189 @@ if (Has-Mode 'aigeom') {
   return
 }
 
+if (Has-Mode 'aifield') {
+  Beat 'AF0: the prompt field and the Send button against the window rectangle at 752, 700 and 600 px of window height, then maximised, then below the minimum'
+  Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+  Add-Type -Namespace RyxoField -Name Win -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+[StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+'@
+  $cmd = Join-Path $appDir 'Ryxo.cmd'
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Seconds 3
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=assistant"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  window up after ' + $t + ' s: ' + [bool]$aw)
+  Start-Sleep -Seconds 12
+  Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Milliseconds 800
+
+  function Field-Pair {
+    $els = @(Get-MainElements)
+    $f = $els | Where-Object { $_.Type -match '(?i)Edit|Document|TextArea' } | Sort-Object Y | Select-Object -First 1
+    if (-not $f) { $f = $els | Where-Object { $_.Name -and $_.Name.Trim() -match '(?i)^type a question' } | Select-Object -First 1 }
+    $s = $els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -match '(?i)^send$' } | Select-Object -First 1
+    return @{ Field = $f; Send = $s }
+  }
+  function Win-Box {
+    $h = Get-MainWindowHwnd
+    if ($h -eq 0) { return $null }
+    $r = New-Object 'RyxoField.Win+RECT'
+    $null = [RyxoField.Win]::GetWindowRect([IntPtr]$h, [ref]$r)
+    return @{ X = $r.Left; Y = $r.Top; W = ($r.Right - $r.Left); H = ($r.Bottom - $r.Top) }
+  }
+  function Scroll-Facts {
+    $canV = $false; $pc = -1
+    $h = Get-MainWindowHwnd
+    if ($h -eq 0) { return @{ Can = $false; Percent = -1 } }
+    try {
+      $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+      foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $sp = $null
+        try { $sp = $el.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) } catch { }
+        if ($sp) {
+          try { if ($sp.Current.VerticallyScrollable) { $canV = $true; $pc = [int]$sp.Current.VerticalScrollPercent } } catch { }
+        }
+      }
+    } catch { }
+    return @{ Can = $canV; Percent = $pc }
+  }
+  function Read-State([string]$label) {
+    $b = Win-Box
+    if (-not $b) { Beat ('  ' + $label + ': no main window'); return }
+    Beat ('  ' + $label + ': WINDOW x=' + $b.X + ' y=' + $b.Y + ' w=' + $b.W + ' h=' + $b.H + '; bottom edge y=' + ($b.Y + $b.H) + '; right edge x=' + ($b.X + $b.W))
+    $p = Field-Pair
+    $f = $p.Field; $s = $p.Send
+    if (-not $f) { Beat ('  ' + $label + ': no prompt field in the accessibility tree at all') }
+    else {
+      $fb = $f.Y + $f.H; $over = $fb - ($b.Y + $b.H)
+      $inside = (($f.X -ge $b.X) -and (($f.X + $f.W) -le ($b.X + $b.W)) -and ($f.Y -ge $b.Y) -and ($fb -le ($b.Y + $b.H)))
+      Beat ('  ' + $label + ': FIELD x=' + $f.X + ' y=' + $f.Y + ' w=' + $f.W + ' h=' + $f.H + '; bottom edge y=' + $fb + '; ' + $over + ' px past the window bottom; FULLY INSIDE: ' + $inside)
+    }
+    if (-not $s) { Beat ('  ' + $label + ': no Send button in the accessibility tree') }
+    else {
+      $sb = $s.Y + $s.H; $sover = $sb - ($b.Y + $b.H)
+      $sinside = (($s.X -ge $b.X) -and (($s.X + $s.W) -le ($b.X + $b.W)) -and ($s.Y -ge $b.Y) -and ($sb -le ($b.Y + $b.H)))
+      Beat ('  ' + $label + ': SEND  x=' + $s.X + ' y=' + $s.Y + ' w=' + $s.W + ' h=' + $s.H + '; bottom edge y=' + $sb + '; ' + $sover + ' px past the window bottom; FULLY INSIDE: ' + $sinside)
+    }
+    $sc = Scroll-Facts
+    Beat ('  ' + $label + ': the page can scroll vertically: ' + $sc.Can + '; vertical position ' + $sc.Percent + ' percent')
+  }
+  function Size-Window([int]$w, [int]$hh) {
+    $h = Get-MainWindowHwnd
+    if ($h -eq 0) { return $false }
+    $null = [RyxoField.Win]::SetWindowPos([IntPtr]$h, [IntPtr]::Zero, 0, 0, $w, $hh, 0x0004 -bor 0x0010)
+    Start-Sleep -Seconds 3
+    return $true
+  }
+
+  foreach ($hh in @(752, 700, 600)) {
+    if (Size-Window 1280 $hh) {
+      Read-State ('window 1280x' + $hh)
+      $null = Shot ('af-' + $hh)
+      if ($hh -eq 752) {
+        $p = Field-Pair
+        if ($p.Field) {
+          [DS]::Click(($p.Field.X + 60), ($p.Field.Y + [int]($p.Field.H / 2)))
+          Start-Sleep -Milliseconds 700
+          foreach ($ch in 'layout check'.ToCharArray()) { [System.Windows.Forms.SendKeys]::SendWait([string]$ch); Start-Sleep -Milliseconds 40 }
+          Start-Sleep -Milliseconds 600
+          $typed = @(Get-MainElements) | Where-Object { $_.Name -and $_.Name -match 'layout check' } | Select-Object -First 1
+          Beat ('  window 1280x752: the typed text reached the field: ' + [bool]$typed)
+          $null = Shot 'af-752-typed'
+          [System.Windows.Forms.SendKeys]::SendWait('{BS}{BS}{BS}{BS}{BS}{BS}{BS}{BS}{BS}{BS}{BS}{BS}')
+          Start-Sleep -Milliseconds 400
+        }
+      }
+    }
+  }
+
+  Beat '  below the page minimum: 1280x520, where the page must scroll instead of pushing the row out'
+  if (Size-Window 1280 520) {
+    Read-State 'window 1280x520'
+    $null = Shot 'af-520'
+    [System.Windows.Forms.SendKeys]::SendWait('{PGDN}'); Start-Sleep -Milliseconds 1500
+    Read-State 'window 1280x520 after one Page Down'
+    $null = Shot 'af-520-pagedown'
+    [System.Windows.Forms.SendKeys]::SendWait('{PGUP}'); Start-Sleep -Milliseconds 1200
+  }
+
+  Beat '  maximised on a 1280x800 screen'
+  $h = Get-MainWindowHwnd
+  if ($h -ne 0) {
+    $null = [DS]::ShowWin([long]$h, 3)
+    Start-Sleep -Seconds 4
+    Read-State 'maximised'
+    $null = Shot 'af-max'
+  }
+  if (Test-Path $appLog) { Copy-Item $appLog (Join-Path $OutDir 'ryxo-aifield.log') -Force; Beat ('  copied the whole log to ' + (Join-Path $OutDir 'ryxo-aifield.log')) }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
+if (Has-Mode 'pagesweep') {
+  Beat 'PS0: every page in its own start, at a 1280x752 window on a 1280x800 screen, bottom-most control against the window bottom'
+  Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+  Add-Type -Namespace RyxoField -Name Win2 -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+[StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+'@
+  $cmd = Join-Path $appDir 'Ryxo.cmd'
+  $pageIds = @('dashboard','themes','themestudio','skins','chrome','files','studio','iconstudio','desktop','widgetstudio','integration','assistant','monitors','gaming','automation','clipboard','startx','launcher','profiles','plugins','recovery','modforge','components','system','settings','about')
+  $rows = @()
+  foreach ($pageId in $pageIds) {
+    Beat ('== page ' + $pageId)
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Start-Sleep -Seconds 2
+    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=' + $pageId + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
+    $aw = ''; $t = 0
+    while ($t -lt 60 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+    if (-not $aw) { Beat ('  ' + $pageId + ': no window came up'); $rows = $rows + [pscustomobject]@{ Page = $pageId; Bottom = -1; WinBottom = -1; Over = -1; Scroll = $false; Note = 'no window' }; continue }
+    Start-Sleep -Seconds 8
+    Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Milliseconds 600
+    $h = Get-MainWindowHwnd
+    if ($h -ne 0) { $null = [RyxoField.Win2]::SetWindowPos([IntPtr]$h, [IntPtr]::Zero, 0, 0, 1280, 752, 0x0004 -bor 0x0010); Start-Sleep -Seconds 3 }
+    $r = New-Object 'RyxoField.Win2+RECT'
+    $null = [RyxoField.Win2]::GetWindowRect([IntPtr]$h, [ref]$r)
+    $wx = $r.Left; $wy = $r.Top; $ww = $r.Right - $r.Left; $wh = $r.Bottom - $r.Top
+    $els = @(Get-MainElements)
+    $bottom = -1; $who = ''
+    foreach ($e in $els) {
+      if ($e.W -le 10 -or $e.H -le 5) { continue }
+      if ($e.X -lt ($wx + 260)) { continue }
+      $b2 = $e.Y + $e.H
+      if ($b2 -gt $bottom) { $bottom = $b2; $who = (($e.Type -replace 'ControlType\.', '') + ' [' + (Clean-Name $e.Name) + '] at y=' + $e.Y) }
+    }
+    $canV = $false
+    try {
+      $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+      foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $sp = $null
+        try { $sp = $el.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) } catch { }
+        if ($sp) { try { if ($sp.Current.VerticallyScrollable) { $canV = $true } } catch { } }
+      }
+    } catch { }
+    $over = $bottom - ($wy + $wh)
+    Beat ('  ' + $pageId + ': window 1280x' + $wh + ' bottom y=' + ($wy + $wh) + '; bottom-most content control ' + $who + ' bottom y=' + $bottom + '; ' + $over + ' px past the window bottom; page scrolls vertically: ' + $canV)
+    $null = Shot ('ps-' + $pageId)
+    $rows = $rows + [pscustomobject]@{ Page = $pageId; Bottom = $bottom; WinBottom = ($wy + $wh); Over = $over; Scroll = $canV; Note = $who }
+  }
+  Beat 'PS1: the list'
+  Beat ('  ' + 'page'.PadRight(14) + 'bottom-most y   window bottom   px past bottom   page scrolls')
+  foreach ($row in $rows) {
+    $verdict = 'inside'
+    if ($row.Over -gt 0) { $verdict = 'OUTSIDE' }
+    Beat ('  ' + ([string]$row.Page).PadRight(14) + ([string]$row.Bottom).PadRight(16) + ([string]$row.WinBottom).PadRight(16) + ([string]$row.Over).PadRight(18) + [string]$row.Scroll + '  -> ' + $verdict)
+  }
+  if (Test-Path $appLog) { Copy-Item $appLog (Join-Path $OutDir 'ryxo-pagesweep.log') -Force }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if (Has-Mode 'aiboth') {
   Beat 'AB0: one session - ask with the model present and get an answer (proof B), then move the model out, restart, ask again and see whether the command engine answers (proof A), then put it back'
   Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
