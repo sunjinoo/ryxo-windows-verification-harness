@@ -916,6 +916,7 @@ if ($AssistantPage -or (Has-Mode 'assistantpage')) {
 
 if (Has-Mode 'enginecontrol') {
   Beat 'EC0: control experiment - the untouched upstream llama.cpp build, run on this same machine with the model from our install'
+  $binPath = Join-Path $appDir 'ai\engine\bin'
   $ctlUrl = 'https://github.com/ggml-org/llama.cpp/releases/download/b13132/llama-b13132-bin-win-cpu-x64.zip'
   $ctlSha = 'a6e7c6fc3473e09dd2af53cb6a1ee5db97278afa27e8e423d88098e698819938'
   $ctlZip = Join-Path $env:RUNNER_TEMP 'llama-ctl.zip'
@@ -959,7 +960,7 @@ if (Has-Mode 'enginecontrol') {
         $o = Join-Path $env:RUNNER_TEMP ($tag + '-out.txt')
         $e = Join-Path $env:RUNNER_TEMP ($tag + '-err.txt')
         $swx = [Diagnostics.Stopwatch]::StartNew()
-        $p = Start-Process -FilePath $exe -ArgumentList @('-m', ('"' + $model.FullName + '"'), '-p', '"What is this desktop for?"', '-n', '24', '--no-warmup', '-no-cnv') -WorkingDirectory $wd -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -ErrorAction SilentlyContinue
+        $p = Start-Process -FilePath $exe -ArgumentList @('-m', ('"' + $model.FullName + '"'), '-p', '"What is this desktop for?"', '-n', '24', '--no-warmup') -WorkingDirectory $wd -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -ErrorAction SilentlyContinue
         $fin = $p.WaitForExit(180000)
         $swx.Stop()
         $code = 'still running'
@@ -985,6 +986,7 @@ if (Has-Mode 'enginecontrol') {
 
 if (Has-Mode 'enginemix') {
   Beat 'EM0: the same package files, with the two files the upstream build ships and ours does not, run side by side'
+  $binPath = Join-Path $appDir 'ai\engine\bin'
   $mixUrl = 'https://github.com/ggml-org/llama.cpp/releases/download/b13132/llama-b13132-bin-win-cpu-x64.zip'
   $mixZip = Join-Path $env:RUNNER_TEMP 'llama-mix.zip'
   $mixDir = Join-Path $env:RUNNER_TEMP 'llama-mix'
@@ -1011,7 +1013,7 @@ if (Has-Mode 'enginemix') {
   function Mix-Run([string]$exe, [string]$wd, [string]$tag) {
     $o = Join-Path $env:RUNNER_TEMP ($tag + '-out.txt'); $e = Join-Path $env:RUNNER_TEMP ($tag + '-err.txt')
     $swm = [Diagnostics.Stopwatch]::StartNew()
-    $p = Start-Process -FilePath $exe -ArgumentList @('-m', ('"' + $model.FullName + '"'), '-p', '"Say in one short sentence what this desktop is."', '-n', '24', '-t', '4', '--no-warmup', '-no-cnv') -WorkingDirectory $wd -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -ErrorAction SilentlyContinue
+    $p = Start-Process -FilePath $exe -ArgumentList @('-m', ('"' + $model.FullName + '"'), '-p', '"Say in one short sentence what this desktop is."', '-n', '24', '-t', '4', '--no-warmup') -WorkingDirectory $wd -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -ErrorAction SilentlyContinue
     $fin = $p.WaitForExit(180000); $swm.Stop()
     $code = 'still running'; if ($fin) { $code = $p.ExitCode }
     Beat ('    ' + $tag + ': exited ' + $fin + ' after ' + [int]$swm.Elapsed.TotalMilliseconds + ' ms, exit code ' + $code)
