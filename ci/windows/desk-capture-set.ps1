@@ -1144,8 +1144,22 @@ if (Has-Mode 'flicker2') {
     }
   }
   Start-Sleep -Seconds 4
-  $hid = Hide-MainWindow
-  Beat ('  the app window hidden: ' + $hid)
+  $hid = 0
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    $tt = $q[3]
+    if (-not $tt) { continue }
+    if ($tt -notmatch '(?i)ryxo') { continue }
+    if ($tt -match '(?i)dock') { continue }
+    $parts = $f.Split('|')
+    $w = 0; $h2 = 0
+    try { $rc = $parts[4].Split(','); $w = [int]$rc[2] - [int]$rc[0]; $h2 = [int]$rc[3] - [int]$rc[1] } catch {}
+    if ($w -lt 1000 -or $h2 -lt 600) { continue }
+    [DS]::ShowWindow([IntPtr][int64]$q[0], 0) | Out-Null
+    $hid++
+    Beat ('  hid the app window [' + $tt + '] hwnd ' + $q[0] + ' ' + $w + 'x' + $h2)
+  }
+  Beat ('  app windows hidden: ' + $hid)
   Start-Sleep -Milliseconds 1200
   Hide-RunnerConsole
   Dismiss-OSDialogs
