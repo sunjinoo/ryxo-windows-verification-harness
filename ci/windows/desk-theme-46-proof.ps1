@@ -327,12 +327,28 @@ function Settings-Read([string]$tag) {
   if (Test-Path $p) { Beat ('    desktop-layer.pid holds [' + (@(Get-Content $p) -join ' ') + ']') } else { Beat '    there is no desktop-layer.pid' }
 }
 function Windows-All {
-  Beat '    every top level window whose title mentions Ryxo, dock, widget or layer, and every window of the app process'
+  Beat '    every top level window on the machine, with pid, class, title, rect and style'
   $ap = App-Pids
   Beat ('    app process ids: ' + ($ap -join ', '))
   foreach ($f in [DS]::Windows()) {
     $q = $f.Split('|')
-    if (($ap -contains [int]$q[1]) -or ($q[3] -match '(?i)ryxo|dock|widget|layer|desktop')) { Beat ('      hwnd ' + $q[0] + ' pid ' + $q[1] + ' class [' + $q[2] + '] title [' + $q[3] + '] rect ' + $q[4] + ' style ' + $q[5]) }
+    Beat ('      hwnd ' + $q[0] + ' pid ' + $q[1] + ' class [' + $q[2] + '] title [' + $q[3] + '] rect ' + $q[4] + ' style ' + $q[5])
+  }
+  Beat '    any window whose title starts with System Pro, with the text it shows and the process that owns it'
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    if ($q[3] -match '^(?i)system pro') {
+      $pr = Get-Process -Id ([int]$q[1]) -ErrorAction SilentlyContinue
+      Beat ('      found: hwnd ' + $q[0] + ' pid ' + $q[1] + ' title [' + $q[3] + '] rect ' + $q[4] + ' process [' + ($pr.ProcessName) + '] path [' + ($pr.Path) + ']')
+      $el = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][int64]$q[0])
+      if ($el) {
+        foreach ($d in $el.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+          $nm = ''; try { $nm = $d.Current.Name } catch { }
+          $ct = ''; try { $ct = $d.Current.ControlType.ProgrammaticName } catch { }
+          if ($nm) { Beat ('        ' + ($ct -replace 'ControlType\.', '') + ' [' + (Clean-Name $nm) + ']') }
+        }
+      }
+    }
   }
 }
 function Start-App([string[]]$props, [string]$nav) {
