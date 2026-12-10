@@ -1045,6 +1045,117 @@ if (Has-Mode 'enginemix') {
   return
 }
 
+if (Has-Mode 'aigeom') {
+  Beat 'AG0: geometry - where the assistant prompt field actually is, against the app window and against the screen'
+  Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+  $model = Join-Path $appDir 'ai\engine\qwen2.5-0.5b-instruct-q5_k_m.gguf'
+  $cmd = Join-Path $appDir 'Ryxo.cmd'
+  Beat ('  the model file: present ' + (Test-Path $model) + $(if (Test-Path $model) { ' ' + (Get-Item $model).Length + ' bytes' } else { '' }))
+  $scr = [System.Windows.Forms.Screen]::PrimaryScreen
+  Beat ('  screen bounds: ' + $scr.Bounds.Width + 'x' + $scr.Bounds.Height + '; working area with the taskbar excluded: ' + $scr.WorkingArea.Width + 'x' + $scr.WorkingArea.Height + ' at ' + $scr.WorkingArea.X + ',' + $scr.WorkingArea.Y)
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Seconds 4
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=assistant"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  window up after ' + $t + ' s: ' + [bool]$aw)
+  Start-Sleep -Seconds 12
+  Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Milliseconds 800
+  function WinEl {
+    $out = $null
+    $re = [System.Windows.Automation.AutomationElement]::RootElement
+    foreach ($pid2 in (App-Pids)) {
+      $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $pid2)
+      foreach ($w in $re.FindAll([System.Windows.Automation.TreeScope]::Children, $c)) {
+        try { if ((-not $out) -and $w.Current.Name -match 'Ryxo') { $out = $w } } catch { }
+      }
+    }
+    return $out
+  }
+  function PromptEl { return (@(Get-MainElements) | Where-Object { $_.Name -and $_.Name.Trim() -match '(?i)^type a question' } | Select-Object -First 1) }
+  function Report-Geom([string]$label) {
+    $w = WinEl; $p = PromptEl
+    if (-not $w) { Beat ('  ' + $label + ': no app window element in the tree'); return }
+    $wr = $w.Current.BoundingRectangle
+    Beat ('  ' + $label + ': app window rect x=' + [int]$wr.X + ' y=' + [int]$wr.Y + ' w=' + [int]$wr.Width + ' h=' + [int]$wr.Height + '; its bottom edge is y=' + [int]($wr.Y + $wr.Height))
+    if (-not $p) { Beat ('  ' + $label + ': no "Type a question" element in the tree at all'); return }
+    Beat ('  ' + $label + ': prompt element rect x=' + $p.X + ' y=' + $p.Y + ' w=' + $p.W + ' h=' + $p.H + '; its bottom edge is y=' + ($p.Y + $p.H))
+    $inX = ($p.X -ge [int]$wr.X -and ($p.X + $p.W) -le [int]($wr.X + $wr.Width))
+    $inY = ($p.Y -ge [int]$wr.Y -and ($p.Y + $p.H) -le [int]($wr.Y + $wr.Height))
+    Beat ('  ' + $label + ': inside the window left-to-right: ' + $inX + '; inside it top-to-bottom: ' + $inY)
+    if ($p.Y -ge [int]($wr.Y + $wr.Height)) { Beat ('  ' + $label + ': the field sits ' + [int]($p.Y - ($wr.Y + $wr.Height)) + ' px BELOW the window bottom edge, so it is outside the window') }
+    elseif ($p.Y -lt [int]$wr.Y) { Beat ('  ' + $label + ': the field sits above the window top edge, outside the window') }
+    else { Beat ('  ' + $label + ': the field is inside the window') }
+  }
+  Report-Geom 'step 1'
+  Beat '  step 2: does anything on the assistant page scroll'
+  $found = 0
+  $re = [System.Windows.Automation.AutomationElement]::RootElement
+  foreach ($pid2 in (App-Pids)) {
+    $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $pid2)
+    foreach ($w in $re.FindAll([System.Windows.Automation.TreeScope]::Children, $c)) {
+      foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $ct2 = ''; try { $ct2 = $el.Current.ControlType.ProgrammaticName } catch { }
+        $sp = $null
+        try { $sp = $el.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) } catch { }
+        if ($sp) {
+          $found++
+          $r = $el.Current.BoundingRectangle
+          Beat ('    scrollable: ' + ($ct2 -replace 'ControlType\.', '') + ' rect x=' + [int]$r.X + ' y=' + [int]$r.Y + ' ' + [int]$r.Width + 'x' + [int]$r.Height + '; vertical position ' + $sp.Current.VerticalScrollPercent + ' percent; can scroll vertically ' + $sp.Current.VerticallyScrollable)
+        }
+        if ($ct2 -match 'ScrollBar') { $r2 = $el.Current.BoundingRectangle; Beat ('    scrollbar element: rect x=' + [int]$r2.X + ' y=' + [int]$r2.Y + ' ' + [int]$r2.Width + 'x' + [int]$r2.Height) }
+      }
+    }
+  }
+  if ($found -eq 0) { Beat '    no element on the assistant page supports the scroll pattern, and no scrollbar element was found' }
+  $null = Shot 'ag-1-initial'
+  Beat '  step 2b: Page Down twice over the page, then read the field again'
+  $p0 = PromptEl
+  if ($p0) { [DS]::Click(($p0.X + 40), [Math]::Max(60, [Math]::Min($p0.Y - 60, 700))); Start-Sleep -Milliseconds 600 }
+  [System.Windows.Forms.SendKeys]::SendWait('{PGDN}'); Start-Sleep -Milliseconds 1200
+  [System.Windows.Forms.SendKeys]::SendWait('{PGDN}'); Start-Sleep -Milliseconds 1200
+  Report-Geom 'after PageDown'
+  $null = Shot 'ag-2-pagedown'
+  Beat '  step 3: maximise the window properly, then read the field again'
+  $w = WinEl
+  if ($w) {
+    $wp = $null
+    try { $wp = $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern) } catch { }
+    if ($wp) { try { $wp.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Maximized); Beat '    maximise sent through the window pattern' } catch { Beat ('    the window pattern refused the maximise: ' + $_.Exception.Message) } }
+    else { $hh = [long]($aw.Split('|')[0]); if ($hh -ne 0) { $null = [DS]::ShowWin($hh, 3); Beat '    maximise sent through ShowWindow' } }
+    Start-Sleep -Seconds 3
+    Report-Geom 'after maximise'
+    $null = Shot 'ag-3-maximised'
+  }
+  $w = WinEl; $p = PromptEl; $visible = $false
+  if ($w -and $p) { $wr = $w.Current.BoundingRectangle; if (($p.Y -ge [int]$wr.Y) -and (($p.Y + $p.H) -le [int]($wr.Y + $wr.Height))) { $visible = $true } }
+  Beat ('  step 4: can the field be clicked where it is: ' + $visible)
+  if ($visible) {
+    Beat ('  typing into the field at ' + ($p.X + 300) + ',' + ($p.Y + 8))
+    [DS]::Click(($p.X + 300), ($p.Y + 8)); Start-Sleep -Milliseconds 900
+    $q = 'What is this desktop for?'
+    foreach ($ch in $q.ToCharArray()) { [System.Windows.Forms.SendKeys]::SendWait([string]$ch); Start-Sleep -Milliseconds 45 }
+    Start-Sleep -Milliseconds 900
+    $null = Shot 'ag-4-typed'
+    $typed = @(Get-MainElements) | Where-Object { $_.Name -and $_.Name -match 'desktop for' } | Select-Object -First 1
+    Beat ('  the typed text is in the app tree: ' + [bool]$typed)
+    $send = @(Get-MainElements) | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -match '(?i)^send$' } | Select-Object -First 1
+    if ($send) { Beat ('  pressing [Send] at ' + $send.X + ',' + $send.Y); [DS]::Click(($send.X + [int]($send.W / 2)), ($send.Y + [int]($send.H / 2))) }
+    Beat '  waiting 75 s for an answer'
+    Start-Sleep -Seconds 75
+    Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Milliseconds 800
+    $null = Shot 'ag-5-answer'
+    Beat '  the page text after asking:'
+    foreach ($e in @(Get-MainElements)) { if ($e.Name -and $e.Name.Trim().Length -gt 2) { Beat ('    [' + ($e.Type -replace 'ControlType\.', '') + '] ' + (Clean-Name $e.Name)) } }
+  } else {
+    Beat '  stopping here: the field is not inside the window, so no click, no typing and no send were attempted'
+  }
+  if (Test-Path $appLog) { Copy-Item $appLog (Join-Path $OutDir 'ryxo-aigeom.log') -Force; Beat ('  copied the whole log to ' + (Join-Path $OutDir 'ryxo-aigeom.log')) }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if (Has-Mode 'aiboth') {
   Beat 'AB0: one session - ask with the model present and get an answer (proof B), then move the model out, restart, ask again and see whether the command engine answers (proof A), then put it back'
   Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
