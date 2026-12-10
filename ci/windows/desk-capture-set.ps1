@@ -423,12 +423,19 @@ if ($Keys -eq 'index') {
   return
 }
 
-$keys = @($Keys -split '[,;\s]+' | Where-Object { $_ -ne '' })
-Beat ('C0: ' + $keys.Count + ' desktop theme(s) to capture on ' + $Edition)
+$raw = [string]$Keys
+$keys = @()
+foreach ($part in ($raw -split '[,;\s]+')) { $t = $part.Trim(); if ($t -ne '') { $keys = $keys + $t } }
+Beat ('C0: the key list arrived as [' + $raw + '] (' + $raw.Length + ' characters), read as ' + $keys.Count + ' key(s): ' + ($keys -join ' | '))
 Beat ('  the Windows wallpaper before anything starts: [' + (Wallpaper-Now) + ']')
 $records = @()
 foreach ($key in $keys) {
   $t0 = Get-Date
+  if ($key -notmatch '^\d{1,3}$') {
+    Beat ('  the key [' + $key + '] is not a theme number, so this is a harness fault and nothing was launched for it')
+    $records += ($key + ' HARNESS FAULT not a theme number')
+    continue
+  }
   $k = $key.Trim().PadLeft(2, '0')
   $null = Start-Theme $k
   $aw = ''; $t = 0
@@ -436,7 +443,13 @@ foreach ($key in $keys) {
   Beat ('    the app window is up after ' + $t + ' s: ' + [bool]$aw)
   if (-not $aw) {
     Beat ('  ' + $k + ': NOT CAPTURED, no window came up in ' + $t + ' s')
+    Beat ('    the app log at ' + $appLog + ' exists: ' + (Test-Path $appLog))
     if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog -Tail 15)) { Beat ('    app log: ' + $l) } }
+    foreach ($f in [DS]::Windows()) {
+      $q = $f.Split('|')
+      if ($q[3] -match 'Ryxo' -and $q[2] -eq '#32770') { Beat ('    a launcher box is on screen: class [' + $q[2] + '] title [' + $q[3] + '] rect ' + $q[4]) }
+    }
+    Beat ('    what JAVA_TOOL_OPTIONS held for this key: [' + $env:JAVA_TOOL_OPTIONS + ']')
     $records += ($k + ' NOT CAPTURED no window')
     continue
   }
