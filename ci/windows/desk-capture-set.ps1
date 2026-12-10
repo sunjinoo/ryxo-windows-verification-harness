@@ -1398,6 +1398,13 @@ if ($AiAsk) {
   }
   $els = @(Get-MainElements)
   $field = $els | Where-Object { $_.Type -match 'Edit' } | Select-Object -First 1
+  if (-not $field) {
+    $lbl = $els | Where-Object { $_.Name -and $_.Name.Trim() -match '(?i)^type a question$' } | Select-Object -First 1
+    if ($lbl) {
+      Beat ('  the prompt box does not expose itself as an Edit control; it is labelled [Type a question] at ' + $lbl.X + ',' + $lbl.Y + ', so the click goes into that box')
+      $field = [pscustomobject]@{ Type = 'ControlType.Text (prompt box)'; Name = 'Type a question'; X = $lbl.X; Y = $lbl.Y; W = 760; H = 24 }
+    }
+  }
   Beat ('  input fields exposed: ' + @($els | Where-Object { $_.Type -match 'Edit' }).Count)
   if ($null -eq $field) {
     Beat '  there is no text field on this page, so the question cannot be typed. The named elements are:'
@@ -1407,13 +1414,21 @@ if ($AiAsk) {
     return
   }
   Beat ('  clicking the field at ' + $field.X + ',' + $field.Y + ' ' + $field.W + 'x' + $field.H)
-  [DS]::Click($field.X + [int]($field.W / 2), $field.Y + [int]($field.H / 2))
+  [DS]::Click($field.X + 120, $field.Y + 8)
   Start-Sleep -Milliseconds 600
   Add-Type -AssemblyName System.Windows.Forms
   [System.Windows.Forms.SendKeys]::SendWait($AiAsk)
   Start-Sleep -Milliseconds 600
   [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-  Beat '  typed it and pressed Enter; waiting 25 s for an answer'
+  Start-Sleep -Milliseconds 900
+  foreach ($e in @(Get-MainElements)) {
+    if ($e.Type -match 'Button' -and $e.Name -and $e.Name.Trim() -eq 'Send') {
+      Beat ('  also clicking [Send] at ' + $e.X + ',' + $e.Y)
+      [DS]::Click($e.X + [int]($e.W / 2), $e.Y + [int]($e.H / 2))
+      break
+    }
+  }
+  Beat '  typed it, pressed Enter and pressed Send; waiting 25 s for an answer'
   Start-Sleep -Seconds 25
   $els2 = @(Get-MainElements)
   Beat ('  elements now: ' + $els2.Count + '; the text that looks like an answer or a badge:')
