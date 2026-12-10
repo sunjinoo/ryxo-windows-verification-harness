@@ -81,6 +81,8 @@ public static class DS {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+  [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static bool CloseWin(long h) { return PostMessageW(new IntPtr(h), 0x0010, IntPtr.Zero, IntPtr.Zero); }
 
   public static string Mode(int i) {
     DEVMODE d = new DEVMODE();
@@ -334,6 +336,20 @@ function Dismiss-Boxes {
   }
   if ($n -gt 0) { Beat ('  hid ' + $n + ' leftover RYXO box(es) before the capture') }
 }
+function Dismiss-OSDialogs {
+  $ap = App-Pids
+  $n = 0
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    if ($q[2] -ne '#32770') { continue }
+    if ($ap -contains [int]$q[1]) { continue }
+    if ($q[3] -notmatch '^System Pro') { continue }
+    $null = [DS]::CloseWin([int64]$q[0])
+    Beat ('  asked the machine dialog [' + $q[3] + '] pid ' + $q[1] + ' to close, so it is not in the picture')
+    $n++
+  }
+  if ($n -gt 0) { Start-Sleep -Seconds 2 }
+}
 function Wallpaper-Now {
   $wp = ''
   try { $wp = (Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name Wallpaper -ErrorAction SilentlyContinue).Wallpaper } catch { }
@@ -417,14 +433,23 @@ foreach ($key in $keys) {
   $null = Start-Theme $k
   $aw = ''; $t = 0
   while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
-  if (-not $aw) { Beat ('  ' + $k + ': NOT CAPTURED, no window came up'); $records += ($k + ' NOT CAPTURED no window'); continue }
+  Beat ('    the app window is up after ' + $t + ' s: ' + [bool]$aw)
+  if (-not $aw) {
+    Beat ('  ' + $k + ': NOT CAPTURED, no window came up in ' + $t + ' s')
+    if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog -Tail 15)) { Beat ('    app log: ' + $l) } }
+    $records += ($k + ' NOT CAPTURED no window')
+    continue
+  }
   $want = Join-Path $wpDir ($k + '.jpg')
-  $ok = $false; $w = 0
+  $ok = $false; $w = 0; $hasFile = $false
   while ($w -lt 40) {
     Start-Sleep -Seconds 1; $w++
+    if (-not $hasFile) { $hasFile = (Test-Path $want) }
     $now = Wallpaper-Now
     $lw = @(Layer-Windows)
-    if ($now -eq $want -and $lw[0] -ne '' -and $lw[1] -ne '') { $ok = $true; break }
+    $layerUp = ($lw[0] -ne '' -and $lw[1] -ne '')
+    if ($layerUp -and $hasFile -and $now -eq $want) { $ok = $true; break }
+    if ($layerUp -and (-not $hasFile) -and $w -ge 8) { $ok = $true; break }
   }
   $wpNow = Wallpaper-Now
   $hash = 'none'
@@ -433,6 +458,7 @@ foreach ($key in $keys) {
   if (-not $ok) { Beat ('  ' + $k + ': NOT CAPTURED after ' + $w + ' s, wallpaper [' + $wpNow + '], dock [' + $lw[0] + '], widgets [' + $lw[1] + ']'); $records += ($k + ' NOT CAPTURED ' + $wpNow); continue }
   $closed = Close-MainWindow
   Dismiss-Boxes
+  Dismiss-OSDialogs
   Start-Sleep -Seconds 2
   $mainLeft = ((Get-MainWindowHwnd) -eq 0)
   $shot = 'theme-' + $Edition + '-' + $k + '.png'
@@ -444,7 +470,7 @@ foreach ($key in $keys) {
   if ($layer -eq 'no') { Beat ('  WARNING: ' + $k + ' was captured with no layer window') }
   $el = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
   Beat ('  ' + $k + ': captured ' + $shot + ' in ' + $el + ' s; wallpaper [' + $wpNow + '] hash ' + $hash + '; dock [' + $lw[0] + ']; widgets [' + $lw[1] + ']')
-  $records += ($k + ' VERIFIED ' + $shot + ' ' + $wpNow + ' ' + $hash + ' layer=' + $layer + ' mainclosed=' + $mainLeft + ' dock[' + $lw[0] + '] widgets[' + $lw[1] + ']')
+  $records += ($k + ' CAPTURED ' + $shot + ' wp=' + $wpNow + ' hash=' + $hash + ' wpfile=' + $hasFile + ' layer=' + $layer + ' mainclosed=' + $mainLeft + ' dock[' + $lw[0] + '] widgets[' + $lw[1] + '] secs=' + $el)
 }
 $rec = Join-Path $OutDir ('capture-record-' + $Edition + '.txt')
 Set-Content -Path $rec -Value $records
