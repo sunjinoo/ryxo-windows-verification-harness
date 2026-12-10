@@ -1370,6 +1370,40 @@ if (Has-Mode 'gpuinfo') {
   return
 }
 
+if (Has-Mode 'skinids') {
+  Beat 'SI0: read the skins page and print what each card is called, so a skin can be chosen by its real id'
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1500
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=skins"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  window up after ' + $t + ' s: ' + [bool]$aw)
+  if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
+  Start-Sleep -Seconds 12
+  $els = @(Get-MainElements)
+  Beat ('  named elements on the skins page: ' + $els.Count)
+  $i = 0
+  foreach ($e in $els) {
+    if (-not $e.Name) { continue }
+    $nm = Clean-Name $e.Name
+    if ($nm -match '(?i)skin|palette|style') {
+      $i++
+      if ($i -le 60) { Beat ('    SKIN [' + ($e.Type -replace 'ControlType\.', '') + '] ' + $nm + ' at ' + $e.X + ',' + $e.Y) }
+    }
+  }
+  Beat ('  elements whose name mentions skin, palette or style: ' + $i)
+  $all = @()
+  foreach ($e in $els) { if ($e.Name) { $all += (Clean-Name $e.Name) } }
+  Beat ('  the 40 names after the nav rail, in order: ' + (($all | Select-Object -Skip 40 -First 40) -join ' | '))
+  $lg = @(); if (Test-Path $appLog) { $lg = @(Get-Content $appLog | Where-Object { $_ -match '(?i)skin' } | Select-Object -Last 8) }
+  Beat ('  the app own skin lines: ' + $lg.Count)
+  foreach ($l in $lg) { Beat ('    ' + $l) }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if ($Flicker -or (Has-Mode 'flicker')) {
   Beat 'F0: five theme changes with the layer up, and what the screen shows at each moment'
   $from = '89'
