@@ -822,11 +822,24 @@ if ($DamageCheck -or (Has-Mode 'damagecheck')) {
   $o = Join-Path $env:RUNNER_TEMP 'setup-damaged-out.txt'
   $e = Join-Path $env:RUNNER_TEMP 'setup-damaged-err.txt'
   $t0 = Get-Date
-  $sp = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '"')) -WorkingDirectory $Root -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -NoNewWindow
+  $sp = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '" /install ' + $Edition + ' /quiet')) -WorkingDirectory $Root -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -NoNewWindow
   $done = $false
   while (-not $done -and ((Get-Date) - $t0).TotalSeconds -lt 600) { Start-Sleep -Seconds 2; try { $sp.Refresh(); if ($sp.HasExited) { $done = $true } } catch { $done = $true } }
   if (-not $done) { Beat '  Setup.cmd was still running after 600 s, stopping it'; try { & taskkill /f /pid $sp.Id 2>&1 | Out-Null } catch {} }
   Beat ('  Setup.cmd finished in ' + [math]::Round(((Get-Date) - $t0).TotalSeconds, 1) + ' s; exit code ' + $(if ($done) { $sp.ExitCode } else { 'killed' }))
+  Beat ('  the damaged file afterwards: ' + $victim.FullName + ' exists ' + (Test-Path $victim.FullName))
+  if (Test-Path $victim.FullName) {
+    $after = (Get-FileHash -Algorithm SHA256 -Path $victim.FullName).Hash
+    Beat ('    its sha256 after the re-run: ' + $after)
+    Beat ('    it matches the original, so the re-run put the file back: ' + ($after -eq $origHash))
+  }
+  Beat ('  the install still runs after the re-run: starting the app and waiting for its window')
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Seconds 2
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw2 = ''; $tt = 0
+  while ($tt -lt 70 -and -not $aw2) { Start-Sleep -Seconds 1; $tt++; $aw2 = App-Window }
+  Beat ('    the app window came up after ' + $tt + ' s: ' + [bool]$aw2)
   Beat '  what it printed, stdout last 60 lines:'
   if (Test-Path $o) { foreach ($l in (Get-Content $o | Select-Object -Last 60)) { Beat ('    ' + $l) } }
   Beat '  stderr last 30 lines:'
