@@ -1935,6 +1935,10 @@ if ($Autostart -or (Has-Mode 'autostart')) {
           $sh = New-Object -ComObject WScript.Shell
           $ln = $sh.CreateShortcut($f.FullName)
           Beat ('      target [' + $ln.TargetPath + '] args [' + $ln.Arguments + '] wd [' + $ln.WorkingDirectory + ']')
+          if (("$($f.Name) $($ln.TargetPath) $($ln.Arguments)") -notmatch 'Ryxo') {
+            Beat '      this shortcut is not RYXO, so it is not counted'
+            continue
+          }
           $found += [pscustomobject]@{ kind = 'startup-shortcut'; source = $f.FullName; name = $f.Name; command = ('"' + $ln.TargetPath + '" ' + $ln.Arguments).Trim() }
         } catch { Beat ('      could not read the shortcut: ' + $_.Exception.Message) }
       }
