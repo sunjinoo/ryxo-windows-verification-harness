@@ -425,7 +425,8 @@ if ($Keys -eq 'index') {
 
 $raw = [string]$Keys
 $keys = @()
-foreach ($part in ($raw -split '[,;\s]+')) { $t = $part.Trim(); if ($t -ne '') { $keys = $keys + $t } }
+$seps = [char[]]@(',', ';', ' ', "`t", "`r", "`n")
+foreach ($part in $raw.Split($seps, [System.StringSplitOptions]::RemoveEmptyEntries)) { $t = $part.Trim(); if ($t -ne '') { $keys = $keys + $t } }
 Beat ('C0: the key list arrived as [' + $raw + '] (' + $raw.Length + ' characters), read as ' + $keys.Count + ' key(s): ' + ($keys -join ' | '))
 Beat ('  the Windows wallpaper before anything starts: [' + (Wallpaper-Now) + ']')
 $records = @()
