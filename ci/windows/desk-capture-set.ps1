@@ -736,7 +736,7 @@ if ([int]$HideAfter -gt 0) {
     foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   }
   Beat '  the lines this build is being read for, over the whole log:'
-  foreach ($pat in @('hide-window-after', 'detached; desktop wallpaper is', 'closing the window ends the app', 'close request', 'was not found yet')) {
+  foreach ($pat in @('hide-window-after', 'transparency', 'see-through', 'composites', 'detached; desktop wallpaper is', 'closing the window ends the app', 'close request', 'was not found yet')) {
     $hit = @()
     if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') }) }
     Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
@@ -744,6 +744,10 @@ if ([int]$HideAfter -gt 0) {
   }
   Beat '  the records:'
   foreach ($r in $records) { Beat ('    ' + $r) }
+  if (Test-Path $appLog) {
+    Beat ('  the last 80 lines of the app log ' + $appLog + ', as it stands:')
+    foreach ($l in (Get-Content $appLog | Select-Object -Last 80)) { Beat ('      ' + $l) }
+  }
   Beat 'done'
   return
 }
