@@ -1412,7 +1412,18 @@ if (Has-Mode 'skinids') {
 }
 
 if (Has-Mode 'skincapture') {
-  Beat 'SC0: for each of the twenty numbered skins on the Skins page, scroll it into view, keep it, read the applied skin id from the app log, and capture the app window'
+  Beat 'SK0: walk the twenty numbered skins on the Skins page - bring each into view with the page scrollbar thumb on the right edge (and Page Down if that does not move it), keep it, read the applied id from the app log, capture the app window'
+  Add-Type -Namespace RyxoProof -Name WinDrag2 -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);
+public static void DragPath(int x1, int y1, int x2, int y2) {
+  SetCursorPos(x1, y1); System.Threading.Thread.Sleep(150);
+  mouse_event(0x0002, 0, 0, 0, System.IntPtr.Zero); System.Threading.Thread.Sleep(150);
+  int steps = 10;
+  for (int i = 1; i <= steps; i++) { SetCursorPos(x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps); System.Threading.Thread.Sleep(40); }
+  System.Threading.Thread.Sleep(150); mouse_event(0x0004, 0, 0, 0, System.IntPtr.Zero); System.Threading.Thread.Sleep(250);
+}
+'@ -ErrorAction SilentlyContinue
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   Start-Sleep -Milliseconds 1500
   $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
@@ -1426,28 +1437,45 @@ if (Has-Mode 'skincapture') {
   Hide-RunnerConsole
   Dismiss-OSDialogs
   Start-Sleep -Milliseconds 800
+  $W = [DS]::GetSystemMetrics(0)
+  Beat ('  screen width ' + $W + '; the page scrollbar thumb is driven at x=' + ($W - 14))
   $all = @(Get-MainElements)
   Beat ('  every named element on the Skins page as first shown (' + $all.Count + ' total)')
   foreach ($e in $all) { if ($e.Name) { Beat ('    ' + $e.Type + ' [' + $e.Name + '] at ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) } }
   $map = @()
+  $lastTop = -1
   for ($n = 1; $n -le 20; $n++) {
-    $lab = $null; $k = $null
-    for ($try = 0; $try -lt 16 -and -not $k; $try++) {
+    $lab = $null; $k = $null; $how = ''
+    for ($try = 0; $try -lt 12 -and -not $k; $try++) {
       $els = @(Get-MainElements)
       $lab = $els | Where-Object { $_.Name -and $_.Name.Trim() -eq ('{0:d2}' -f $n) -and $_.X -gt 250 -and $_.Y -gt 140 -and $_.Y -lt 745 } | Select-Object -First 1
       if ($lab) {
         $k = $els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -eq 'Keep this skin' -and [math]::Abs($_.X - $lab.X) -lt 240 -and $_.Y -gt $lab.Y -and ($_.Y + $_.H) -lt 790 } | Sort-Object Y | Select-Object -First 1
+        if ($k) { $how = 'already in view'; break }
       }
-      if (-not $k) { [DS]::WheelOne(700, 420, -1); [DS]::WheelOne(700, 420, -1); [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 900 }
+      if ($try -ge 5) {
+        Beat ('    skin ' + $n + ': Page Down, then re-read')
+        [DS]::Click(700, 400)
+        Start-Sleep -Milliseconds 300
+        [DS]::KeyDown(0x22); Start-Sleep -Milliseconds 80; [DS]::KeyUp(0x22)
+        Start-Sleep -Milliseconds 900
+        $how = 'Page Down'
+      } else {
+        Beat ('    skin ' + $n + ': dragging the page scrollbar thumb at x=' + ($W - 14) + ' from y=300 to y=640')
+        [RyxoProof.WinDrag2]::DragPath(($W - 14), 300, ($W - 14), 640)
+        Start-Sleep -Milliseconds 700
+        $how = 'thumb drag'
+      }
+      $els2 = @(Get-MainElements)
+      $top = ($els2 | Where-Object { $_.Name -and $_.Name.Trim() -match '^\d{2}$' -and $_.X -gt 250 } | Sort-Object Y | Select-Object -First 1)
+      if ($top) { if ($top.Y -eq $lastTop) { Beat ('      the pane did not move (top numbered label still at y=' + $top.Y + ')') } else { Beat ('      pane moved: top numbered label now at y=' + $top.Y); $lastTop = $top.Y } }
     }
-    if (-not $k) { Beat ('  skin ' + $n + ': could not bring its Keep button into view'); $map += [pscustomobject]@{ n = $n; name = ''; slug = ''; ok = 'NOT REACHED' }; continue }
-    $before = @()
-    if (Test-Path $appLog) { $before = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' }) }
-    Beat ('  skin ' + $n + ': card label [' + $lab.Name + '] at ' + $lab.X + ',' + $lab.Y + '; clicking [Keep this skin] at ' + $k.X + ',' + $k.Y)
+    if (-not $k) { Beat ('  skin ' + $n + ': could not bring its Keep button into view after 12 tries'); $map += [pscustomobject]@{ n = $n; label = ''; slug = ''; ok = 'NOT REACHED' }; continue }
+    $before = @(); if (Test-Path $appLog) { $before = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' }) }
+    Beat ('  skin ' + $n + ' (' + $how + '): card label [' + $lab.Name + '] at ' + $lab.X + ',' + $lab.Y + '; clicking [Keep this skin] at ' + $k.X + ',' + $k.Y)
     [DS]::Click($k.X + [int]($k.W / 2), $k.Y + [int]($k.H / 2))
     Start-Sleep -Seconds 4
-    $after = @()
-    if (Test-Path $appLog) { $after = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' }) }
+    $after = @(); if (Test-Path $appLog) { $after = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' }) }
     $newLine = ''
     if ($after.Count -gt $before.Count) { $newLine = $after[-1] }
     $slug = ''
@@ -1457,12 +1485,11 @@ if (Has-Mode 'skincapture') {
     Dismiss-OSDialogs
     Start-Sleep -Milliseconds 600
     $null = Shot ('skincard-' + ('{0:d2}' -f $n))
-    $map += [pscustomobject]@{ n = $n; name = $lab.Name; slug = $slug; ok = $(if ($slug) { 'applied' } else { 'no new line' }) }
+    $map += [pscustomobject]@{ n = $n; label = $lab.Name; slug = $slug; ok = $(if ($slug) { 'applied' } else { 'no new line' }) }
   }
-  Beat '  the number, the card label and the skin id the app logged after keeping it:'
-  foreach ($m in $map) { Beat ('    ' + ('{0:d2}' -f $m.n) + ' label[' + $m.name + '] applied[' + $m.slug + '] ' + $m.ok) }
-  $applied = @($map | Where-Object { $_.slug })
-  Beat ('  skins that produced a new applied line: ' + $applied.Count + ' of 20')
+  Beat '  the number, the label and the skin id the app logged after keeping it:'
+  foreach ($m in $map) { Beat ('    ' + ('{0:d2}' -f $m.n) + ' label[' + $m.label + '] applied[' + $m.slug + '] ' + $m.ok) }
+  Beat ('  skins that produced a new applied line: ' + @($map | Where-Object { $_.slug }).Count + ' of 20')
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   Beat 'done'
   return
