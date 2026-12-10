@@ -1910,6 +1910,19 @@ if ($AiProbe -or (Has-Mode 'aiprobe')) {
 
 if ($Autostart -or (Has-Mode 'autostart')) {
   Beat 'A0: the autostart path RYXO leaves on this machine, and the launch Windows would do at logon'
+  Beat '  first, one ordinary run of the app, so anything it writes on a first run is in place before the search'
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1200
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $awA = ''; $tA = 0
+  while ($tA -lt 70 -and -not $awA) { Start-Sleep -Seconds 1; $tA++; $awA = App-Window }
+  Beat ('  the app window came up after ' + $tA + ' s: ' + [bool]$awA + '; leaving it running 20 s so it can write what it writes')
+  Start-Sleep -Seconds 20
+  $sfA = Join-Path $env:APPDATA ('Ryxo\settings-' + $Edition + '.json')
+  if (Test-Path $sfA) { Beat ('  the settings file after that run: ' + $sfA); foreach ($l in (Get-Content $sfA | Select-String -Pattern 'autostart|start' -CaseSensitive:$false)) { Beat ('    ' + $l.Line.Trim()) } } else { Beat '  no settings file after the run' }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Seconds 2
+  Beat '  now the search, with a first run behind us'
   Beat ('  installed edition file says: ' + (Edition-File))
   $found = @()
   $keys = @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Run','HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce','HKLM:\Software\Microsoft\Windows\CurrentVersion\Run','HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce')
