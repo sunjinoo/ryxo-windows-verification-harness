@@ -12,7 +12,8 @@ param(
   [string]$Root = '',
   [string]$Edition = 'lite',
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
-  [string]$Screen = '1920x1080'
+  [string]$Screen = '1920x1080',
+  [string]$ApplyCards = ''   # comma list of card numbers to apply, e.g. 07,08,11,12,16
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -433,6 +434,48 @@ for ($pct = 0; $pct -le 100; $pct = $pct + 20) {
   }
 }
 Beat ('  cards whose Preview was exercised: ' + $done.Count + ' (' + (($done.Keys | Sort-Object) -join ', ') + ')')
+
+Beat 'K7c: applying a named set of cards, one at a time, and reading the line the app writes for each'
+if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
+  $want = @($ApplyCards -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+  Beat ('  the cards asked for: ' + ($want -join ', '))
+  $applied = @{}
+  for ($pct = 0; $pct -le 100; $pct = $pct + 20) {
+    if ($applied.Count -eq $want.Count) { break }
+    if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct) } catch { }; Start-Sleep -Seconds 2 }
+    $els = @(Get-Elements)
+    foreach ($n in $want) {
+      if ($applied.ContainsKey($n)) { continue }
+      $c = @($els | Where-Object { $_.Name -eq $n -and $_.W -le 24 -and $_.Y -ge ($top + 60) -and $_.Y -le ($bottom - 60) }) | Select-Object -First 1
+      if (-not $c) { continue }
+      $ab = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.X -ge ($c.X - 40) -and $_.X -le ($c.X + 460) -and $_.Y -ge ($c.Y - 12) -and $_.Y -le ($c.Y + 460) }) | Select-Object -First 1
+      if (-not $ab) {
+        $near = @($els | Where-Object { $_.Type -match 'Button' -and $_.X -ge ($c.X - 40) -and $_.X -le ($c.X + 460) -and $_.Y -ge ($c.Y - 12) -and $_.Y -le ($c.Y + 460) } | ForEach-Object { $_.Name })
+        Beat ('  card ' + $n + ': no Apply button inside the card at scroll ' + $pct + '%; the buttons there are [' + (($near | Select-Object -Unique) -join ', ') + ']')
+        continue
+      }
+      $ax = $ab.X + [int]($ab.W / 2); $ay = $ab.Y + [int]($ab.H / 2)
+      Beat ('  card ' + $n + ': clicking Apply at ' + $ax + ',' + $ay + ' (button ' + $ab.W + 'x' + $ab.H + ' at ' + $ab.X + ',' + $ab.Y + ', scroll ' + $pct + '%)')
+      [DS]::Click($ax, $ay)
+      Start-Sleep -Seconds 4
+      Shot ('skin-' + $Edition + '-applied-' + $n + '.png')
+      $applied[$n] = 1
+      if (Test-Path $appLog) {
+        $now3 = (Get-Item $appLog).Length
+        if ($now3 -gt $prev) {
+          $fs2 = [System.IO.File]::Open($appLog, 'Open', 'Read', 'ReadWrite'); $fs2.Position = $prev
+          $sr2 = New-Object System.IO.StreamReader($fs2); $add2 = $sr2.ReadToEnd(); $sr2.Close(); $fs2.Close()
+          $ap = @($add2 -split "`r?`n" | Where-Object { $_ -match '(?i)application skin applied|skin applied|skin' })
+          if ($ap.Count -eq 0) { Beat '    the app log did not mention a skin after this click' }
+          foreach ($l in $ap) { Beat ('    added: ' + $l) }
+          $prev = $now3
+        } else { Beat '    the app log did not change after this click' }
+      }
+    }
+  }
+  Beat ('  cards applied: ' + $applied.Count + ' of ' + $want.Count + ' (' + (($applied.Keys | Sort-Object) -join ', ') + ')')
+  if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 0) } catch { }; Start-Sleep -Seconds 1 }
+} else { Beat '  no cards were named, so nothing was applied in this run' }
 
 Beat 'K8: what the app itself logged about skins and captures'
 if (Test-Path $appLog) {

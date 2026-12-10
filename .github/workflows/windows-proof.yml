@@ -380,7 +380,7 @@ jobs:
         timeout-minutes: 30
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/skin-library-proof.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+          ./ci/windows/skin-library-proof.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -ApplyCards '${{ inputs.themes }}'
 
       - name: 'The Skin Library card images and one theme detail, captured for inspection'
         if: ${{ inputs.job == 'skinimage' }}
