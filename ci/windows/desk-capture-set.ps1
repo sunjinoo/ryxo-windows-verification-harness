@@ -1384,6 +1384,13 @@ if (Has-Mode 'skinids') {
   $els = @(Get-MainElements)
   Beat ('  named elements on the skins page: ' + $els.Count)
   $i = 0
+  Beat '  every name sitting in the card area (x > 250, 170 < y < 720), in reading order:'
+  $cards = @()
+  foreach ($e in $els) {
+    if (-not $e.Name) { continue }
+    if ($e.X -gt 250 -and $e.Y -gt 170 -and $e.Y -lt 720) { $cards += [pscustomobject]@{ y = $e.Y; x = $e.X; n = (Clean-Name $e.Name) } }
+  }
+  foreach ($c in ($cards | Sort-Object y, x)) { Beat ('    CARD ' + $c.x + ',' + $c.y + ' ' + $c.n) }
   foreach ($e in $els) {
     if (-not $e.Name) { continue }
     $nm = Clean-Name $e.Name
