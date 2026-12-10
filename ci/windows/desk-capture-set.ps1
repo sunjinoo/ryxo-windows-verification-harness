@@ -1212,6 +1212,38 @@ if (Has-Mode 'flicker2') {
   return
 }
 
+if (Has-Mode 'themenames') {
+  Beat 'TN0: read every theme card label off the grid, so each id has its name'
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1500
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=themes"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  window up after ' + $t + ' s: ' + [bool]$aw)
+  if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
+  Start-Sleep -Seconds 8
+  foreach ($e in @(Get-MainElements)) {
+    if ($e.Type -match 'Button' -and $e.Name -and ($e.Name.Trim() -eq 'Change theme')) { [DS]::Click($e.X + [int]($e.W / 2), $e.Y + [int]($e.H / 2)); break }
+  }
+  Start-Sleep -Seconds 5
+  $map = @{}
+  for ($pass = 0; $pass -lt 26; $pass++) {
+    foreach ($e in @(Get-MainElements)) {
+      if (-not $e.Name) { continue }
+      $m = [regex]::Match($e.Name.Trim(), '^(\d{1,3})\.\s*(.+)$')
+      if ($m.Success) { $id = [int]$m.Groups[1].Value; if (-not $map.ContainsKey($id)) { $map[$id] = $m.Groups[2].Value.Trim() } }
+    }
+    if ($map.Count -ge 300) { break }
+    [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 700
+  }
+  Beat ('  names collected: ' + $map.Count)
+  foreach ($k in ($map.Keys | Sort-Object)) { Beat ('  NAME ' + $k + '|' + $map[$k]) }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if ($Flicker -or (Has-Mode 'flicker')) {
   Beat 'F0: five theme changes with the layer up, and what the screen shows at each moment'
   $from = '89'
