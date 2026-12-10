@@ -983,6 +983,53 @@ if (Has-Mode 'enginecontrol') {
   return
 }
 
+if (Has-Mode 'enginemix') {
+  Beat 'EM0: the same package files, with the two files the upstream build ships and ours does not, run side by side'
+  $mixUrl = 'https://github.com/ggml-org/llama.cpp/releases/download/b13132/llama-b13132-bin-win-cpu-x64.zip'
+  $mixZip = Join-Path $env:RUNNER_TEMP 'llama-mix.zip'
+  $mixDir = Join-Path $env:RUNNER_TEMP 'llama-mix'
+  try {
+    Invoke-WebRequest -Uri $mixUrl -OutFile $mixZip -UseBasicParsing -TimeoutSec 300
+    Expand-Archive -Path $mixZip -DestinationPath $mixDir -Force
+    Beat ('  upstream build unpacked at ' + $mixDir)
+  } catch { Beat ('  the upstream build could not be fetched: ' + $_.Exception.Message) }
+  $model = $null
+  $aiDir = Join-Path $appDir 'ai\engine'
+  if (Test-Path $aiDir) { $model = @(Get-ChildItem $aiDir -Recurse -Filter '*.gguf' -ErrorAction SilentlyContinue) | Sort-Object Length -Descending | Select-Object -First 1 }
+  if (-not $model) { Beat '  no model in the install, stopping'; Beat 'done'; return }
+  $work = Join-Path $env:RUNNER_TEMP 'mixbin'
+  if (Test-Path $work) { Remove-Item $work -Recurse -Force }
+  New-Item -ItemType Directory -Path $work | Out-Null
+  Copy-Item (Join-Path $binPath '*') $work -Force
+  foreach ($need in @('llama-server-impl.dll', 'mtmd.dll')) {
+    $src = Join-Path $mixDir $need
+    if (Test-Path $src) { Copy-Item $src $work -Force; Beat ('  added ' + $need + ' (' + (Get-Item $src).Length + ' bytes) to a copy of our bin') }
+    else { Beat ('  ' + $need + ' is not in the upstream archive') }
+  }
+  $ours = @(Get-ChildItem $work -File | ForEach-Object { $_.Name })
+  Beat ('  the copy now holds ' + $ours.Count + ' files: ' + ($ours -join ', '))
+  function Mix-Run([string]$exe, [string]$wd, [string]$tag) {
+    $o = Join-Path $env:RUNNER_TEMP ($tag + '-out.txt'); $e = Join-Path $env:RUNNER_TEMP ($tag + '-err.txt')
+    $swm = [Diagnostics.Stopwatch]::StartNew()
+    $p = Start-Process -FilePath $exe -ArgumentList @('-m', ('"' + $model.FullName + '"'), '-p', '"Say in one short sentence what this desktop is."', '-n', '24', '-t', '4', '--no-warmup', '-no-cnv') -WorkingDirectory $wd -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -ErrorAction SilentlyContinue
+    $fin = $p.WaitForExit(180000); $swm.Stop()
+    $code = 'still running'; if ($fin) { $code = $p.ExitCode }
+    Beat ('    ' + $tag + ': exited ' + $fin + ' after ' + [int]$swm.Elapsed.TotalMilliseconds + ' ms, exit code ' + $code)
+    if (-not $fin) { & taskkill /f /pid $p.Id 2>&1 | Out-Null }
+    $so = @(); if (Test-Path $o) { $so = @(Get-Content $o -ErrorAction SilentlyContinue) }
+    $se = @(); if (Test-Path $e) { $se = @(Get-Content $e -ErrorAction SilentlyContinue) }
+    foreach ($l in $so) { Beat ('      out| ' + $l) }
+    foreach ($l in ($se | Select-Object -Last 15)) { Beat ('      err| ' + $l) }
+  }
+  Beat '  A: our llama-cli.exe, our files only, in a clean folder'
+  Mix-Run (Join-Path $binPath 'llama-cli.exe') $binPath 'A-ours-only'
+  Beat '  B: our llama-cli.exe, our files plus the two upstream files, same folder copy'
+  Mix-Run (Join-Path $work 'llama-cli.exe') $work 'B-ours-plus-two'
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if ($Flicker -or (Has-Mode 'flicker')) {
   Beat 'F0: five theme changes with the layer up, and what the screen shows at each moment'
   $from = '89'
