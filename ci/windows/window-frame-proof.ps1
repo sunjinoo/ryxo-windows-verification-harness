@@ -162,11 +162,17 @@ function App-Pids {
   return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ($_.Name -eq 'java.exe' -or $_.Name -eq 'javaw.exe') -and ($_.CommandLine -notmatch 'TaskbarWatchdog') } | ForEach-Object { [int]$_.ProcessId })
 }
 function App-Window {
+  # The main window is the one whose title names the edition. The desktop layer carries a "RYXO Desktop Layer"
+  # title on the same process and on a runner it is often the first window up, so the layer is never taken for
+  # the window: the edition title wins, and anything without "Layer" in it is the fallback.
   $ap = App-Pids
+  $all = @()
   foreach ($f in [DS]::Windows()) {
     $q = $f.Split('|')
-    if (($ap -contains [int]$q[1]) -and $q[3] -match 'Ryxo') { return $f }
+    if (($ap -contains [int]$q[1]) -and $q[3] -match 'Ryxo') { $all += $f }
   }
+  foreach ($f in $all) { if ($f.Split('|')[3] -match 'Edition') { return $f } }
+  foreach ($f in $all) { if ($f.Split('|')[3] -notmatch 'Layer') { return $f } }
   return ''
 }
 
@@ -355,6 +361,7 @@ function Activate-El($el, [string]$why) {
 
 
 # ---------------------------------------------------------------- the window frame, driven as a person drives it
+$Hb = Join-Path $OutDir ('heartbeat-frame-' + $Edition + '.txt')
 # The page is the app's own "Window Frames" page: every frame family that is not the one in use carries a
 # "Use for this theme" button, so the change is made the way a buyer makes it - open the page, press the button,
 # look at the window, restart, look again.
