@@ -1412,8 +1412,8 @@ if (Has-Mode 'skinids') {
 }
 
 if (Has-Mode 'skincapture') {
-  Beat 'SK0: walk the twenty numbered skins on the Skins page - bring each into view with the page scrollbar thumb on the right edge (and Page Down if that does not move it), keep it, read the applied id from the app log, capture the app window'
-  Add-Type -Namespace RyxoProof -Name WinDrag2 -MemberDefinition @'
+  Beat 'SK1: walk the twenty numbered skins - match each number to the Keep button in its own column that is on screen, Page Down or Page Up to move the pane when it is not, keep it, read the applied id, capture'
+  Add-Type -Namespace RyxoProof -Name WinDrag3 -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);
 public static void DragPath(int x1, int y1, int x2, int y2) {
@@ -1437,42 +1437,33 @@ public static void DragPath(int x1, int y1, int x2, int y2) {
   Hide-RunnerConsole
   Dismiss-OSDialogs
   Start-Sleep -Milliseconds 800
-  $W = [DS]::GetSystemMetrics(0)
-  Beat ('  screen width ' + $W + '; the page scrollbar thumb is driven at x=' + ($W - 14))
   $all = @(Get-MainElements)
   Beat ('  every named element on the Skins page as first shown (' + $all.Count + ' total)')
   foreach ($e in $all) { if ($e.Name) { Beat ('    ' + $e.Type + ' [' + $e.Name + '] at ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) } }
   $map = @()
-  $lastTop = -1
   for ($n = 1; $n -le 20; $n++) {
-    $lab = $null; $k = $null; $how = ''
-    for ($try = 0; $try -lt 12 -and -not $k; $try++) {
+    $clicked = $null; $lab = $null; $k = $null
+    for ($try = 0; $try -lt 14 -and -not $clicked; $try++) {
       $els = @(Get-MainElements)
-      $lab = $els | Where-Object { $_.Name -and $_.Name.Trim() -eq ('{0:d2}' -f $n) -and $_.X -gt 250 -and $_.Y -gt 140 -and $_.Y -lt 745 } | Select-Object -First 1
-      if ($lab) {
-        $k = $els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -eq 'Keep this skin' -and [math]::Abs($_.X - $lab.X) -lt 240 -and $_.Y -gt $lab.Y -and ($_.Y + $_.H) -lt 790 } | Sort-Object Y | Select-Object -First 1
-        if ($k) { $how = 'already in view'; break }
+      $lab = $els | Where-Object { $_.Name -and $_.Name.Trim() -eq ('{0:d2}' -f $n) -and $_.X -gt 250 } | Sort-Object X | Select-Object -First 1
+      if (-not $lab) { Beat ('    skin ' + $n + ': its number label is not in the tree at all'); break }
+      $keeps = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -eq 'Keep this skin' -and $_.Y -gt 0 -and ($_.Y + $_.H) -lt 785 })
+      $k = $keeps | Where-Object { [math]::Abs($_.X - $lab.X) -lt 240 -and $_.Y -ge ($lab.Y + 240) } | Sort-Object Y | Select-Object -First 1
+      if (-not $k) { $k = $keeps | Where-Object { [math]::Abs($_.X - $lab.X) -lt 240 } | Sort-Object Y | Select-Object -First 1 }
+      if ($k) { $clicked = $k; break }
+      $keys = $(if ($lab.Y -lt 200) { 2 } else { 1 })
+      Beat ('    skin ' + $n + ': label at y=' + $lab.Y + ', no Keep button on screen in its column; moving the pane (' + $(if ($keys -eq 1) { 'Page Down' } else { 'Page Up' }) + ')')
+      [DS]::Click(700, 400)
+      Start-Sleep -Milliseconds 250
+      for ($q = 0; $q -lt 3; $q++) {
+        $vk = $(if ($keys -eq 1) { 0x22 } else { 0x21 })
+        [DS]::KeyDown($vk); Start-Sleep -Milliseconds 70; [DS]::KeyUp($vk); Start-Sleep -Milliseconds 350
       }
-      if ($try -ge 5) {
-        Beat ('    skin ' + $n + ': Page Down, then re-read')
-        [DS]::Click(700, 400)
-        Start-Sleep -Milliseconds 300
-        [DS]::KeyDown(0x22); Start-Sleep -Milliseconds 80; [DS]::KeyUp(0x22)
-        Start-Sleep -Milliseconds 900
-        $how = 'Page Down'
-      } else {
-        Beat ('    skin ' + $n + ': dragging the page scrollbar thumb at x=' + ($W - 14) + ' from y=300 to y=640')
-        [RyxoProof.WinDrag2]::DragPath(($W - 14), 300, ($W - 14), 640)
-        Start-Sleep -Milliseconds 700
-        $how = 'thumb drag'
-      }
-      $els2 = @(Get-MainElements)
-      $top = ($els2 | Where-Object { $_.Name -and $_.Name.Trim() -match '^\d{2}$' -and $_.X -gt 250 } | Sort-Object Y | Select-Object -First 1)
-      if ($top) { if ($top.Y -eq $lastTop) { Beat ('      the pane did not move (top numbered label still at y=' + $top.Y + ')') } else { Beat ('      pane moved: top numbered label now at y=' + $top.Y); $lastTop = $top.Y } }
+      Start-Sleep -Milliseconds 500
     }
-    if (-not $k) { Beat ('  skin ' + $n + ': could not bring its Keep button into view after 12 tries'); $map += [pscustomobject]@{ n = $n; label = ''; slug = ''; ok = 'NOT REACHED' }; continue }
+    if (-not $clicked) { Beat ('  skin ' + $n + ': no Keep button reachable'); $map += [pscustomobject]@{ n = $n; label = ''; slug = ''; ok = 'NOT REACHED' }; continue }
     $before = @(); if (Test-Path $appLog) { $before = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' }) }
-    Beat ('  skin ' + $n + ' (' + $how + '): card label [' + $lab.Name + '] at ' + $lab.X + ',' + $lab.Y + '; clicking [Keep this skin] at ' + $k.X + ',' + $k.Y)
+    Beat ('  skin ' + $n + ': label [' + $lab.Name + '] at ' + $lab.X + ',' + $lab.Y + '; clicking [Keep this skin] at ' + $k.X + ',' + $k.Y)
     [DS]::Click($k.X + [int]($k.W / 2), $k.Y + [int]($k.H / 2))
     Start-Sleep -Seconds 4
     $after = @(); if (Test-Path $appLog) { $after = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' }) }
