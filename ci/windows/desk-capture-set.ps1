@@ -1411,6 +1411,59 @@ if (Has-Mode 'skinids') {
   return
 }
 
+if (Has-Mode 'skincapture') {
+  Beat 'SC0: read the twenty identities off the Skins page and keep each one, capturing the app window each time'
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1500
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=skins"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  window up after ' + $t + ' s: ' + [bool]$aw)
+  if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
+  Start-Sleep -Seconds 12
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Milliseconds 800
+  $seen = @{}
+  $captured = 0
+  for ($pass = 0; $pass -lt 8; $pass++) {
+    $els = @(Get-MainElements)
+    $nums = @()
+    foreach ($e in $els) {
+      if (-not $e.Name) { continue }
+      $m = [regex]::Match($e.Name.Trim(), '^(\d{2})$')
+      if ($m.Success -and $e.X -gt 250 -and $e.Y -gt 150 -and $e.Y -lt 740) {
+        $n = [int]$m.Groups[1].Value
+        if (-not $seen.ContainsKey($n)) { $nums += [pscustomobject]@{ n = $n; x = $e.X; y = $e.Y } }
+      }
+    }
+    $keeps = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -eq 'Keep this skin' })
+    if ($nums.Count -eq 0) { Beat ('  pass ' + $pass + ': no numbered card in view; scrolling'); [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 900; continue }
+    foreach ($c in ($nums | Sort-Object y, x)) {
+      $k = $keeps | Where-Object { [math]::Abs($_.X - $c.x) -lt 230 -and $_.Y -gt $c.y } | Sort-Object Y | Select-Object -First 1
+      if (-not $k) { Beat ('  card ' + $c.n + ' has no Keep button in view yet'); continue }
+      Beat ('  keeping card ' + $c.n + ': clicking [Keep this skin] at ' + $k.X + ',' + $k.Y)
+      [DS]::Click($k.X + [int]($k.W / 2), $k.Y + [int]($k.H / 2))
+      Start-Sleep -Seconds 4
+      $nm = @()
+      if (Test-Path $appLog) { $nm = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' } | Select-Object -Last 1) }
+      foreach ($l in $nm) { Beat ('    ' + $l) }
+      Hide-RunnerConsole
+      Dismiss-OSDialogs
+      Start-Sleep -Milliseconds 500
+      $null = Shot ('skincard-' + ('{0:d2}' -f $c.n))
+      $seen[$c.n] = $true
+      $captured++
+    }
+    [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 900
+  }
+  Beat ('  cards kept and captured: ' + $captured + ' (' + (($seen.Keys | Sort-Object) -join ', ') + ')')
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if ($Flicker -or (Has-Mode 'flicker')) {
   Beat 'F0: five theme changes with the layer up, and what the screen shows at each moment'
   $from = '89'
