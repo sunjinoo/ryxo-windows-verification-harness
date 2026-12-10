@@ -1045,6 +1045,92 @@ if (Has-Mode 'enginemix') {
   return
 }
 
+if (Has-Mode 'firstrun') {
+  Beat 'FR0: the start-with-Windows first-run path on a clean machine - read the entry and the recorded choice before the app has ever run, launch it once, read both again, then remove only the Run value and launch once more'
+  $cmd0 = Join-Path $appDir 'Ryxo.cmd'
+  Beat ('  app folder: ' + $appDir + ' launcher present: ' + (Test-Path $cmd0))
+  if (-not (Test-Path $cmd0)) { Beat '  the step before this one did not install the package; stopping'; Beat 'done'; return }
+  $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+  function RunVal { $v = ''; if (Test-Path $runKey) { if ((Get-Item $runKey).Property -contains 'Ryxo') { $v = (Get-ItemProperty $runKey).'Ryxo' } }; return $v }
+  function Read-State([string]$tag) {
+    $v = RunVal
+    Beat ('  ' + $tag + ': the HKCU Run entry Ryxo reads [' + $v + ']')
+    $found = 0
+    if ($v) { $found++ }
+    foreach ($k in @('HKLM:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce')) {
+      if (Test-Path $k) { foreach ($n in (Get-Item $k).Property) { if ($n -match 'ryxo') { $found++; Beat ('  ' + $tag + ' ENTRY ' + $k + ' :: ' + $n + ' = ' + (Get-ItemProperty $k).$n) } } }
+    }
+    foreach ($d in @((Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'), (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Startup'))) {
+      if (Test-Path $d) { foreach ($f in @(Get-ChildItem $d -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'ryxo' })) { $found++; Beat ('  ' + $tag + ' STARTUPFILE ' + $f.FullName) } }
+    }
+    Beat ('  ' + $tag + ': RYXO autostart entries in total: ' + $found)
+    foreach ($sf in @(Join-Path $env:APPDATA 'Ryxo\settings-infinity.json', (Join-Path $env:APPDATA 'Ryxo\settings.json'))) {
+      if (Test-Path $sf) {
+        Beat ('  ' + $tag + ': settings file ' + $sf)
+        foreach ($l in (Get-Content $sf)) { if ($l -match '(?i)autostart|signin|sign_in|startwith|firstrun|first_run|tray') { Beat ('    ' + $tag + ' settings: ' + $l.Trim()) } }
+      }
+    }
+    $cfgDir = Join-Path $env:APPDATA 'Ryxo'
+    if (Test-Path $cfgDir) { foreach ($f in @(Get-ChildItem $cfgDir -File -ErrorAction SilentlyContinue)) { Beat ('  ' + $tag + ': file in the config folder ' + $f.Name + ' ' + $f.Length + ' bytes') } }
+    return $found
+  }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Seconds 2
+  Beat '  --- before the app has ever run on this machine ---'
+  Read-State 'BEFORE' | Out-Null
+  if (Test-Path $appLog) { Beat ('  the app log exists before the first launch: True (' + (Get-Item $appLog).Length + ' bytes)') } else { Beat '  the app log exists before the first launch: False' }
+  Beat '  --- first launch, no arguments, the way a person opens it ---'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd0 + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 90 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  the window was up after ' + $t + ' s: ' + [bool]$aw)
+  Start-Sleep -Seconds 15
+  Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Milliseconds 800
+  $null = Shot 'fr-first-launch'
+  $w = App-Window
+  if ($w) { Beat ('  window: ' + $w) }
+  $els = @(Get-MainElements)
+  foreach ($e in $els) { if ($e.Name -and $e.Name -match '(?i)sign in|start with windows|autostart|first') { Beat ('    page says: [' + ($e.Type -replace 'ControlType\.', '') + '] [' + (Clean-Name $e.Name) + '] at ' + $e.X + ',' + $e.Y) } }
+  Beat '  --- after the first launch ---'
+  Read-State 'AFTER' | Out-Null
+  if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Where-Object { $_ -match '(?i)autostart|sign.?in|first.?run|run key|start with' } | Select-Object -Last 12)) { Beat ('    app log: ' + $l) } }
+  Beat '  --- now remove only the Run value, leave everything else, and launch once more ---'
+  $before = RunVal
+  if ($before) {
+    Remove-ItemProperty -Path $runKey -Name 'Ryxo' -ErrorAction SilentlyContinue
+    Beat ('  removed the HKCU Run value Ryxo (it read [' + $before + ']); it reads [' + (RunVal) + '] now')
+  } else { Beat '  there was no Run value to remove' }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Seconds 6
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd0 + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw2 = ''; $t2 = 0
+  while ($t2 -lt 90 -and -not $aw2) { Start-Sleep -Seconds 1; $t2++; $aw2 = App-Window }
+  Beat ('  second window up after ' + $t2 + ' s: ' + [bool]$aw2)
+  Start-Sleep -Seconds 15
+  Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Milliseconds 800
+  $null = Shot 'fr-second-launch'
+  Read-State 'AFTER-REMOVAL' | Out-Null
+  if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Where-Object { $_ -match '(?i)autostart|sign.?in|first.?run|run key|start with' } | Select-Object -Last 12)) { Beat ('    app log: ' + $l) } }
+  $v2 = RunVal
+  Beat ('  the Run entry at the end reads [' + $v2 + ']')
+  if ($v2) {
+    Beat '  running that exact command line, to see what Windows would start at sign-in'
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Start-Sleep -Seconds 6
+    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('start "" ' + $v2)) -WorkingDirectory $appDir -PassThru | Out-Null
+    Start-Sleep -Seconds 25
+    $pids = @(App-Pids)
+    Beat ('  processes after it: ' + $pids.Count + ' [' + ($pids -join ', ') + ']')
+    $w3 = App-Window
+    Beat ('  a main window is up: ' + [bool]$w3)
+    $null = Shot 'fr-run-entry-launch'
+  }
+  if (Test-Path $appLog) { Copy-Item $appLog (Join-Path $OutDir 'ryxo-firstrun.log') -Force; Beat ('  copied the whole log to ' + (Join-Path $OutDir 'ryxo-firstrun.log')) }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if (Has-Mode 'aigeom') {
   Beat 'AG0: geometry - where the assistant prompt field actually is, against the app window and against the screen'
   Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
