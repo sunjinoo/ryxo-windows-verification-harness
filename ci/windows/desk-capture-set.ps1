@@ -1397,7 +1397,7 @@ if ($AiProbe -or (Has-Mode 'aiprobe')) {
       $optOff = $peOff + 24
       $magic = [BitConverter]::ToUInt16($bytes, $optOff)
       $importRva = 0
-      if ($magic -eq 0x20b) { $importRva = [BitConverter]::ToInt32($bytes, $optOff + 112) } else { $importRva = [BitConverter]::ToInt32($bytes, $optOff + 96) }
+      if ($magic -eq 0x20b) { $importRva = [BitConverter]::ToInt32($bytes, $optOff + 120) } else { $importRva = [BitConverter]::ToInt32($bytes, $optOff + 104) }
       if ($importRva -le 0) { return @() }
       $secOff = $optOff + $optSize
       $secs = @()
