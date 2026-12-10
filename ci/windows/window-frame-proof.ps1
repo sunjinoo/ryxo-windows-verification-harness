@@ -443,39 +443,94 @@ if ($useB.Count -eq 0) { Beat '  there is no "Use for this theme" button, so not
 # scrolled into view. A press at those coordinates lands on nothing, which is what an earlier run did and then
 # reported as "the frame did not change". So the button is chosen by where it actually is, and the page is
 # scrolled until one of them is inside the window.
-function Pick-UseButton($winL, $winT, $winR, $winB) {
-  for ($try = 0; $try -lt 14; $try++) {
-    $cands = @(Get-Elements | Where-Object { $_.Name -like 'Use for this theme*' })
-    foreach ($cand in $cands) {
-      $rr = $cand.Current.BoundingRectangle
-      if ($rr.Width -gt 4 -and $rr.Height -gt 4 -and $rr.Y -gt ($winT + 70) -and ($rr.Y + $rr.Height) -lt ($winB - 40) -and $rr.X -gt ($winL + 240) -and ($rr.X + $rr.Width) -lt ($winR - 10)) {
-        return $cand
+function Find-Scrollable($winL, $winT, $winR, $winB) {
+  # The gallery on this page is a scroll pane, and its tiles report 0,0 until they are inside the viewport. So the
+  # pane itself is what gets scrolled, found by asking every element whether it supports the scroll pattern.
+  $best = $null; $bestArea = 0
+  $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+  foreach ($pid2 in (App-Pids)) {
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $pid2)
+    foreach ($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
+      foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        try {
+          $sp = $el.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+          if (-not $sp) { continue }
+          $rr = $el.Current.BoundingRectangle
+          if ($rr.Width -lt 60 -or $rr.Height -lt 60) { continue }
+          if ($rr.X -lt $winL -or $rr.Y -lt $winT -or ($rr.X + $rr.Width) -gt $winR -or ($rr.Y + $rr.Height) -gt $winB) { continue }
+          $area = $rr.Width * $rr.Height
+          if ($area -gt $bestArea) { $bestArea = $area; $best = $el }
+        } catch { }
       }
     }
-    [DS]::WheelOne([int](($winL + $winR) / 2), [int](($winT + $winB) / 2), 1)
-    Start-Sleep -Milliseconds 500
+  }
+  return $best
+}
+
+function Usable-UseButton($winL, $winT, $winR, $winB) {
+  $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+  foreach ($pid2 in (App-Pids)) {
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $pid2)
+    foreach ($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
+      foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $nm = ''
+        try { $nm = $el.Current.Name } catch { }
+        if (-not $nm) { continue }
+        if (-not $nm.Trim().StartsWith('Use for this theme')) { continue }
+        $ct = ''
+        try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
+        if ($ct -notmatch 'Button') { continue }
+        $rr = $el.Current.BoundingRectangle
+        if ($rr.Width -gt 6 -and $rr.Height -gt 6 -and $rr.Y -gt ($winT + 70) -and ($rr.Y + $rr.Height) -lt ($winB - 40) -and $rr.X -gt ($winL + 200) -and ($rr.X + $rr.Width) -lt ($winR - 10)) { return $el }
+      }
+    }
   }
   return $null
 }
-$target = Pick-UseButton $winL $winT $winR $winB
-if (-not $target) { Beat '  no "Use for this theme" button ever came inside the window, so the page cannot be driven'; Beat 'DONE'; return }
+
+$pane = Find-Scrollable $winL $winT $winR $winB
+if ($pane) {
+  $pr = $pane.Current.BoundingRectangle
+  Beat ('  the page has a scrollable pane at ' + [int]$pr.X + ',' + [int]$pr.Y + ' ' + [int]$pr.Width + 'x' + [int]$pr.Height)
+} else {
+  Beat '  no scrollable pane was found on the page'
+}
+
+$target = Usable-UseButton $winL $winT $winR $winB
+for ($try = 0; -not $target -and $try -lt 18; $try++) {
+  if ($pane) {
+    try {
+      $sp = $pane.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+      $sp.Scroll([System.Windows.Automation.ScrollAmount]::LargeIncrement, [System.Windows.Automation.ScrollAmount]::NoAmount)
+      Beat ('  scrolled the gallery down one page: vertical position ' + [int]$sp.Current.VerticalScrollPercent + '%')
+    } catch { Beat ('  the pane would not scroll: ' + $_.Exception.Message); break }
+  } else {
+    [DS]::WheelOne([int](($winL + $winR) / 2), [int](($winT + $winB) / 2), 1)
+  }
+  Start-Sleep -Milliseconds 900
+  $target = Usable-UseButton $winL $winT $winR $winB
+}
+if (-not $target) {
+  Beat '  no "Use for this theme" button ever reported a usable rectangle inside the page; the page tree is dumped above'
+  Beat 'DONE'; return
+}
 $tr = $target.Current.BoundingRectangle
 $tcx = [int]($tr.X + $tr.Width / 2); $tcy = [int]($tr.Y + $tr.Height / 2)
-Beat ('  the button is at ' + [int]$tr.X + ',' + [int]$tr.Y + ' ' + [int]$tr.Width + 'x' + [int]$tr.Height + ', inside the window ' + $winL + ',' + $winT + '..' + $winR + ',' + $winB)
+Beat ('  the button to press is at ' + [int]$tr.X + ',' + [int]$tr.Y + ' ' + [int]$tr.Width + 'x' + [int]$tr.Height)
 Beat ('  pressing the button at ' + $tcx + ',' + $tcy)
 [DS]::Click($tcx, $tcy)
-Start-Sleep -Seconds 6
+Start-Sleep -Seconds 8
 $aw2 = App-Window; $q2 = $aw2.Split('|'); $rectAfter = $q2[4]
 Beat ('  the window rect after the press: ' + $rectAfter + ' (before: ' + $rectBefore + ')')
 Shot ('frame-' + $Edition + '-2-after.png')
-Dump-Page 'the Window Frames page after the change' 'frames-after' | Out-Null
+Dump-Page 'the Window chrome page after the change' 'frames-after' | Out-Null
 $elsA = @(Get-Elements)
 $useA = @($elsA | Where-Object { $_.Name -like 'Use for this theme*' })
 $backA = @($elsA | Where-Object { $_.Name -like 'Back to this theme*' })
 Beat ('  after the press: "Use for this theme" buttons ' + $useA.Count + ' (was ' + $useB.Count + '), "Back to this theme own frame" ' + $backA.Count + ' (was ' + $backB.Count + ')')
-$inUseA = ''
-foreach ($e in $elsA) { if ($e.Name -like '*In use*') { $inUseA = $e.Name } }
-Beat ('  the family the page now says is in use: [' + $inUseA + ']; before it said [' + $inUseName + ']')
+$inUseA = @($elsA | Where-Object { $_.Name -like '*In use*' })
+Beat ('  "In use" badges now: ' + $inUseA.Count + ' (was ' + $inUseB.Count + ')')
+foreach ($e in $inUseA) { Beat ('    badge: [' + (Clean-Name $e.Name) + '] at ' + $e.X + ',' + $e.Y) }
 
 Beat 'F5: the choice across a restart'
 foreach ($pp in @(App-Pids)) { Stop-Process -Id $pp -Force -ErrorAction SilentlyContinue }
