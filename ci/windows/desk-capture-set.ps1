@@ -924,13 +924,20 @@ if ($AiAsk) {
   $nav = $null
   foreach ($e in @(Get-MainElements)) {
     if (-not $e.Name) { continue }
-    if ($e.Type -match 'Button' -and ($e.Name.Trim() -match '(?i)^(ai|assistant|ryxo ai)')) { $nav = $e; break }
+    if ($e.Type -match 'Button' -and ($e.Name.Trim() -match '(?i)^(ai|assistant|ryxo ai|ai assistant)')) { $nav = $e; break }
   }
-  if ($nav) {
+  $opened = $null
+  if ($nav -and $nav.Y -lt 740) {
     Beat ('  opening the assistant page: clicking [' + $nav.Name + '] at ' + $nav.X + ',' + $nav.Y)
     [DS]::Click($nav.X + [int]($nav.W / 2), $nav.Y + [int]($nav.H / 2))
     Start-Sleep -Seconds 5
-  } else { Beat '  no navigation button named AI or assistant; asking on whatever page is open' }
+    $opened = $nav.Name
+  } else {
+    if ($nav) { Beat ('  the [' + $nav.Name + '] button sits at y=' + $nav.Y + ', below the screen, so a click cannot reach it') }
+    $opened = Invoke-Element -regex '(?i)^\s*(ai assistant|ai|assistant)\s*$'
+    if ($opened) { Beat ('  opened the page through its accessibility action instead: [' + $opened + ']'); Start-Sleep -Seconds 5 }
+    else { Beat '  no navigation button named AI or assistant could be reached; asking on whatever page is open' }
+  }
   $els = @(Get-MainElements)
   $field = $els | Where-Object { $_.Type -match 'Edit' } | Select-Object -First 1
   Beat ('  input fields exposed: ' + @($els | Where-Object { $_.Type -match 'Edit' }).Count)
@@ -1114,6 +1121,19 @@ if ($AiProbe -or (Has-Mode 'aiprobe')) {
     Beat ('    it ran for ' + $secs + ' s; exit code ' + $(if ($done) { $pr.ExitCode } else { 'killed' }) + '; peak working set ' + [math]::Round(($peak / 1MB), 1) + ' MB')
     Beat '    what the engine printed, verbatim, last 40 lines of stdout:'
     if (Test-Path $out) { foreach ($l in (Get-Content $out | Select-Object -Last 40)) { Beat ('      ' + $l) } }
+    Beat '    stderr, last 20 lines:'
+    if (Test-Path $err) { foreach ($l in (Get-Content $err | Select-Object -Last 20)) { Beat ('      ' + $l) } }
+    Beat '  AI1b: the same engine again with the install runtime on PATH, which is what the app would have'
+    $envline = 'set "PATH=' + $appDir + '\runtime\bin;' + $appDir + '\ai\engine\bin;%PATH%" && "' + $exe + '" ' + ($args -join ' ')
+    Beat ('    command line: cmd /c ' + $envline)
+    $t1 = Get-Date
+    $p2 = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $envline) -WorkingDirectory (Split-Path $exe) -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -NoNewWindow
+    $done2 = $false
+    while (-not $done2 -and ((Get-Date) - $t1).TotalSeconds -lt 300) { Start-Sleep -Milliseconds 500; try { $p2.Refresh(); if ($p2.HasExited) { $done2 = $true } } catch { $done2 = $true } }
+    if (-not $done2) { Beat '    still running after 300 s, stopping it'; try { & taskkill /f /pid $p2.Id 2>&1 | Out-Null } catch {} }
+    Beat ('    it ran for ' + [math]::Round(((Get-Date) - $t1).TotalSeconds, 2) + ' s; exit code ' + $(if ($done2) { $p2.ExitCode } else { 'killed' }))
+    Beat '    stdout, last 30 lines:'
+    if (Test-Path $out) { foreach ($l in (Get-Content $out | Select-Object -Last 30)) { Beat ('      ' + $l) } }
     Beat '    stderr, last 20 lines:'
     if (Test-Path $err) { foreach ($l in (Get-Content $err | Select-Object -Last 20)) { Beat ('      ' + $l) } }
     Beat '    the timing lines the engine itself reported:'
