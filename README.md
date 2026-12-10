@@ -25,3 +25,8 @@ Actions, "windows-proof", "Run workflow", with:
 - `package_sha256`: the hash it must match before anything runs (leave empty to skip the check)
 - `job`: `layer` (the layer capture and the two plain starts) or `marked` (a first start of a copy that carries
   mark-of-the-web) or `arabic` (why an Arabic-named folder fails, if it does)
+
+## Before a cut is announced
+
+Before a cut is announced, run `check_surfaces.py --build <n>`; it exits non-zero if any surface still names the
+previous build or prints a size, hash or link that disagrees with the release receipt.
