@@ -27,7 +27,8 @@ param(
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
   [string]$Screen = '1920x1080',
   [string]$Keys = 'index',
-  [string]$Shard = ''
+  [string]$Shard = '',
+  [switch]$Watch
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -85,6 +86,17 @@ public static class DS {
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
   public static bool CloseWin(long h) { return PostMessageW(new IntPtr(h), 0x0010, IntPtr.Zero, IntPtr.Zero); }
   public static bool ShowWin(long h, int c) { return ShowWindow(new IntPtr(h), c); }
+  public static long Find(string cls) { return FindWindowW(cls, null).ToInt64(); }
+  public static void RightClickAt(int x, int y) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(250);
+    mouse_event(0x0008, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(90);
+    mouse_event(0x0010, 0, 0, 0, IntPtr.Zero);
+  }
+  public static void LeftClickAt(int x, int y) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(250);
+    mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(90);
+    mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+  }
 
   public static string Mode(int i) {
     DEVMODE d = new DEVMODE();
@@ -352,6 +364,21 @@ function Dismiss-OSDialogs {
   }
   if ($n -gt 0) { Start-Sleep -Seconds 2 }
 }
+function Get-TrayIcon {
+  $out = @()
+  foreach ($cls in @('Shell_TrayWnd', 'TopLevelWindowForOverflowXamlIsland', 'NotifyIconOverflowWindow')) {
+    $h = [DS]::Find($cls)
+    if ($h -eq 0) { continue }
+    try {
+      $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+      foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $nm = $el.Current.Name
+        if ($nm -and $nm -match '(?i)ryxo') { $r = $el.Current.BoundingRectangle; if ([int]$r.Width -gt 0) { $out = $out + [pscustomobject]@{ Name = $nm; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height } } }
+      }
+    } catch { }
+  }
+  return $out
+}
 function Runner-Console-Windows {
   $out = @()
   foreach ($f in [DS]::Windows()) {
@@ -514,6 +541,48 @@ foreach ($key in $keyList) {
   $lw = @(Layer-Windows)
   if (-not $ok) { Beat ('  ' + $k + ': NOT CAPTURED after ' + $w + ' s, wallpaper [' + $wpNow + '], dock [' + $lw[0] + '], widgets [' + $lw[1] + ']'); $records += ($k + ' NOT CAPTURED ' + $wpNow); continue }
   $closed = Close-MainWindow
+  if ($Watch) {
+    $tc = Get-Date
+    foreach ($at in @(1, 3, 6)) {
+      while (((Get-Date) - $tc).TotalSeconds -lt $at) { Start-Sleep -Milliseconds 200 }
+      $lw = @(Layer-Windows)
+      $ap = App-Pids
+      $titles = @()
+      foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ($ap -contains [int]$q[1]) { $titles = $titles + ($q[3] + ' (' + $q[2] + ') ' + $q[4]) } }
+      Beat ('  +' + $at + ' s after the close: dock [' + $lw[0] + '] widgets [' + $lw[1] + ']; every window of the app: ' + ($titles -join ' | '))
+    }
+    Beat '  the app log from the close onwards, unedited:'
+    if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog -Tail 60)) { Beat ('    ' + $l) } } else { Beat '    there is no app log' }
+    $tray = @(Get-TrayIcon)
+    if ($tray.Count -gt 0) {
+      Beat ('  the tray icon named for Ryxo: ' + $tray[0].Name + ' at ' + $tray[0].X + ',' + $tray[0].Y + ' ' + $tray[0].W + 'x' + $tray[0].H)
+      [DS]::RightClickAt($tray[0].X + [int]($tray[0].W / 2), $tray[0].Y + [int]($tray[0].H / 2))
+      Start-Sleep -Seconds 2
+      $ap = App-Pids
+      $menu = $null
+      foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ($q[2] -eq '#32768' -and ($ap -contains [int]$q[1])) { $menu = $q; break } }
+      if ($menu -eq $null) { Beat '  the right-click opened no menu owned by the app' }
+      else {
+        Beat ('  the menu window: hwnd ' + $menu[0] + ' pid ' + $menu[1] + ' rect ' + $menu[4])
+        $items = @()
+        try {
+          $mw = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][int64]$menu[0])
+          foreach ($el in $mw.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+            $nm = $el.Current.Name; $r = $el.Current.BoundingRectangle
+            if ($nm) { $items = $items + [pscustomobject]@{ Name = $nm; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }; Beat ('    menu item [' + $nm + '] at ' + [int]$r.X + ',' + [int]$r.Y + ' ' + [int]$r.Width + 'x' + [int]$r.Height) }
+          }
+        } catch { Beat ('  the menu could not be read: ' + $_.Exception.Message) }
+        $open = @($items | Where-Object { $_.Name -match '(?i)open' }) | Select-Object -First 1
+        if ($open) {
+          Beat ('  clicking [' + $open.Name + '] to bring the window back from the tray')
+          [DS]::LeftClickAt($open.X + [int]($open.W / 2), $open.Y + [int]($open.H / 2))
+          Start-Sleep -Seconds 3
+          $lw = @(Layer-Windows)
+          Beat ('  3 s after Open RYXO: dock [' + $lw[0] + '] widgets [' + $lw[1] + ']; the main window: [' + (App-Window) + ']')
+        } else { Beat '  no menu item named for Open was found' }
+      }
+    } else { Beat '  no tray icon named for Ryxo was found, so the reopen step could not run' }
+  }
   Dismiss-Boxes
   Dismiss-OSDialogs
   Hide-RunnerConsole
