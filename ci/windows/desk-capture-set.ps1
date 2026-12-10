@@ -467,9 +467,12 @@ function SafeFlag {
   $f = Join-Path $cfg ('settings-' + $Edition + '.json')
   if (-not (Test-Path $f)) { return ('no settings file at ' + $f) }
   $raw = Get-Content $f -Raw
-  $m = [regex]::Match($raw, '"safeMode"\s*:\s*(true|false)')
-  if ($m.Success) { return ('safeMode=' + $m.Groups[1].Value + ' in ' + $f) }
-  return ('the settings file has no safeMode key: ' + $f)
+  $out = @()
+  $m = [regex]::Match($raw, '"cleanExit"\s*:\s*(true|false)')
+  if ($m.Success) { $out = $out + ('cleanExit=' + $m.Groups[1].Value) } else { $out = $out + 'no cleanExit key' }
+  $m2 = [regex]::Match($raw, '"safeMode"\s*:\s*(true|false)')
+  if ($m2.Success) { $out = $out + ('safeMode=' + $m2.Groups[1].Value) } else { $out = $out + 'no safeMode key' }
+  return (($out -join ', ') + ' in ' + $f)
 }
 function Layer-Windows {
   $dock = ''; $wid = ''
@@ -748,6 +751,13 @@ foreach ($key in $keyList) {
       Beat ('    entries: ' + $ev.Count)
       foreach ($e in ($ev | Select-Object -First 10)) { Beat ('    ' + $e.TimeCreated.ToString('HH:mm:ss') + ' [' + $e.ProviderName + '] id ' + $e.Id + ' ' + (($e.Message -split "`n")[0])) }
     } catch { Beat ('    the event log could not be read: ' + $_.Exception.Message) }
+    Beat '  the lines this build is being read for, counted over the whole log:'
+    foreach ($pat in @('has no native window after 2000 ms', 'shown again, showing=', 'applied to the running layer in place', 'detached; desktop wallpaper is', 'RYXO Desktop Widgets shown', 'widget surface window was not found yet')) {
+      $hit = @()
+      if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') }) }
+      Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
+      foreach ($l in ($hit | Select-Object -Last 3)) { Beat ('      ' + $l) }
+    }
     Beat '  the app log from the close onwards, unedited:'
     if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog -Tail 60)) { Beat ('    ' + $l) } } else { Beat '    there is no app log' }
     $tray = @(Get-TrayIcon)
