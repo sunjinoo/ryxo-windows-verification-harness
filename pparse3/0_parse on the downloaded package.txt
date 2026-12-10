@@ -1,0 +1,159 @@
+﻿2026-12-10T01:40:22.0911239Z Current runner version: '2.338.2'
+2026-12-10T01:40:22.0929314Z ##[group]Runner Image Provisioner
+2026-12-10T01:40:22.0929822Z Hosted Compute Agent
+2026-12-10T01:40:22.0930129Z Version: 20261111.635
+2026-12-10T01:40:22.0930453Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-10T01:40:22.0930869Z Build Date: 2026-11-11T01:49:01Z
+2026-12-10T01:40:22.0931220Z Worker ID: {8db0c461-449f-4dae-8288-4637313524f1}
+2026-12-10T01:40:22.0931588Z Region: westus3
+2026-12-10T01:40:22.0931871Z Cloud: Azure
+2026-12-10T01:40:22.0932146Z ##[endgroup]
+2026-12-10T01:40:22.0933212Z ##[group]Operating System
+2026-12-10T01:40:22.0933546Z Microsoft Windows Server 2025
+2026-12-10T01:40:22.0933866Z 10.0.26100
+2026-12-10T01:40:22.0934210Z Datacenter
+2026-12-10T01:40:22.0934580Z ##[endgroup]
+2026-12-10T01:40:22.0934964Z ##[group]Runner Image
+2026-12-10T01:40:22.0935343Z Image: windows-2025-vs2026
+2026-12-10T01:40:22.0935650Z Version: 20261129.326.1
+2026-12-10T01:40:22.0936578Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261129.326/images/windows/Windows2025-VS2026-Readme.md
+2026-12-10T01:40:22.0937427Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261129.326
+2026-12-10T01:40:22.0938061Z ##[endgroup]
+2026-12-10T01:40:22.0938643Z ##[group]GITHUB_TOKEN Permissions
+2026-12-10T01:40:22.0939802Z Contents: read
+2026-12-10T01:40:22.0940093Z Metadata: read
+2026-12-10T01:40:22.0940389Z ##[endgroup]
+2026-12-10T01:40:22.0941639Z Secret source: Actions
+2026-12-10T01:40:22.0942122Z Cache mode: write
+2026-12-10T01:40:22.0942513Z Prepare workflow directory
+2026-12-10T01:40:22.1153041Z Prepare all required actions
+2026-12-10T01:40:22.1201245Z Getting action download info
+2026-12-10T01:40:22.5204256Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-10T01:40:22.5996191Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-10T01:40:22.8221181Z Complete job name: parse on the downloaded package
+2026-12-10T01:40:22.9495620Z ##[group]Run actions/checkout@v4
+2026-12-10T01:40:22.9496334Z with:
+2026-12-10T01:40:22.9496620Z   repository: sunjinoo/ryxo-windows-verification-harness
+2026-12-10T01:40:22.9499027Z   token: ***
+2026-12-10T01:40:22.9499242Z   ssh-strict: true
+2026-12-10T01:40:22.9499472Z   ssh-user: git
+2026-12-10T01:40:22.9499705Z   persist-credentials: true
+2026-12-10T01:40:22.9499960Z   clean: true
+2026-12-10T01:40:22.9500192Z   sparse-checkout-cone-mode: true
+2026-12-10T01:40:22.9500465Z   fetch-depth: 1
+2026-12-10T01:40:22.9500691Z   fetch-tags: false
+2026-12-10T01:40:22.9500923Z   show-progress: true
+2026-12-10T01:40:22.9501165Z   lfs: false
+2026-12-10T01:40:22.9501375Z   submodules: false
+2026-12-10T01:40:22.9501602Z   set-safe-directory: true
+2026-12-10T01:40:22.9501867Z   allow-unsafe-pr-checkout: false
+2026-12-10T01:40:22.9502235Z ##[endgroup]
+2026-12-10T01:40:23.0519469Z Syncing repository: sunjinoo/ryxo-windows-verification-harness
+2026-12-10T01:40:23.0520633Z ##[group]Getting Git version info
+2026-12-10T01:40:23.0521124Z Working directory is 'D:\a\ryxo-windows-verification-harness\ryxo-windows-verification-harness'
+2026-12-10T01:40:23.0930794Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-10T01:40:23.4315034Z git version 2.56.1.windows.1
+2026-12-10T01:40:23.4355315Z ##[endgroup]
+2026-12-10T01:40:23.4371800Z Temporarily overriding HOME='D:\a\_temp\5562078e-aa34-4ced-9c58-480eac7b7afd' before making global git config changes
+2026-12-10T01:40:23.4373171Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-10T01:40:23.4380174Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\ryxo-windows-verification-harness\ryxo-windows-verification-harness
+2026-12-10T01:40:23.4984485Z Deleting the contents of 'D:\a\ryxo-windows-verification-harness\ryxo-windows-verification-harness'
+2026-12-10T01:40:23.4988788Z ##[group]Initializing the repository
+2026-12-10T01:40:23.4996280Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\ryxo-windows-verification-harness\ryxo-windows-verification-harness
+2026-12-10T01:40:23.5914349Z Initialized empty Git repository in D:/a/ryxo-windows-verification-harness/ryxo-windows-verification-harness/.git/
+2026-12-10T01:40:23.5953073Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/sunjinoo/ryxo-windows-verification-harness
+2026-12-10T01:40:23.6483005Z ##[endgroup]
+2026-12-10T01:40:23.6483535Z ##[group]Disabling automatic garbage collection
+2026-12-10T01:40:23.6489963Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-10T01:40:23.6750022Z ##[endgroup]
+2026-12-10T01:40:23.6750484Z ##[group]Setting up auth
+2026-12-10T01:40:23.6758383Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-10T01:40:23.7035890Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-10T01:40:25.0104395Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-10T01:40:25.0362483Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-10T01:40:25.4606591Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-10T01:40:25.4877174Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-10T01:40:25.8856074Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-10T01:40:25.9127531Z ##[endgroup]
+2026-12-10T01:40:25.9129888Z ##[group]Fetching the repository
+2026-12-10T01:40:25.9136414Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +f69996a2fa56175161d23d269898f45ad4003205:refs/remotes/origin/main
+2026-12-10T01:40:27.1726319Z From https://github.com/sunjinoo/ryxo-windows-verification-harness
+2026-12-10T01:40:27.1726925Z  * [new ref]         f69996a2fa56175161d23d269898f45ad4003205 -> origin/main
+2026-12-10T01:40:27.1757360Z ##[endgroup]
+2026-12-10T01:40:27.1757741Z ##[group]Determining the checkout info
+2026-12-10T01:40:27.1760081Z ##[endgroup]
+2026-12-10T01:40:27.1766687Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-10T01:40:27.2153206Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-10T01:40:27.2420517Z ##[group]Checking out the ref
+2026-12-10T01:40:27.2428377Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B main refs/remotes/origin/main
+2026-12-10T01:40:27.3031689Z Switched to a new branch 'main'
+2026-12-10T01:40:27.3046203Z branch 'main' set up to track 'origin/main'.
+2026-12-10T01:40:27.3082882Z ##[endgroup]
+2026-12-10T01:40:27.3399479Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-10T01:40:27.3609305Z f69996a2fa56175161d23d269898f45ad4003205
+2026-12-10T01:40:27.3924483Z ##[group]Run $bad = 0
+2026-12-10T01:40:27.3924739Z [36;1m$bad = 0[0m
+2026-12-10T01:40:27.3926508Z [36;1mforeach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/guest-windows-restart-proof.ps1', './ci/windows/guest-devm-vm-restart-proof.ps1', './ci/windows/rail-scroll-proof.ps1', './ci/windows/temp-removal-check.ps1', './ci/windows/rail-sweep-proof.ps1', './ci/windows/skin-library-proof.ps1', './ci/windows/page-capture-proof.ps1', './ci/windows/skin-image-proof.ps1', './ci/windows/theme-detail-probe.ps1', './ci/windows/theme-detail-probe2.ps1', './ci/windows/theme-detail-proof.ps1', './ci/windows/theme-click-path-proof.ps1', './ci/windows/window-early-close-proof.ps1', './ci/windows/desk-capture-set.ps1')) {[0m
+2026-12-10T01:40:27.3928689Z [36;1m  $errs = $null[0m
+2026-12-10T01:40:27.3928968Z [36;1m  $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)[0m
+2026-12-10T01:40:27.3929258Z [36;1m  if ($errs) {[0m
+2026-12-10T01:40:27.3929378Z [36;1m    $bad = 1[0m
+2026-12-10T01:40:27.3929616Z [36;1m    foreach ($e in $errs) { "PARSE ERROR $f line $($e.Extent.StartLineNumber): $($e.Message)" }[0m
+2026-12-10T01:40:27.3929873Z [36;1m  } else {[0m
+2026-12-10T01:40:27.3929997Z [36;1m    "$f parses"[0m
+2026-12-10T01:40:27.3930116Z [36;1m  }[0m
+2026-12-10T01:40:27.3930217Z [36;1m}[0m
+2026-12-10T01:40:27.3930372Z [36;1mif ($bad -ne 0) { throw 'a test script does not parse' }[0m
+2026-12-10T01:40:27.4460392Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-10T01:40:27.4460663Z ##[endgroup]
+2026-12-10T01:40:27.9566192Z ./ci/windows/offline-setup-test.ps1 parses
+2026-12-10T01:40:27.9744782Z ./ci/windows/desktop-layer-proof.ps1 parses
+2026-12-10T01:40:27.9768193Z ./ci/windows/edition-proof.ps1 parses
+2026-12-10T01:40:27.9846478Z ./ci/windows/taskbar-proof.ps1 parses
+2026-12-10T01:40:27.9951005Z ./ci/windows/settings-tray-proof.ps1 parses
+2026-12-10T01:40:28.0020462Z ./ci/windows/tray-tooltip-proof.ps1 parses
+2026-12-10T01:40:28.0269760Z ./ci/windows/window-tray-proof.ps1 parses
+2026-12-10T01:40:28.0347032Z ./ci/windows/tray-fail-after-hide-proof.ps1 parses
+2026-12-10T01:40:28.0358312Z ./ci/windows/guest-reboot-proof.ps1 parses
+2026-12-10T01:40:28.0371969Z ./ci/windows/guest-windows-restart-proof.ps1 parses
+2026-12-10T01:40:28.0387448Z ./ci/windows/guest-devm-vm-restart-proof.ps1 parses
+2026-12-10T01:40:28.0421012Z ./ci/windows/rail-scroll-proof.ps1 parses
+2026-12-10T01:40:28.0429092Z ./ci/windows/temp-removal-check.ps1 parses
+2026-12-10T01:40:28.0496325Z ./ci/windows/rail-sweep-proof.ps1 parses
+2026-12-10T01:40:28.0570849Z ./ci/windows/skin-library-proof.ps1 parses
+2026-12-10T01:40:28.0616412Z ./ci/windows/page-capture-proof.ps1 parses
+2026-12-10T01:40:28.0679984Z ./ci/windows/skin-image-proof.ps1 parses
+2026-12-10T01:40:28.0726802Z ./ci/windows/theme-detail-probe.ps1 parses
+2026-12-10T01:40:28.0777434Z ./ci/windows/theme-detail-probe2.ps1 parses
+2026-12-10T01:40:28.0808344Z ./ci/windows/theme-detail-proof.ps1 parses
+2026-12-10T01:40:28.0862518Z ./ci/windows/theme-click-path-proof.ps1 parses
+2026-12-10T01:40:28.0945176Z ./ci/windows/window-early-close-proof.ps1 parses
+2026-12-10T01:40:28.1029493Z ./ci/windows/desk-capture-set.ps1 parses
+2026-12-10T01:40:28.1739219Z ##[group]Run actions/upload-artifact@v4
+2026-12-10T01:40:28.1739420Z with:
+2026-12-10T01:40:28.1739533Z   name: evidence-parse
+2026-12-10T01:40:28.1739653Z   path: D:\a\_temp/shots
+2026-12-10T01:40:28.1739783Z   if-no-files-found: warn
+2026-12-10T01:40:28.1740038Z   compression-level: 6
+2026-12-10T01:40:28.1740151Z   overwrite: false
+2026-12-10T01:40:28.1740262Z   include-hidden-files: false
+2026-12-10T01:40:28.1740392Z ##[endgroup]
+2026-12-10T01:40:28.3002246Z (node:9208) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-10T01:40:28.3002888Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-10T01:40:28.3053718Z ##[warning]No files were found with the provided path: D:\a\_temp/shots. No artifacts will be uploaded.
+2026-12-10T01:40:28.3329924Z Post job cleanup.
+2026-12-10T01:40:28.4381974Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-10T01:40:28.4615819Z git version 2.56.1.windows.1
+2026-12-10T01:40:28.4659401Z Temporarily overriding HOME='D:\a\_temp\02638cf4-c27d-4cda-880e-7437736f3670' before making global git config changes
+2026-12-10T01:40:28.4660046Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-10T01:40:28.4666790Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\ryxo-windows-verification-harness\ryxo-windows-verification-harness
+2026-12-10T01:40:28.4940609Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-10T01:40:28.5219542Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-10T01:40:28.9321818Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-10T01:40:28.9541625Z http.https://github.com/.extraheader
+2026-12-10T01:40:28.9579897Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-10T01:40:28.9843442Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-10T01:40:29.3830235Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-10T01:40:29.4076685Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-10T01:40:29.7911612Z Cleaning up orphan processes
+2026-12-10T01:40:29.7979266Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

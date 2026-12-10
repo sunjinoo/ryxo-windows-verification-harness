@@ -1,0 +1,38 @@
+﻿2026-12-10T01:40:27.3924462Z ##[group]Run $bad = 0
+2026-12-10T01:40:27.3924737Z [36;1m$bad = 0[0m
+2026-12-10T01:40:27.3926464Z [36;1mforeach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/guest-windows-restart-proof.ps1', './ci/windows/guest-devm-vm-restart-proof.ps1', './ci/windows/rail-scroll-proof.ps1', './ci/windows/temp-removal-check.ps1', './ci/windows/rail-sweep-proof.ps1', './ci/windows/skin-library-proof.ps1', './ci/windows/page-capture-proof.ps1', './ci/windows/skin-image-proof.ps1', './ci/windows/theme-detail-probe.ps1', './ci/windows/theme-detail-probe2.ps1', './ci/windows/theme-detail-proof.ps1', './ci/windows/theme-click-path-proof.ps1', './ci/windows/window-early-close-proof.ps1', './ci/windows/desk-capture-set.ps1')) {[0m
+2026-12-10T01:40:27.3928686Z [36;1m  $errs = $null[0m
+2026-12-10T01:40:27.3928965Z [36;1m  $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)[0m
+2026-12-10T01:40:27.3929256Z [36;1m  if ($errs) {[0m
+2026-12-10T01:40:27.3929376Z [36;1m    $bad = 1[0m
+2026-12-10T01:40:27.3929614Z [36;1m    foreach ($e in $errs) { "PARSE ERROR $f line $($e.Extent.StartLineNumber): $($e.Message)" }[0m
+2026-12-10T01:40:27.3929871Z [36;1m  } else {[0m
+2026-12-10T01:40:27.3929995Z [36;1m    "$f parses"[0m
+2026-12-10T01:40:27.3930114Z [36;1m  }[0m
+2026-12-10T01:40:27.3930215Z [36;1m}[0m
+2026-12-10T01:40:27.3930370Z [36;1mif ($bad -ne 0) { throw 'a test script does not parse' }[0m
+2026-12-10T01:40:27.4460367Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-10T01:40:27.4460660Z ##[endgroup]
+2026-12-10T01:40:27.9566152Z ./ci/windows/offline-setup-test.ps1 parses
+2026-12-10T01:40:27.9744708Z ./ci/windows/desktop-layer-proof.ps1 parses
+2026-12-10T01:40:27.9768189Z ./ci/windows/edition-proof.ps1 parses
+2026-12-10T01:40:27.9846463Z ./ci/windows/taskbar-proof.ps1 parses
+2026-12-10T01:40:27.9950999Z ./ci/windows/settings-tray-proof.ps1 parses
+2026-12-10T01:40:28.0020453Z ./ci/windows/tray-tooltip-proof.ps1 parses
+2026-12-10T01:40:28.0269729Z ./ci/windows/window-tray-proof.ps1 parses
+2026-12-10T01:40:28.0347025Z ./ci/windows/tray-fail-after-hide-proof.ps1 parses
+2026-12-10T01:40:28.0358308Z ./ci/windows/guest-reboot-proof.ps1 parses
+2026-12-10T01:40:28.0371966Z ./ci/windows/guest-windows-restart-proof.ps1 parses
+2026-12-10T01:40:28.0387446Z ./ci/windows/guest-devm-vm-restart-proof.ps1 parses
+2026-12-10T01:40:28.0421009Z ./ci/windows/rail-scroll-proof.ps1 parses
+2026-12-10T01:40:28.0429090Z ./ci/windows/temp-removal-check.ps1 parses
+2026-12-10T01:40:28.0496322Z ./ci/windows/rail-sweep-proof.ps1 parses
+2026-12-10T01:40:28.0570832Z ./ci/windows/skin-library-proof.ps1 parses
+2026-12-10T01:40:28.0616409Z ./ci/windows/page-capture-proof.ps1 parses
+2026-12-10T01:40:28.0679963Z ./ci/windows/skin-image-proof.ps1 parses
+2026-12-10T01:40:28.0726781Z ./ci/windows/theme-detail-probe.ps1 parses
+2026-12-10T01:40:28.0777417Z ./ci/windows/theme-detail-probe2.ps1 parses
+2026-12-10T01:40:28.0808340Z ./ci/windows/theme-detail-proof.ps1 parses
+2026-12-10T01:40:28.0862507Z ./ci/windows/theme-click-path-proof.ps1 parses
+2026-12-10T01:40:28.0945170Z ./ci/windows/window-early-close-proof.ps1 parses
+2026-12-10T01:40:28.1029488Z ./ci/windows/desk-capture-set.ps1 parses

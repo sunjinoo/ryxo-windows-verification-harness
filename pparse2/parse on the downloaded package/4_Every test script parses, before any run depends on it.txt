@@ -1,0 +1,45 @@
+﻿2026-12-10T01:39:36.8277709Z ##[group]Run $bad = 0
+2026-12-10T01:39:36.8278307Z [36;1m$bad = 0[0m
+2026-12-10T01:39:36.8280740Z [36;1mforeach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/guest-windows-restart-proof.ps1', './ci/windows/guest-devm-vm-restart-proof.ps1', './ci/windows/rail-scroll-proof.ps1', './ci/windows/temp-removal-check.ps1', './ci/windows/rail-sweep-proof.ps1', './ci/windows/skin-library-proof.ps1', './ci/windows/page-capture-proof.ps1', './ci/windows/skin-image-proof.ps1', './ci/windows/theme-detail-probe.ps1', './ci/windows/theme-detail-probe2.ps1', './ci/windows/theme-detail-proof.ps1', './ci/windows/theme-click-path-proof.ps1', './ci/windows/window-early-close-proof.ps1', './ci/windows/desk-capture-set.ps1')) {[0m
+2026-12-10T01:39:36.8283774Z [36;1m  $errs = $null[0m
+2026-12-10T01:39:36.8284156Z [36;1m  $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)[0m
+2026-12-10T01:39:36.8284552Z [36;1m  if ($errs) {[0m
+2026-12-10T01:39:36.8284717Z [36;1m    $bad = 1[0m
+2026-12-10T01:39:36.8285034Z [36;1m    foreach ($e in $errs) { "PARSE ERROR $f line $($e.Extent.StartLineNumber): $($e.Message)" }[0m
+2026-12-10T01:39:36.8285395Z [36;1m  } else {[0m
+2026-12-10T01:39:36.8285560Z [36;1m    "$f parses"[0m
+2026-12-10T01:39:36.8285723Z [36;1m  }[0m
+2026-12-10T01:39:36.8285860Z [36;1m}[0m
+2026-12-10T01:39:36.8286075Z [36;1mif ($bad -ne 0) { throw 'a test script does not parse' }[0m
+2026-12-10T01:39:36.9069823Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-10T01:39:36.9070181Z ##[endgroup]
+2026-12-10T01:39:37.7039179Z ./ci/windows/offline-setup-test.ps1 parses
+2026-12-10T01:39:37.7272850Z ./ci/windows/desktop-layer-proof.ps1 parses
+2026-12-10T01:39:37.7305582Z ./ci/windows/edition-proof.ps1 parses
+2026-12-10T01:39:37.7412484Z ./ci/windows/taskbar-proof.ps1 parses
+2026-12-10T01:39:37.7568267Z ./ci/windows/settings-tray-proof.ps1 parses
+2026-12-10T01:39:37.7672271Z ./ci/windows/tray-tooltip-proof.ps1 parses
+2026-12-10T01:39:37.8017998Z ./ci/windows/window-tray-proof.ps1 parses
+2026-12-10T01:39:37.8129480Z ./ci/windows/tray-fail-after-hide-proof.ps1 parses
+2026-12-10T01:39:37.8144796Z ./ci/windows/guest-reboot-proof.ps1 parses
+2026-12-10T01:39:37.8173571Z ./ci/windows/guest-windows-restart-proof.ps1 parses
+2026-12-10T01:39:37.8196740Z ./ci/windows/guest-devm-vm-restart-proof.ps1 parses
+2026-12-10T01:39:37.8255147Z ./ci/windows/rail-scroll-proof.ps1 parses
+2026-12-10T01:39:37.8266624Z ./ci/windows/temp-removal-check.ps1 parses
+2026-12-10T01:39:37.8370924Z ./ci/windows/rail-sweep-proof.ps1 parses
+2026-12-10T01:39:37.8478731Z ./ci/windows/skin-library-proof.ps1 parses
+2026-12-10T01:39:37.8558312Z ./ci/windows/page-capture-proof.ps1 parses
+2026-12-10T01:39:37.8716702Z ./ci/windows/skin-image-proof.ps1 parses
+2026-12-10T01:39:37.8785060Z ./ci/windows/theme-detail-probe.ps1 parses
+2026-12-10T01:39:37.8874796Z ./ci/windows/theme-detail-probe2.ps1 parses
+2026-12-10T01:39:37.8920902Z ./ci/windows/theme-detail-proof.ps1 parses
+2026-12-10T01:39:37.9002900Z ./ci/windows/theme-click-path-proof.ps1 parses
+2026-12-10T01:39:37.9119362Z ./ci/windows/window-early-close-proof.ps1 parses
+2026-12-10T01:39:37.9273625Z PARSE ERROR ./ci/windows/desk-capture-set.ps1 line 666: The string is missing the terminator: '.
+2026-12-10T01:39:37.9274497Z PARSE ERROR ./ci/windows/desk-capture-set.ps1 line 620: Missing closing '}' in statement block or type definition.
+2026-12-10T01:39:38.0457602Z [31;1mException: [0mD:\a\_temp\b600e92d-b666-4c13-800d-262ac2a169be.ps1:13[0m
+2026-12-10T01:39:38.0460187Z [31;1m[0m[36;1mLine |[0m
+2026-12-10T01:39:38.0461046Z [31;1m[0m[36;1m[36;1m  13 | [0m if ($bad -ne 0) { [36;1mthrow 'a test script does not parse'[0m }[0m
+2026-12-10T01:39:38.0464260Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m     | [31;1m                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+2026-12-10T01:39:38.0464974Z [31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m[31;1m[31;1m[36;1m     | [31;1ma test script does not parse[0m
+2026-12-10T01:39:38.0934701Z ##[error]Process completed with exit code 1.

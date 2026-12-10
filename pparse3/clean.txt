@@ -1,0 +1,159 @@
+﻿2026-12-10T01:40:22.0911239Z Current runner version: '2.338.2'
+##[group]Runner Image Provisioner
+Hosted Compute Agent
+Version: 20261111.635
+Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+Build Date: 2026-11-11T01:49:01Z
+Worker ID: {8db0c461-449f-4dae-8288-4637313524f1}
+Region: westus3
+Cloud: Azure
+##[endgroup]
+##[group]Operating System
+Microsoft Windows Server 2025
+10.0.26100
+Datacenter
+##[endgroup]
+##[group]Runner Image
+Image: windows-2025-vs2026
+Version: 20261129.326.1
+Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261129.326/images/windows/Windows2025-VS2026-Readme.md
+Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261129.326
+##[endgroup]
+##[group]GITHUB_TOKEN Permissions
+Contents: read
+Metadata: read
+##[endgroup]
+Secret source: Actions
+Cache mode: write
+Prepare workflow directory
+Prepare all required actions
+Getting action download info
+Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+Complete job name: parse on the downloaded package
+##[group]Run actions/checkout@v4
+with:
+  repository: sunjinoo/ryxo-windows-verification-harness
+  token: ***
+  ssh-strict: true
+  ssh-user: git
+  persist-credentials: true
+  clean: true
+  sparse-checkout-cone-mode: true
+  fetch-depth: 1
+  fetch-tags: false
+  show-progress: true
+  lfs: false
+  submodules: false
+  set-safe-directory: true
+  allow-unsafe-pr-checkout: false
+##[endgroup]
+Syncing repository: sunjinoo/ryxo-windows-verification-harness
+##[group]Getting Git version info
+Working directory is 'D:\a\ryxo-windows-verification-harness\ryxo-windows-verification-harness'
+[command]"C:\Program Files\Git\bin\git.exe" version
+git version 2.56.1.windows.1
+##[endgroup]
+Temporarily overriding HOME='D:\a\_temp\5562078e-aa34-4ced-9c58-480eac7b7afd' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+[command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\ryxo-windows-verification-harness\ryxo-windows-verification-harness
+Deleting the contents of 'D:\a\ryxo-windows-verification-harness\ryxo-windows-verification-harness'
+##[group]Initializing the repository
+[command]"C:\Program Files\Git\bin\git.exe" init D:\a\ryxo-windows-verification-harness\ryxo-windows-verification-harness
+Initialized empty Git repository in D:/a/ryxo-windows-verification-harness/ryxo-windows-verification-harness/.git/
+[command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/sunjinoo/ryxo-windows-verification-harness
+##[endgroup]
+##[group]Disabling automatic garbage collection
+[command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+##[endgroup]
+##[group]Setting up auth
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+[command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+##[endgroup]
+##[group]Fetching the repository
+[command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +f69996a2fa56175161d23d269898f45ad4003205:refs/remotes/origin/main
+From https://github.com/sunjinoo/ryxo-windows-verification-harness
+ * [new ref]         f69996a2fa56175161d23d269898f45ad4003205 -> origin/main
+##[endgroup]
+##[group]Determining the checkout info
+##[endgroup]
+[command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+[command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+##[group]Checking out the ref
+[command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B main refs/remotes/origin/main
+Switched to a new branch 'main'
+branch 'main' set up to track 'origin/main'.
+##[endgroup]
+[command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+f69996a2fa56175161d23d269898f45ad4003205
+##[group]Run $bad = 0
+$bad = 0
+foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/guest-windows-restart-proof.ps1', './ci/windows/guest-devm-vm-restart-proof.ps1', './ci/windows/rail-scroll-proof.ps1', './ci/windows/temp-removal-check.ps1', './ci/windows/rail-sweep-proof.ps1', './ci/windows/skin-library-proof.ps1', './ci/windows/page-capture-proof.ps1', './ci/windows/skin-image-proof.ps1', './ci/windows/theme-detail-probe.ps1', './ci/windows/theme-detail-probe2.ps1', './ci/windows/theme-detail-proof.ps1', './ci/windows/theme-click-path-proof.ps1', './ci/windows/window-early-close-proof.ps1', './ci/windows/desk-capture-set.ps1')) {
+  $errs = $null
+  $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
+  if ($errs) {
+    $bad = 1
+    foreach ($e in $errs) { "PARSE ERROR $f line $($e.Extent.StartLineNumber): $($e.Message)" }
+  } else {
+    "$f parses"
+  }
+}
+if ($bad -ne 0) { throw 'a test script does not parse' }
+shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+##[endgroup]
+./ci/windows/offline-setup-test.ps1 parses
+./ci/windows/desktop-layer-proof.ps1 parses
+./ci/windows/edition-proof.ps1 parses
+./ci/windows/taskbar-proof.ps1 parses
+./ci/windows/settings-tray-proof.ps1 parses
+./ci/windows/tray-tooltip-proof.ps1 parses
+./ci/windows/window-tray-proof.ps1 parses
+./ci/windows/tray-fail-after-hide-proof.ps1 parses
+./ci/windows/guest-reboot-proof.ps1 parses
+./ci/windows/guest-windows-restart-proof.ps1 parses
+./ci/windows/guest-devm-vm-restart-proof.ps1 parses
+./ci/windows/rail-scroll-proof.ps1 parses
+./ci/windows/temp-removal-check.ps1 parses
+./ci/windows/rail-sweep-proof.ps1 parses
+./ci/windows/skin-library-proof.ps1 parses
+./ci/windows/page-capture-proof.ps1 parses
+./ci/windows/skin-image-proof.ps1 parses
+./ci/windows/theme-detail-probe.ps1 parses
+./ci/windows/theme-detail-probe2.ps1 parses
+./ci/windows/theme-detail-proof.ps1 parses
+./ci/windows/theme-click-path-proof.ps1 parses
+./ci/windows/window-early-close-proof.ps1 parses
+./ci/windows/desk-capture-set.ps1 parses
+##[group]Run actions/upload-artifact@v4
+with:
+  name: evidence-parse
+  path: D:\a\_temp/shots
+  if-no-files-found: warn
+  compression-level: 6
+  overwrite: false
+  include-hidden-files: false
+##[endgroup]
+(node:9208) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+##[warning]No files were found with the provided path: D:\a\_temp/shots. No artifacts will be uploaded.
+Post job cleanup.
+[command]"C:\Program Files\Git\bin\git.exe" version
+git version 2.56.1.windows.1
+Temporarily overriding HOME='D:\a\_temp\02638cf4-c27d-4cda-880e-7437736f3670' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+[command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\ryxo-windows-verification-harness\ryxo-windows-verification-harness
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+http.https://github.com/.extraheader
+[command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+Cleaning up orphan processes
+##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

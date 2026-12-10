@@ -1,0 +1,12 @@
+﻿2026-12-10T01:39:38.1272852Z ##[group]Run actions/upload-artifact@v4
+2026-12-10T01:39:38.1273144Z with:
+2026-12-10T01:39:38.1273480Z   name: evidence-parse
+2026-12-10T01:39:38.1273650Z   path: D:\a\_temp/shots
+2026-12-10T01:39:38.1273820Z   if-no-files-found: warn
+2026-12-10T01:39:38.1273990Z   compression-level: 6
+2026-12-10T01:39:38.1274155Z   overwrite: false
+2026-12-10T01:39:38.1274312Z   include-hidden-files: false
+2026-12-10T01:39:38.1274491Z ##[endgroup]
+2026-12-10T01:39:38.2922107Z (node:6660) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-10T01:39:38.2922931Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-10T01:39:38.2967591Z ##[warning]No files were found with the provided path: D:\a\_temp/shots. No artifacts will be uploaded.
