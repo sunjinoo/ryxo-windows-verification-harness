@@ -87,6 +87,9 @@ public static class DS {
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
   public static bool CloseWin(long h) { return PostMessageW(new IntPtr(h), 0x0010, IntPtr.Zero, IntPtr.Zero); }
   public static bool ShowWin(long h, int c) { return ShowWindow(new IntPtr(h), c); }
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
+  public static void KeyDown(byte vk) { keybd_event(vk, 0, 0, IntPtr.Zero); }
+  public static void KeyUp(byte vk) { keybd_event(vk, 0, 2, IntPtr.Zero); }
   public static long Find(string cls) { return FindWindowW(cls, null).ToInt64(); }
   public static void RightClickAt(int x, int y) {
     SetCursorPos(x, y); System.Threading.Thread.Sleep(250);
@@ -439,6 +442,20 @@ function All-Windows-With-Process {
     Beat ('    hwnd ' + $q[0] + ' pid ' + $q[1] + ' [' + $pn + '] class [' + $q[2] + '] title [' + $q[3] + '] rect ' + $q[4] + ' style ' + $q[5])
   }
 }
+function Press-Key([byte]$vk) {
+  [DS]::KeyDown($vk); Start-Sleep -Milliseconds 70; [DS]::KeyUp($vk); Start-Sleep -Milliseconds 120
+}
+function Press-Combo([byte[]]$mods, [byte]$vk) {
+  foreach ($m in $mods) { [DS]::KeyDown($m); Start-Sleep -Milliseconds 60 }
+  Press-Key $vk
+  foreach ($m in $mods) { [DS]::KeyUp($m) }
+  Start-Sleep -Milliseconds 200
+}
+function Focused-Name {
+  $nm = ''
+  try { $fe = [System.Windows.Automation.AutomationElement]::FocusedElement; $nm = $fe.Current.Name } catch { }
+  return $nm
+}
 function Wallpaper-Now {
   $wp = ''
   try { $wp = (Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name Wallpaper -ErrorAction SilentlyContinue).Wallpaper } catch { }
@@ -589,6 +606,12 @@ foreach ($key in $keyList) {
       }
       Beat ('  +' + $at + ' s after the close: dock [' + $lw[0] + '] widgets [' + $lw[1] + ']; every window of the app: ' + ($titles -join ' | '))
     }
+    Beat '  the Windows event log, Application, errors and criticals in the last 10 minutes:'
+    try {
+      $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-10); Level = 1, 2 } -ErrorAction Stop)
+      Beat ('    entries: ' + $ev.Count)
+      foreach ($e in ($ev | Select-Object -First 10)) { Beat ('    ' + $e.TimeCreated.ToString('HH:mm:ss') + ' [' + $e.ProviderName + '] id ' + $e.Id + ' ' + (($e.Message -split "`n")[0])) }
+    } catch { Beat ('    the event log could not be read: ' + $_.Exception.Message) }
     Beat '  the app log from the close onwards, unedited:'
     if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog -Tail 60)) { Beat ('    ' + $l) } } else { Beat '    there is no app log' }
     $tray = @(Get-TrayIcon)
@@ -642,7 +665,44 @@ foreach ($key in $keyList) {
 if ($TrayExit) {
   Beat "X1: exit the app through the tray menu, so the exit is the application own exit and not a kill"
   $tray = @(Get-TrayIcon)
-  if ($tray.Count -eq 0) { Beat '  no tray icon named for Ryxo, so no tray exit could be done' }
+  if ($tray.Count -eq 0) {
+    Beat '  no element named for Ryxo is exposed inside the notification area, so the tray is driven from the keyboard: Win+B, arrow keys until the focused icon is Ryxo, then Shift+F10'
+    Press-Combo @([byte]0x5B) ([byte]0x42)
+    Start-Sleep -Milliseconds 800
+    $hit = $false
+    for ($i = 0; $i -lt 30; $i++) {
+      $nm = Focused-Name
+      Beat ('    focused in the notification area: [' + $nm + ']')
+      if ($nm -match '(?i)ryxo') { $hit = $true; break }
+      Press-Key ([byte]0x25)
+    }
+    if (-not $hit) { Beat '  the keyboard walk never reached the Ryxo icon' }
+    else {
+      Press-Combo @([byte]0x10) ([byte]0x79)
+      Start-Sleep -Seconds 2
+      All-Windows-With-Process
+      $ap = App-Pids
+      $menu = Find-App-Menu -ap $ap
+      if ($menu -eq $null) { Beat '  Shift+F10 opened no menu owned by the app' }
+      else {
+        Beat ('  the menu is up: hwnd ' + $menu[0] + ' pid ' + $menu[1] + ' rect ' + $menu[4])
+        $items = @()
+        try {
+          $mw = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][int64]$menu[0])
+          foreach ($el in $mw.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+            $nm2 = $el.Current.Name; $r = $el.Current.BoundingRectangle
+            if ($nm2) { $items = $items + [pscustomobject]@{ Name = $nm2; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }; Beat ('    menu item [' + $nm2 + ']') }
+          }
+        } catch { Beat ('  the menu could not be read: ' + $_.Exception.Message) }
+        $ex = @($items | Where-Object { $_.Name -match '(?i)^\s*(exit|quit|close ryxo)' }) | Select-Object -First 1
+        if ($ex) {
+          Beat ('  clicking [' + $ex.Name + ']')
+          [DS]::LeftClickAt($ex.X + [int]($ex.W / 2), $ex.Y + [int]($ex.H / 2))
+          for ($i = 0; $i -lt 20; $i++) { Start-Sleep -Seconds 1; if (@(App-Pids).Count -eq 0) { Beat ('  the app process was gone after ' + ($i + 1) + ' s'); break } }
+        } else { Beat '  the menu was up but no item was named for Exit' }
+      }
+    }
+  }
   else {
     Beat ('  the tray icon: ' + $tray[0].Name + ' at ' + $tray[0].X + ',' + $tray[0].Y + ' ' + $tray[0].W + 'x' + $tray[0].H)
     [DS]::RightClickAt($tray[0].X + [int]($tray[0].W / 2), $tray[0].Y + [int]($tray[0].H / 2))
