@@ -41,6 +41,7 @@ param(
   [switch]$Inventory,
   [switch]$GridProbe,
   [string]$Modes = '',
+  [string]$AiAsk = '',
   [string]$HideAfter = '0',
   [switch]$TrayExit
 )
@@ -904,6 +905,71 @@ if ($AssistantPage -or (Has-Mode 'assistantpage')) {
     Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
     foreach ($l in $hit) { Beat ('      ' + $l) }
   }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
+if ($AiAsk) {
+  Beat ('AIQ0: ask the running app itself: [' + $AiAsk + ']')
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1500
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  the app window is up after ' + $t + ' s: ' + [bool]$aw)
+  if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
+  Start-Sleep -Seconds 10
+  $nav = $null
+  foreach ($e in @(Get-MainElements)) {
+    if (-not $e.Name) { continue }
+    if ($e.Type -match 'Button' -and ($e.Name.Trim() -match '(?i)^(ai|assistant|ryxo ai)')) { $nav = $e; break }
+  }
+  if ($nav) {
+    Beat ('  opening the assistant page: clicking [' + $nav.Name + '] at ' + $nav.X + ',' + $nav.Y)
+    [DS]::Click($nav.X + [int]($nav.W / 2), $nav.Y + [int]($nav.H / 2))
+    Start-Sleep -Seconds 5
+  } else { Beat '  no navigation button named AI or assistant; asking on whatever page is open' }
+  $els = @(Get-MainElements)
+  $field = $els | Where-Object { $_.Type -match 'Edit' } | Select-Object -First 1
+  Beat ('  input fields exposed: ' + @($els | Where-Object { $_.Type -match 'Edit' }).Count)
+  if ($null -eq $field) {
+    Beat '  there is no text field on this page, so the question cannot be typed. The named elements are:'
+    foreach ($e in ($els | Where-Object { $_.Name } | Select-Object -First 40)) { Beat ('    [' + ($e.Type -replace 'ControlType\.', '') + '] ' + (Clean-Name $e.Name) + ' at ' + $e.X + ',' + $e.Y) }
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Beat 'done'
+    return
+  }
+  Beat ('  clicking the field at ' + $field.X + ',' + $field.Y + ' ' + $field.W + 'x' + $field.H)
+  [DS]::Click($field.X + [int]($field.W / 2), $field.Y + [int]($field.H / 2))
+  Start-Sleep -Milliseconds 600
+  Add-Type -AssemblyName System.Windows.Forms
+  [System.Windows.Forms.SendKeys]::SendWait($AiAsk)
+  Start-Sleep -Milliseconds 600
+  [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+  Beat '  typed it and pressed Enter; waiting 25 s for an answer'
+  Start-Sleep -Seconds 25
+  $els2 = @(Get-MainElements)
+  Beat ('  elements now: ' + $els2.Count + '; the text that looks like an answer or a badge:')
+  foreach ($e in ($els2 | Where-Object { $_.Name -and $_.Name.Trim().Length -gt 3 })) {
+    $nm = Clean-Name $e.Name
+    if ($nm -match '(?i)ai|model|engine|answer|fallback|local|badge|ryxo') { Beat ('    [' + ($e.Type -replace 'ControlType\.', '') + '] ' + $nm) }
+  }
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Seconds 1
+  $null = Shot ('ai-ask-' + $Edition)
+  Beat ('  captured ai-ask-' + $Edition + '.png')
+  Beat '  the app own lines about who answered:'
+  foreach ($pat in @('ai engine', 'llama', 'gguf', 'model', 'fallback', 'not linked', 'local ai', 'assistant', 'command engine', 'answered')) {
+    $hit = @()
+    if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') } | Select-Object -Last 5) }
+    Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
+    foreach ($l in $hit) { Beat ('      ' + $l) }
+  }
+  Beat '  the app log tail, unedited:'
+  if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog -Tail 30)) { Beat ('    ' + $l) } }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   Beat 'done'
   return
