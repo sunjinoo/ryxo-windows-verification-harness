@@ -283,6 +283,29 @@ function Widget-Lines {
   }
 }
 
+
+function Wallpaper-Read {
+  $wp = ''
+  try { $wp = (Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name Wallpaper -ErrorAction SilentlyContinue).Wallpaper } catch { }
+  $hash = 'none'
+  if ($wp -and (Test-Path $wp)) { $hash = (Get-FileHash -Algorithm SHA256 -Path $wp).Hash.Substring(0, 16) }
+  Beat ('  the Windows wallpaper setting: [' + $wp + '] hash ' + $hash)
+  return $wp
+}
+function App-Windows-List {
+  $ap = App-Pids
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    if ($ap -contains [int]$q[1]) { Beat ('    app window: hwnd ' + $q[0] + ' class [' + $q[2] + '] title [' + $q[3] + '] rect ' + $q[4] + ' visible ' + $q[5]) }
+  }
+}
+function Click-Rail([string]$label) {
+  foreach ($e in (@(Get-MainElements) | Sort-Object Y, X)) {
+    if ($e.Type -match 'ToggleButton|Button' -and $e.Name -and ($e.Name.Trim() -eq $label)) { [DS]::Click($e.X + [int]($e.W/2), $e.Y + [int]($e.H/2)); Start-Sleep -Seconds 4; return $true }
+  }
+  return $false
+}
+
 $ids = @($Ids -split ',' | Where-Object { $_ -ne '' })
 if ($ids.Count -eq 0) { $ids = @('arctic-white') }
 Beat ('P1: ' + $ids.Count + ' theme(s): ' + ($ids -join ', '))
@@ -322,6 +345,22 @@ foreach ($tid in $ids) {
       foreach ($l in @($lines | Where-Object { $_ -match '(?i)metric|oshi' } | Select-Object -Last 8)) { Beat ('    log: ' + $l) }
     }
   }
+  Beat '  before touching the Windows desktop, the wallpaper reads:'
+  Wallpaper-Read | Out-Null
+  Beat '  going to the Desktop page and pressing its own Apply this theme'
+  if (Click-Rail 'Desktop') {
+    $ap2 = Find-Button 'Apply this theme'
+    if ($ap2) {
+      Beat ('    the Apply this theme button is ' + $ap2.W + 'x' + $ap2.H + ' at ' + $ap2.X + ',' + $ap2.Y + '; clicking it')
+      [DS]::Click($ap2.X + [int]($ap2.W / 2), $ap2.Y + [int]($ap2.H / 2))
+      Start-Sleep -Seconds 8
+      Beat '  after pressing it, the wallpaper reads:'
+      Wallpaper-Read | Out-Null
+      if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Where-Object { $_ -match '(?i)wallpaper|desktop|theme applied|layer' } | Select-Object -Last 10)) { Beat ('    log: ' + $l) } }
+    } else { Beat '    no Apply this theme button on the Desktop page' }
+  } else { Beat '    the Desktop rail item could not be clicked' }
+  Beat '  the app windows on screen right before the capture:'
+  App-Windows-List
   $h = Get-MainWindowHwnd
   [DS]::ShowWindow([IntPtr]$h, 0) | Out-Null
   Start-Sleep -Seconds 4
