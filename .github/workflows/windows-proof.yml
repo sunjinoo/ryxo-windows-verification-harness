@@ -43,10 +43,6 @@ on:
         required: false
         type: string
         default: lite
-      sizes:
-        description: 'comma separated size list for railsweep, empty means the default four'
-        required: false
-        default: ''
       screen:
         description: 'screen resolution for the rtl job, e.g. 1280x800 (empty means 1920x1080)'
         required: false
@@ -61,26 +57,11 @@ on:
         required: false
         type: string
         default: 'dashboard,themes,desktop,settings'
-      source_repository:
-        description: 'for the trust job: the repository the package artifact lives in (a branch build, never a release)'
-        required: false
-        type: string
-        default: 'sunjinoo/ryxo-windows-verification-build'
-      source_run_id:
-        description: 'for the trust job: the workflow run id that produced the package artifact'
+      trust_package:
+        description: 'for the trust job: owner/repo|run id|artifact name - the branch build whose package is tested, never a release'
         required: false
         type: string
         default: ''
-      artifact_name:
-        description: 'for the trust job: the artifact name to download from that run'
-        required: false
-        type: string
-        default: ''
-      tamper:
-        description: 'for the trust job: none, modified, otherkey, badsig, algmismatch, missing or engine'
-        required: false
-        type: string
-        default: 'none'
       guest_iso_url:
         description: 'Direct URL of a Windows evaluation ISO for the guest-restart job (empty to skip)'
         required: false
@@ -182,11 +163,14 @@ jobs:
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
-          $repo = '${{ inputs.source_repository }}'
-          $runId = '${{ inputs.source_run_id }}'.Trim()
-          $name = '${{ inputs.artifact_name }}'.Trim()
-          if (-not $runId) { throw 'source_run_id is empty: the trust job takes a package from a workflow run, never from a release' }
-          if (-not $name) { throw 'artifact_name is empty' }
+          $spec = '${{ inputs.trust_package }}'.Trim()
+          if (-not $spec) { throw 'trust_package is empty: the trust job takes a package from a workflow run, never from a release. Give it as owner/repo|run id|artifact name' }
+          $parts = $spec -split '\|'
+          if ($parts.Count -lt 3) { throw ('trust_package must be owner/repo|run id|artifact name, and it is [' + $spec + ']') }
+          $repo = $parts[0].Trim()
+          $runId = $parts[1].Trim()
+          $name = $parts[2].Trim()
+          'the package comes from ' + $repo + ' run ' + $runId + ', artifact ' + $name
           $tok = '${{ secrets.RYXO_READ_TOKEN }}'
           if (-not $tok) { $tok = '${{ secrets.GITHUB_TOKEN }}' }
           if (-not $tok) { throw 'no token to read that run with' }
@@ -369,13 +353,26 @@ jobs:
           "boot time after: " + (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
           "uptime after: " + ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalSeconds + " s"
 
-      - name: 'The trust chain on a real install: the record, the pinned key, the signature, and the refusals'
+      - name: 'The trust chain on a real install: the record, the pinned key, the signature, and every refusal'
         if: ${{ inputs.job == 'trust' }}
         shell: pwsh
-        timeout-minutes: 40
+        timeout-minutes: 70
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/trust-chain-proof.ps1 -Root $root -Edition ${{ inputs.edition }} -Tamper ${{ inputs.tamper }} -Source '${{ inputs.source_repository }} run ${{ inputs.source_run_id }} artifact ${{ inputs.artifact_name }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+          $out = Join-Path $env:RUNNER_TEMP 'shots'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $spec = '${{ inputs.trust_package }}'.Trim()
+          python -m pip install --quiet --disable-pip-version-check cryptography
+          $cases = @('none', 'modified', 'otherkey', 'badsig', 'algmismatch', 'missing')
+          if ('${{ inputs.edition }}' -eq 'infinity') { $cases += 'engine' }
+          foreach ($c in $cases) {
+            $work = Join-Path $env:RUNNER_TEMP ('case-' + $c)
+            if (Test-Path $work) { Remove-Item $work -Recurse -Force }
+            Copy-Item -Path $root -Destination $work -Recurse -Force
+            '================================================================ case ' + $c
+            ./ci/windows/trust-chain-proof.ps1 -Root $work -Edition ${{ inputs.edition }} -Tamper $c -Source ($spec + ' case ' + $c) -OutDir $out
+          }
+          'the cases run: ' + ($cases -join ', ')
 
       - name: 'The Application Skin Library page: what each card says, and whether the capture renders'
         if: ${{ inputs.job == 'skins' }}
@@ -518,9 +515,7 @@ jobs:
         timeout-minutes: 40
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          $sz = '${{ inputs.sizes }}'
-          if ($sz.Trim() -eq '') { ./ci/windows/rail-sweep-proof.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') }
-          else { ./ci/windows/rail-sweep-proof.ps1 -Root $root -Edition ${{ inputs.edition }} -Sizes $sz -OutDir (Join-Path $env:RUNNER_TEMP 'shots') }
+          ./ci/windows/rail-sweep-proof.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
       - name: 'One removal path, and the user TEMP folder before and after it'
         if: ${{ inputs.job == 'tempcheck' }}
