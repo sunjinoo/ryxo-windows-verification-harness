@@ -42,6 +42,7 @@ param(
   [switch]$GridProbe,
   [string]$Modes = '',
   [string]$AiAsk = '',
+  [switch]$SkinShot,
   [string]$HideAfter = '0',
   [switch]$TrayExit
 )
@@ -906,6 +907,55 @@ if ($AssistantPage -or (Has-Mode 'assistantpage')) {
     foreach ($l in $hit) { Beat ('      ' + $l) }
   }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
+if ($SkinShot -or (Has-Mode 'skinshot')) {
+  Beat 'S0: capture every app skin the package ships, the same way as the themes'
+  $skinDir = Join-Path $appDir 'assets\skins'
+  Beat ('  the skin folder: ' + $skinDir + ' exists ' + (Test-Path $skinDir))
+  $all = @(Get-ChildItem $skinDir -File -ErrorAction SilentlyContinue | Sort-Object Name)
+  $named = @($all | Where-Object { $_.Name -notlike 'lib-*' })
+  $lib = @($all | Where-Object { $_.Name -like 'lib-*' })
+  Beat ('  skin files: ' + $all.Count + ' in total; ' + $named.Count + ' without the lib- prefix; ' + $lib.Count + ' generated')
+  Beat '  the ones without the lib- prefix, in order:'
+  foreach ($f in $named) { Beat ('    ' + $f.BaseName + '  (' + $f.Name + ', ' + $f.Length + ' bytes)') }
+  if ($named.Count -eq 0) { Beat '  there is no named skin to capture on this edition'; Beat 'done'; return }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  $records = @()
+  foreach ($f in $named) {
+    $id = $f.BaseName
+    $t0 = Get-Date
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Start-Sleep -Milliseconds 1200
+    $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
+    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '" --skin=' + $id + ' --hide-window-after=8')) -WorkingDirectory $appDir -PassThru | Out-Null
+    $aw = ''; $t = 0
+    while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+    $waited = 0
+    while ($waited -lt 14) { Start-Sleep -Seconds 1; $waited++ }
+    $main = Get-MainWindowHwnd
+    $lw = @(Layer-Windows)
+    $alive = @((App-Pids) | Where-Object { $null -ne (Get-Process -Id $_ -ErrorAction SilentlyContinue) })
+    Hide-RunnerConsole
+    Dismiss-OSDialogs
+    Start-Sleep -Seconds 1
+    $null = Shot ('skin-' + $Edition + '-' + $id)
+    $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
+    Beat ('  ' + $id + ': window up ' + [bool]$aw + ', main hidden ' + ($main -eq 0) + ', layer [' + $lw[0] + '], alive ' + ($alive.Count -gt 0) + ', captured skin-' + $Edition + '-' + $id + '.png in ' + $secs + ' s')
+    $records += ($id + ' layer=' + $lw[0] + ' mainHidden=' + ($main -eq 0) + ' alive=' + ($alive.Count -gt 0))
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  }
+  Beat ('  captured ' + $records.Count + ' skin picture(s)')
+  foreach ($r in $records) { Beat ('    ' + $r) }
+  Beat '  the skin lines the app logged:'
+  foreach ($pat in @('skin applied', 'skin library', 'skin')) {
+    $hit = @()
+    if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') } | Select-Object -Last 4) }
+    Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
+    foreach ($l in $hit) { Beat ('      ' + $l) }
+  }
   Beat 'done'
   return
 }
