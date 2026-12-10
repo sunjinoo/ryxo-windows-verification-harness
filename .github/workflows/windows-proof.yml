@@ -58,11 +58,11 @@ on:
         type: string
         default: ''
       themes:
-    description: 'comma-separated theme ids for the capture jobs'
-    required: false
-    type: string
-    default: ''
-  job:
+        description: 'comma-separated theme ids for the capture jobs'
+        required: false
+        type: string
+        default: ''
+      job:
         description: 'layer, marked, arabic, or parse'
         required: true
         type: choice
