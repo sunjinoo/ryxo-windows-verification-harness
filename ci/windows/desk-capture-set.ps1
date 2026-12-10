@@ -1045,6 +1045,67 @@ if (Has-Mode 'enginemix') {
   return
 }
 
+if (Has-Mode 'aiboth') {
+  Beat 'AB0: one session - ask with the model present and get an answer (proof B), then move the model out, restart, ask again and see whether the command engine answers (proof A), then put it back'
+  Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+  $model = Join-Path $appDir 'ai\engine\qwen2.5-0.5b-instruct-q5_k_m.gguf'
+  $cmd = Join-Path $appDir 'Ryxo.cmd'
+  Beat ('  the model file: ' + $model + ' present: ' + (Test-Path $model) + $(if (Test-Path $model) { ' ' + (Get-Item $model).Length + ' bytes' } else { '' }))
+  function Open-Assistant {
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Start-Sleep -Seconds 4
+    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=assistant"')) -WorkingDirectory $appDir -PassThru | Out-Null
+    $aw = ''; $t = 0
+    while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+    Beat ('    window up after ' + $t + ' s: ' + [bool]$aw)
+    Start-Sleep -Seconds 12
+    Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Milliseconds 800
+    return [bool]$aw
+  }
+  function Ask([string]$tag) {
+    $els = @(Get-MainElements)
+    $prompt = $els | Where-Object { $_.Name -and $_.Name.Trim() -match '(?i)^type a question' } | Select-Object -First 1
+    if (-not $prompt) { Beat ('  ' + $tag + ': no "Type a question" prompt in the tree, so the field was not found'); return }
+    Beat ('  ' + $tag + ': the prompt text is at ' + $prompt.X + ',' + $prompt.Y + '; clicking at ' + ($prompt.X + 300) + ',' + ($prompt.Y + 8))
+    $null = Shot ('ab-' + $tag + '-before')
+    [DS]::Click($prompt.X + 300, $prompt.Y + 8)
+    Start-Sleep -Milliseconds 900
+    $q = 'What is this desktop for?'
+    foreach ($ch in $q.ToCharArray()) { [System.Windows.Forms.SendKeys]::SendWait([string]$ch); Start-Sleep -Milliseconds 45 }
+    Start-Sleep -Milliseconds 900
+    $null = Shot ('ab-' + $tag + '-after-typing')
+    $typed = @(Get-MainElements) | Where-Object { $_.Name -and $_.Name -match 'desktop for' } | Select-Object -First 1
+    Beat ('  ' + $tag + ': the typed text is in the tree after typing: ' + [bool]$typed + $(if ($typed) { ' [' + $typed.Name + ']' } else { '' }))
+    $send = @(Get-MainElements) | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -match '(?i)^send$|^إرسال$' } | Select-Object -First 1
+    if ($send) { Beat ('  ' + $tag + ': pressing [Send] at ' + $send.X + ',' + $send.Y); [DS]::Click($send.X + [int]($send.W / 2), $send.Y + [int]($send.H / 2)) }
+    else { Beat ('  ' + $tag + ': no Send button, pressing Enter'); [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
+    Beat ('  ' + $tag + ': waiting 75 s for an answer')
+    Start-Sleep -Seconds 75
+    Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Milliseconds 800
+    $null = Shot ('ab-' + $tag + '-answer')
+    Beat ('  ' + $tag + ': the page text after asking:')
+    foreach ($e in @(Get-MainElements)) { if ($e.Name -and $e.Name.Trim().Length -gt 2) { Beat ('    [' + ($e.Type -replace 'ControlType\.', '') + '] ' + (Clean-Name $e.Name)) } }
+    Beat ('  ' + $tag + ': app log lines about the engine, the model or a fallback:')
+    if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Where-Object { $_ -match '(?i)engine|fallback|command|model|assistant|answer' } | Select-Object -Last 25)) { Beat ('    ' + $l) } }
+  }
+  if (Open-Assistant) {
+    Ask 'model-in-place'
+    if (Test-Path $model) {
+      $moved = $model + '.moved-away'
+      Move-Item $model $moved -Force
+      Beat ('  moved the model out: present now ' + (Test-Path $model) + '; the moved copy is ' + (Get-Item $moved).Length + ' bytes')
+      if (Open-Assistant) { Ask 'model-moved-away' }
+      Move-Item $moved $model -Force
+      Beat ('  put the model back: present ' + (Test-Path $model) + ' ' + (Get-Item $model).Length + ' bytes')
+      if (Open-Assistant) { Ask 'model-restored' }
+    } else { Beat '  no model file at that path; the fallback half cannot be set up' }
+  }
+  if (Test-Path $appLog) { Copy-Item $appLog (Join-Path $OutDir 'ryxo-aiboth.log') -Force; Beat ('  copied the whole log to ' + (Join-Path $OutDir 'ryxo-aiboth.log')) }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if (Has-Mode 'aifallback') {
   Beat 'AF0: ask the assistant a question with the model in place, then with the model file moved out of the engine folder, then again with it back - and read the app log at each step'
   Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
