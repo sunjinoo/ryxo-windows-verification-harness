@@ -306,6 +306,53 @@ function Measure-Page([string]$page, $els, [int]$winL, [int]$winT, [int]$winR, [
   return @{ right = $right; left = $leftc; full = $full; wide = $wide.Count; out = $out.Count; railLeft = @($ri.left).Count; railRight = @($ri.right).Count }
 }
 
+
+function Find-El([string]$name) {
+  try {
+    $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+    foreach ($pid2 in (App-Pids)) {
+      $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $pid2)
+      foreach ($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
+        foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+          $nm = ''
+          try { $nm = $el.Current.Name } catch { }
+          if (-not $nm) { continue }
+          $t = $nm.Trim()
+          if ($t -eq $name -or $t.StartsWith($name)) {
+            $ct = ''
+            try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
+            if ($ct -match 'ToggleButton|Button') { return $el }
+          }
+        }
+      }
+    }
+  } catch { }
+  return $null
+}
+
+function Is-Selected($el) {
+  if (-not $el) { return $false }
+  try {
+    $p = $el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+    return [bool]$p.Current.IsSelected
+  } catch { return $false }
+}
+
+function Activate-El($el, [string]$why) {
+  if (-not $el) { return $false }
+  try {
+    $el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Beat ('  ' + $why + ': selected through the accessibility action, not a coordinate')
+    return $true
+  } catch { }
+  try {
+    $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Beat ('  ' + $why + ': invoked through the accessibility action, not a coordinate')
+    return $true
+  } catch { }
+  return $false
+}
+
 Beat ('R0: this machine and the package, edition asked for: ' + $Edition + ', interface language asked for: ' + $Lang)
 $k = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 Beat ('  registry ProductName: ' + $k.ProductName + ', DisplayVersion ' + $k.DisplayVersion + ', CurrentBuild ' + $k.CurrentBuild)
@@ -365,20 +412,29 @@ foreach ($pg in @($Pages -split ',' | ForEach-Object { $_.Trim().ToLower() } | W
   Beat ('R4: open [' + $pg + '] by the rail item the app labels for it')
   for ($i = 0; $i -lt 16; $i++) { [DS]::WheelOne($script:railX, $script:railY, -1) }
   Start-Sleep -Milliseconds 400
-  $hit = $null
-  for ($step = 0; $step -lt 16; $step++) {
-    $els = @(Get-Elements)
-    $cand = @($els | Where-Object { $_.Type -match 'ToggleButton|Button' -and $_.Name -and ($_.Name.Trim() -eq $target -or $_.Name.Trim().StartsWith($target)) })
-    if ($cand.Count -gt 0) { $hit = $cand[0]; break }
+  $el = $null
+  for ($step = 0; $step -lt 20; $step++) {
+    $el = Find-El $target
+    if ($el) { break }
     [DS]::WheelOne($script:railX, $script:railY, 1)
     Start-Sleep -Milliseconds 350
   }
-  if (-not $hit) { Beat ('  [' + $target + '] never appeared in the rail after scrolling it; the page is not measured'); continue }
-  $cx = $hit.X + [int]($hit.W / 2); $cy = $hit.Y + [int]($hit.H / 2)
-  Beat ('  clicking [' + (Clean-Name $hit.Name) + '] at ' + $cx + ',' + $cy)
-  if ($cx -le 0 -or $cy -le 0) { Beat '  that item has no position, so no click was sent'; continue }
+  if (-not $el) { Beat ('  [' + $target + '] never appeared in the rail after scrolling it; the page is not measured'); continue }
   $sigBefore = (@(Get-Elements | ForEach-Object { $_.Name.Trim() }) -join '|')
-  [DS]::Click($cx, $cy)
+  $ok = Activate-El $el $pg
+  if (-not $ok) {
+    # last resort only: a coordinate click at the bounds read right now, never a stored one
+    $r = $el.Current.BoundingRectangle
+    $cx = [int]($r.X + $r.Width / 2); $cy = [int]($r.Y + $r.Height / 2)
+    Beat ('  no accessibility action on it; clicking its centre at ' + $cx + ',' + $cy)
+    if ($cx -gt 0 -and $cy -gt 0) { [DS]::Click($cx, $cy) }
+  }
+  $selected = $false
+  for ($k = 0; $k -lt 25; $k++) {
+    Start-Sleep -Seconds 2
+    if (Is-Selected (Find-El $target)) { $selected = $true; break }
+  }
+  Beat ('  the rail item itself says it is the selected page: ' + $selected)
   Start-Sleep -Seconds 8
   # The heavy pages take a long time to draw on a two-core runner and a click sits unprocessed while they do,
   # so the page is waited for rather than assumed: the reading only starts once the screen's own text changes.
