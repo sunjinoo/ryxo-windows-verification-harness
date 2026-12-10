@@ -695,13 +695,19 @@ if ($MarkerScan) {
   foreach ($jar in @(Get-ChildItem $appDir -Recurse -File -Filter '*.jar' -ErrorAction SilentlyContinue)) {
     Beat ('  scanning ' + $jar.Name + ' (' + $jar.Length + ' bytes) for marker and safe-mode strings')
     try {
-      $bytes = [System.IO.File]::ReadAllBytes($jar.FullName)
-      $txt = [System.Text.Encoding]::Latin1.GetString($bytes)
-      foreach ($pat in @('[A-Za-z0-9_.\-]{0,40}marker[A-Za-z0-9_.\-]{0,40}', 'safeMode[A-Za-z0-9_]{0,30}', 'safe-mode[A-Za-z0-9_.\-]{0,30}')) {
-        $hits = @([regex]::Matches($txt, $pat, 'IgnoreCase') | ForEach-Object { $_.Value } | Select-Object -Unique)
-        Beat ('    [' + $pat + '] ' + $hits.Count + ' distinct')
-        foreach ($h in ($hits | Select-Object -First 25)) { Beat ('      ' + $h) }
+      $found = @{}
+      $fs = [System.IO.File]::OpenRead($jar.FullName)
+      $buf = New-Object byte[] (8388608)
+      $n = 0
+      while (($n = $fs.Read($buf, 0, $buf.Length)) -gt 0) {
+        $txt = [System.Text.Encoding]::Latin1.GetString($buf, 0, $n)
+        foreach ($m in [regex]::Matches($txt, '[A-Za-z0-9_.\-]{0,40}marker[A-Za-z0-9_.\-]{0,40}', 'IgnoreCase')) { $found[$m.Value] = 1 }
+        foreach ($m in [regex]::Matches($txt, 'safeMode[A-Za-z0-9_]{0,30}', 'IgnoreCase')) { $found[$m.Value] = 1 }
+        foreach ($m in [regex]::Matches($txt, 'safe[-_.]mode[A-Za-z0-9_.\-]{0,30}', 'IgnoreCase')) { $found[$m.Value] = 1 }
       }
+      $fs.Close()
+      Beat ('    distinct marker and safe-mode strings: ' + $found.Count)
+      foreach ($h in ($found.Keys | Sort-Object | Select-Object -First 60)) { Beat ('      ' + $h) }
     } catch { Beat ('    the jar could not be read: ' + $_.Exception.Message) }
   }
   Beat 'done'
@@ -726,12 +732,21 @@ if ($ThemeChange -ne '') {
   $h0 = 'none'; if ($wp0 -and (Test-Path $wp0)) { $h0 = (Get-FileHash -Algorithm SHA256 -Path $wp0).Hash.Substring(0, 16) }
   Beat ('  the layer before the change: dock [' + $lw[0] + '] widgets [' + $lw[1] + '], wallpaper [' + $wp0 + '] hash ' + $h0)
   Start-Sleep -Seconds 6
+  Beat '  every named element the Themes page exposes right now, in reading order:'
+  $els0 = @(Get-MainElements)
+  Beat ('    elements: ' + $els0.Count)
+  foreach ($e in ($els0 | Sort-Object Y, X | Select-Object -First 60)) {
+    Beat ('    y=' + $e.Y + ' x=' + $e.X + ' ' + $e.W + 'x' + $e.H + ' [' + ($e.Type -replace 'ControlType\.', '') + '] ' + (Clean-Name $e.Name))
+  }
   $card = $null
-  for ($i = 0; $i -lt 40 -and ($null -eq $card); $i++) {
+  for ($i = 0; $i -lt 25 -and ($null -eq $card); $i++) {
     foreach ($e in @(Get-MainElements)) {
-      if ($e.Name -and ($e.Name -match ('^\s*' + [int]$target + '\.\s*(.+)$')) -and $e.Y -gt 60 -and (($e.Y + $e.H) -lt 700) -and $e.W -gt 40) { $card = $e; break }
+      if (-not $e.Name) { continue }
+      $nm = $e.Name.Trim()
+      $isCard = ($nm -match ('^' + [int]$target + '\.')) -or ($nm -match ('^' + [int]$target + '\b')) -or ($nm -match ('#' + [int]$target + '\b')) -or ($nm -match ('\b' + [int]$target + '\.\s'))
+      if ($isCard -and $e.Y -gt 60 -and (($e.Y + $e.H) -lt 700) -and $e.W -gt 40) { $card = $e; break }
     }
-    if ($null -eq $card) { [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 700 }
+    if ($null -eq $card) { [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 800 }
   }
   if ($null -eq $card) {
     Beat ('  the card for ' + $target + ' was not found in the grid, so no change was made')
