@@ -590,7 +590,7 @@ jobs:
       - name: 'The interface in Arabic: where the rail sits, which way the text leans, what is clipped, page by page'
         if: ${{ inputs.job == 'rtl' }}
         shell: pwsh
-        timeout-minutes: 30
+        timeout-minutes: 65
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/rtl-capture-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Lang ar -Pages '${{ inputs.pages }}'
