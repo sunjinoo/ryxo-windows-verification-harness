@@ -36,6 +36,7 @@ param(
   [switch]$MinimizeShot,
   [switch]$Autostart,
   [switch]$AiProbe,
+  [switch]$AssistantPage,
   [string]$HideAfter = '0',
   [switch]$TrayExit
 )
@@ -694,6 +695,65 @@ if ([int]$TraySwitch -gt 0) {
     foreach ($l in $smAll) { Beat ('    ' + $l) }
     Beat '  the log from the second start onwards, unedited:'
     foreach ($l in @(Get-Content $appLog -Tail 45)) { Beat ('    ' + $l) }
+  }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
+if ($AssistantPage) {
+  Beat 'AP0: open the assistant page inside the running app, with the desktop layer up, and capture what it really shows'
+  $key = '89'
+  if ($keyList.Count -gt 0) { $key = $keyList[0].Trim() }
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=' + $key
+  $argline = '"' + $cmd + '"'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $argline) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  window up ' + [bool]$aw + ' after ' + $t + ' s; pid(s) [' + ((App-Pids) -join ',') + ']')
+  Start-Sleep -Seconds 8
+  $lw = @(Layer-Windows)
+  Beat ('  the layer behind it: [' + $lw[0] + '] / [' + $lw[1] + ']')
+  $els = @(Get-MainElements)
+  Beat ('  elements on the page it opened with: ' + $els.Count)
+  $cands = @($els | Where-Object { $_.Name -and ($_.Name -match '(?i)^\s*(ai|assistant|ryxo ai|ai assistant|ai engine)') })
+  Beat ('  elements whose name starts with AI or Assistant: ' + $cands.Count)
+  foreach ($c in $cands) { Beat ('    [' + $c.Name + '] at ' + $c.X + ',' + $c.Y + ' ' + $c.W + 'x' + $c.H + ' [' + $c.Class + ']') }
+  $nav = @($els | Where-Object { $_.Class -like '*Button*' -and $_.Name -and ($_.Name -match '(?i)ai|assistant') })
+  Beat ('  buttons naming AI or assistant: ' + $nav.Count)
+  foreach ($n in $nav) { Beat ('    [' + $n.Name + '] at ' + $n.X + ',' + $n.Y + ' ' + $n.W + 'x' + $n.H) }
+  if ($nav.Count -eq 0) {
+    Beat '  no button on this page names AI or assistant, so there is nothing to open. The page list above is what exists.'
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Beat 'done'
+    return
+  }
+  $target = $nav[0]
+  $cx = $target.X + [int]($target.W / 2)
+  $cy = $target.Y + [int]($target.H / 2)
+  Beat ('  clicking [' + $target.Name + '] at ' + $cx + ',' + $cy)
+  $null = [DS]::Click($cx, $cy)
+  Start-Sleep -Seconds 5
+  $els2 = @(Get-MainElements)
+  Beat ('  elements after the click: ' + $els2.Count + '; the first 60 named ones:')
+  $shown = 0
+  foreach ($e in $els2) {
+    if (-not $e.Name) { continue }
+    if ($shown -ge 60) { break }
+    Beat ('    y=' + $e.Y + ' x=' + $e.X + ' ' + $e.W + 'x' + $e.H + ' [' + $e.Class + '] ' + $e.Name)
+    $shown++
+  }
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Seconds 1
+  $null = Shot ('assistant-page-' + $Edition)
+  Beat ('  captured assistant-page-' + $Edition + '.png with the layer [' + ((@(Layer-Windows))[0]) + '] behind the window')
+  Beat '  the app own lines about AI, the engine, the model and the badge:'
+  foreach ($pat in @('ai engine', 'llama', 'gguf', 'model', 'fallback', 'not linked', 'badge', 'assistant')) {
+    $hit = @()
+    if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') } | Select-Object -Last 4) }
+    Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
+    foreach ($l in $hit) { Beat ('      ' + $l) }
   }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   Beat 'done'
