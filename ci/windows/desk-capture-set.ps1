@@ -34,6 +34,7 @@ param(
   [string]$ThemeChange = '',
   [switch]$MarkerScan,
   [switch]$MinimizeShot,
+  [switch]$Autostart,
   [string]$HideAfter = '0',
   [switch]$TrayExit
 )
@@ -694,6 +695,134 @@ if ([int]$TraySwitch -gt 0) {
     foreach ($l in @(Get-Content $appLog -Tail 45)) { Beat ('    ' + $l) }
   }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
+if ($Autostart) {
+  Beat 'A0: the autostart path RYXO leaves on this machine, and the launch Windows would do at logon'
+  Beat ('  installed edition file says: ' + (Edition-File))
+  $found = @()
+  $keys = @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Run','HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce','HKLM:\Software\Microsoft\Windows\CurrentVersion\Run','HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce')
+  foreach ($k in $keys) {
+    if (-not (Test-Path $k)) { Beat ('  [' + $k + '] does not exist'); continue }
+    $props = Get-ItemProperty -Path $k
+    $names = @($props.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' })
+    Beat ('  [' + $k + '] ' + $names.Count + ' value(s)')
+    foreach ($n in $names) {
+      if (("$($n.Name) $($n.Value)") -notmatch 'Ryxo') { continue }
+      Beat ('    MATCH name [' + $n.Name + '] value [' + $n.Value + ']')
+      $found += [pscustomobject]@{ kind = 'run-key'; source = $k; name = $n.Name; command = [string]$n.Value }
+    }
+  }
+  foreach ($d in @((Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'), (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Startup'))) {
+    if (-not (Test-Path $d)) { Beat ('  startup folder ' + $d + ' does not exist'); continue }
+    $files = @(Get-ChildItem $d -File -ErrorAction SilentlyContinue)
+    Beat ('  startup folder ' + $d + ': ' + $files.Count + ' file(s)')
+    foreach ($f in $files) {
+      Beat ('    file [' + $f.Name + '] ' + $f.Length + ' bytes')
+      if ($f.Extension -eq '.lnk') {
+        try {
+          $sh = New-Object -ComObject WScript.Shell
+          $ln = $sh.CreateShortcut($f.FullName)
+          Beat ('      target [' + $ln.TargetPath + '] args [' + $ln.Arguments + '] wd [' + $ln.WorkingDirectory + ']')
+          $found += [pscustomobject]@{ kind = 'startup-shortcut'; source = $f.FullName; name = $f.Name; command = ('"' + $ln.TargetPath + '" ' + $ln.Arguments).Trim() }
+        } catch { Beat ('      could not read the shortcut: ' + $_.Exception.Message) }
+      }
+    }
+  }
+  try {
+    $tasks = @(Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskName -match 'Ryxo' -or (@($_.Actions) | Where-Object { ("$($_.Execute) $($_.Arguments)") -match 'Ryxo' }) })
+    Beat ('  scheduled tasks naming RYXO: ' + $tasks.Count)
+    foreach ($t in $tasks) {
+      Beat ('    task [' + $t.TaskPath + $t.TaskName + '] state [' + $t.State + ']')
+      foreach ($a in @($t.Actions)) {
+        Beat ('      execute [' + $a.Execute + '] args [' + $a.Arguments + '] wd [' + $a.WorkingDirectory + ']')
+        $found += [pscustomobject]@{ kind = 'scheduled-task'; source = ($t.TaskPath + $t.TaskName); name = $t.TaskName; command = ('"' + $a.Execute + '" ' + $a.Arguments).Trim() }
+      }
+      foreach ($tr in @($t.Triggers)) { Beat ('      trigger [' + $tr.CimClass.CimClassName + '] enabled [' + $tr.Enabled + ']') }
+    }
+  } catch { Beat ('  could not read scheduled tasks: ' + $_.Exception.Message) }
+  Beat ('  autostart entries found for RYXO: ' + $found.Count)
+  $primary = $null
+  foreach ($e in $found) {
+    if ($e.kind -eq 'scheduled-task') { continue }
+    if ($null -eq $primary) { $primary = $e }
+  }
+  if ($null -eq $primary -and $found.Count -gt 0) { $primary = $found[0] }
+  if ($null -eq $primary) {
+    Beat '  no autostart entry was found at all, so there is nothing to launch. That is the answer to the question.'
+    Beat 'done'
+    return
+  }
+  Beat ('  the entry that will be launched: kind [' + $primary.kind + '] name [' + $primary.name + '] command [' + $primary.command + ']')
+  $exe = ''
+  if ($primary.command -match '^\s*"([^"]+)"') { $exe = $matches[1] } elseif ($primary.command -match '^\s*(\S+)') { $exe = $matches[1] }
+  $exe = [Environment]::ExpandEnvironmentVariables($exe)
+  Beat ('  the program that entry names: [' + $exe + ']')
+  Beat ('  it exists: ' + (Test-Path $exe))
+  if (Test-Path $exe) {
+    $fi = Get-Item $exe
+    Beat ('  size ' + $fi.Length + ' bytes, last written ' + $fi.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss') + ', full path [' + $fi.FullName + ']')
+    Beat ('  is it under the installed folder: ' + ($fi.FullName -like (Join-Path $env:LOCALAPPDATA 'Ryxo*')) + ' (installed folder is ' + (Join-Path $env:LOCALAPPDATA 'Ryxo') + ')')
+    Beat ('  does the command mention a temp path: ' + ($primary.command -match '(?i)\\Temp\\|_temp|\\Downloads\\'))
+  }
+  foreach ($e in $found) {
+    $p = ''
+    if ($e.command -match '^\s*"([^"]+)"') { $p = $matches[1] } elseif ($e.command -match '^\s*(\S+)') { $p = $matches[1] }
+    $p = [Environment]::ExpandEnvironmentVariables($p)
+    Beat ('  path check for [' + $e.kind + ' ' + $e.name + ']: [' + $p + '] exists ' + (Test-Path $p))
+  }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Seconds 3
+  Beat ('  nothing of RYXO is running before the launch: pids [' + ((App-Pids) -join ',') + ']')
+  Beat '  A1: run that exact command line cold, the way the logon launch would, with no prior instance'
+  $env:JAVA_TOOL_OPTIONS = $null
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $primary.command) -WorkingDirectory (Split-Path $exe) -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  window up ' + [bool]$aw + ' after ' + $t + ' s; pid(s) [' + ((App-Pids) -join ',') + ']')
+  Start-Sleep -Seconds 6
+  $ap = App-Pids
+  Beat ('  process count after the launch: ' + @($ap).Count + ' pid(s) [' + ($ap -join ',') + ']')
+  foreach ($p in $ap) {
+    $pr = Get-Process -Id $p -ErrorAction SilentlyContinue
+    if ($pr) { Beat ('    pid ' + $p + ' [' + $pr.ProcessName + '] started ' + $pr.StartTime.ToString('HH:mm:ss') + ' main window title [' + $pr.MainWindowTitle + ']') }
+  }
+  $titles = @()
+  foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if (@($ap) -contains [int]$q[1]) { $titles += ('[' + $q[3] + '] ' + $q[4]) } }
+  Beat ('  every top level window of the launched process: ' + ($titles -join ' | '))
+  $th = 'unknown'
+  $sf = Join-Path $env:APPDATA ('Ryxo\settings-' + $Edition + '.json')
+  if (Test-Path $sf) { try { $th = (Get-Content $sf -Raw | ConvertFrom-Json).desktop.experience.theme } catch {} }
+  Beat ('  theme in the settings file after the launch: [' + $th + ']')
+  $lw = @(Layer-Windows)
+  Beat ('  the layer on screen: [' + $lw[0] + '] / [' + $lw[1] + ']')
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Seconds 1
+  $null = Shot ('autostart-' + $Edition)
+  Beat ('  captured autostart-' + $Edition + '.png')
+  Beat '  A2: run the same command line a second time, with the first instance already running'
+  $before = @(App-Pids)
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $primary.command) -WorkingDirectory (Split-Path $exe) -PassThru | Out-Null
+  Start-Sleep -Seconds 12
+  $after = @(App-Pids)
+  Beat ('  pids before the second launch [' + ($before -join ',') + '], after [' + ($after -join ',') + ']')
+  Beat ('  a second instance was created: ' + ($after.Count -gt $before.Count) + ' (before ' + $before.Count + ', after ' + $after.Count + ')')
+  $afterTitles = @()
+  foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ($after -contains [int]$q[1]) { $afterTitles += ('[' + $q[3] + '] ' + $q[4]) } }
+  Beat ('  windows after the second launch: ' + ($afterTitles -join ' | '))
+  $lw2 = @(Layer-Windows)
+  Beat ('  the layer after the second launch: [' + $lw2[0] + '] / [' + $lw2[1] + ']')
+  foreach ($pat in @('single instance', 'already running', 'focus', 'second instance', 'another copy')) {
+    $hit = @()
+    if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') } | Select-Object -Last 3) }
+    Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
+    foreach ($l in $hit) { Beat ('      ' + $l) }
+  }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat '  this measures the launch path Windows would take at logon. It is not a logon test and not a boot test.'
   Beat 'done'
   return
 }
