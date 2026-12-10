@@ -1030,6 +1030,98 @@ if (Has-Mode 'enginemix') {
   return
 }
 
+if (Has-Mode 'assistpage') {
+  Beat 'AP0: open the AI Assistant page the way a person would and photograph what is actually on it'
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1500
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  window up after ' + $t + ' s: ' + [bool]$aw)
+  if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
+  Start-Sleep -Seconds 10
+  $found = $null
+  for ($i = 0; $i -lt 10 -and (-not $found); $i++) {
+    foreach ($e in @(Get-MainElements)) {
+      if ($e.Name -and ($e.Name.Trim() -match '(?i)^ai assistant$') -and $e.Y -gt 40 -and $e.Y -lt 720) { $found = $e; break }
+    }
+    if (-not $found) { [DS]::WheelOne(120, 500, -1); Start-Sleep -Milliseconds 500 }
+  }
+  if ($found) {
+    Beat ('  the AI Assistant button is at ' + $found.X + ',' + $found.Y + ' (' + $found.W + 'x' + $found.H + ') after scrolling the rail; clicking it')
+    [DS]::Click($found.X + [int]($found.W / 2), $found.Y + [int]($found.H / 2))
+  } else { Beat '  the button never came on screen' }
+  Start-Sleep -Seconds 6
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Milliseconds 800
+  $null = Shot 'assist-after-click'
+  $els = @(Get-MainElements)
+  Beat ('  every named element on the window now (' + $els.Count + ' in total), no filter:')
+  foreach ($e in $els) {
+    if ($e.Name) { Beat ('    [' + ($e.Type -replace 'ControlType\.', '') + '] ' + (Clean-Name $e.Name) + ' at ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
+  }
+  $field = $els | Where-Object { $_.Type -match '(?i)Edit|Document|TextArea' -and $_.X -gt 250 } | Select-Object -First 1
+  if (-not $field) { $field = $els | Where-Object { $_.Type -match '(?i)Edit|Document|TextArea' } | Select-Object -First 1 }
+  if ($field) {
+    Beat ('  a field to type into: [' + ($field.Type -replace 'ControlType\.', '') + '] at ' + $field.X + ',' + $field.Y + ' ' + $field.W + 'x' + $field.H)
+    [DS]::Click($field.X + [int]($field.W / 2), $field.Y + [int]($field.H / 2))
+    Start-Sleep -Milliseconds 700
+    Add-Type -AssemblyName System.Windows.Forms
+    [System.Windows.Forms.SendKeys]::SendWait('What is this desktop for? One sentence.')
+    Start-Sleep -Milliseconds 700
+    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    Beat '  typed the question and pressed Enter; waiting 25 s'
+    Start-Sleep -Seconds 25
+    Hide-RunnerConsole
+    Dismiss-OSDialogs
+    Start-Sleep -Milliseconds 800
+    $null = Shot 'assist-answer'
+    Beat '  the text on the page after asking:'
+    foreach ($e in @(Get-MainElements)) {
+      if ($e.Name -and $e.Name.Trim().Length -gt 3) { Beat ('    [' + ($e.Type -replace 'ControlType\.', '') + '] ' + (Clean-Name $e.Name)) }
+    }
+  } else { Beat '  no field of any kind on the page after the click - nothing to type into' }
+  Beat '  the app log tail:'
+  if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog -Tail 25)) { Beat ('    ' + $l) } }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
+if (Has-Mode 'skinwin') {
+  Beat 'SW0: capture each app skin with the app window on screen, because a skin lives in the app window and not on the desktop layer'
+  $skinDir = Join-Path $appDir 'assets\skins'
+  $names = @()
+  if (Test-Path $skinDir) { $names = @(Get-ChildItem $skinDir -File | Where-Object { $_.Name -notlike 'lib-*' } | Sort-Object Name | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Name) }) }
+  Beat ('  skins to capture (' + $names.Count + '): ' + ($names -join ', '))
+  $first = $true
+  foreach ($nm in $names) {
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Start-Sleep -Milliseconds 1200
+    $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
+    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --skin=' + $nm + ' --nav=skins"')) -WorkingDirectory $appDir -PassThru | Out-Null
+    $aw = ''; $t = 0
+    while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+    if (-not $aw) { Beat ('  ' + $nm + ': no window after 70 s'); continue }
+    Start-Sleep -Seconds 7
+    Hide-RunnerConsole
+    Dismiss-OSDialogs
+    Start-Sleep -Milliseconds 700
+    $null = Shot ('skinwin-infinity-' + $nm)
+    $names2 = @(Get-MainElements | Where-Object { $_.Name -and $_.Name.Trim().Length -gt 2 } | ForEach-Object { (Clean-Name $_.Name) })
+    Beat ('  ' + $nm + ': window up, ' + $names2.Count + ' named elements; the first 18: ' + (($names2 | Select-Object -First 18) -join ' | '))
+    $hit = @()
+    if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' } | Select-Object -Last 2) }
+    foreach ($l in $hit) { Beat ('    ' + $l) }
+    $first = $false
+  }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if ($Flicker -or (Has-Mode 'flicker')) {
   Beat 'F0: five theme changes with the layer up, and what the screen shows at each moment'
   $from = '89'
