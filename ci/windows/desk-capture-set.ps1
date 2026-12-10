@@ -1395,7 +1395,7 @@ if (Has-Mode 'aifield2') {
     try { $p.Sp.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct); Start-Sleep -Milliseconds 1200; return $true }
     catch { Beat ('    the page scroll refused ' + $pct + ': ' + $_.Exception.Message); return $false }
   }
-  function Measure([string]$label) {
+  function Say-Geom([string]$label) {
     $b = Win-Box2
     if (-not $b) { Beat ('  ' + $label + ': no main window'); return }
     Beat ('  ' + $label + ': WINDOW x=' + $b.X + ' y=' + $b.Y + ' w=' + $b.W + ' h=' + $b.H + '; bottom edge y=' + ($b.Y + $b.H))
@@ -1427,28 +1427,28 @@ if (Has-Mode 'aifield2') {
 
   $null = Size-Window2 1280 752
   $null = Set-PageScroll 0
-  Measure 'window 1280x752, page at the top'
+  Say-Geom 'window 1280x752, page at the top'
   $null = Shot 'af2-752-top'
   $null = Set-PageScroll 100
-  Measure 'window 1280x752, page at the bottom'
+  Say-Geom 'window 1280x752, page at the bottom'
   $null = Shot 'af2-752-bottom'
 
   $null = Size-Window2 1280 600
-  Measure 'asked for 1280x600 (the window may refuse to go that small)'
+  Say-Geom 'asked for 1280x600 (the window may refuse to go that small)'
   $null = Shot 'af2-600'
   $null = Set-PageScroll 0
-  Measure 'window as small as it goes, page at the top'
+  Say-Geom 'window as small as it goes, page at the top'
   $null = Set-PageScroll 100
-  Measure 'window as small as it goes, page at the bottom'
+  Say-Geom 'window as small as it goes, page at the bottom'
   $null = Shot 'af2-small-bottom'
 
   $h = Get-MainWindowHwnd
   if ($h -ne 0) { $null = [DS]::ShowWin([long]$h, 3); Start-Sleep -Seconds 4 }
   $null = Set-PageScroll 0
-  Measure 'maximised, page at the top'
+  Say-Geom 'maximised, page at the top'
   $null = Shot 'af2-max-top'
   $null = Set-PageScroll 100
-  Measure 'maximised, page at the bottom'
+  Say-Geom 'maximised, page at the bottom'
   $null = Shot 'af2-max-bottom'
 
   if (Test-Path $appLog) { Copy-Item $appLog (Join-Path $OutDir 'ryxo-aifield2.log') -Force }
