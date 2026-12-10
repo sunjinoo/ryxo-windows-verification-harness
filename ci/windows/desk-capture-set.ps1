@@ -695,19 +695,26 @@ if ($MarkerScan) {
   foreach ($jar in @(Get-ChildItem $appDir -Recurse -File -Filter '*.jar' -ErrorAction SilentlyContinue)) {
     Beat ('  scanning ' + $jar.Name + ' (' + $jar.Length + ' bytes) for marker and safe-mode strings')
     try {
+      Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
       $found = @{}
-      $fs = [System.IO.File]::OpenRead($jar.FullName)
-      $buf = New-Object byte[] (8388608)
-      $n = 0
-      while (($n = $fs.Read($buf, 0, $buf.Length)) -gt 0) {
-        $txt = [System.Text.Encoding]::Latin1.GetString($buf, 0, $n)
-        foreach ($m in [regex]::Matches($txt, '[A-Za-z0-9_.\-]{0,40}marker[A-Za-z0-9_.\-]{0,40}', 'IgnoreCase')) { $found[$m.Value] = 1 }
-        foreach ($m in [regex]::Matches($txt, 'safeMode[A-Za-z0-9_]{0,30}', 'IgnoreCase')) { $found[$m.Value] = 1 }
-        foreach ($m in [regex]::Matches($txt, 'safe[-_.]mode[A-Za-z0-9_.\-]{0,30}', 'IgnoreCase')) { $found[$m.Value] = 1 }
+      $zip = [System.IO.Compression.ZipFile]::OpenRead($jar.FullName)
+      $scanned = 0
+      foreach ($entry in $zip.Entries) {
+        if ($entry.FullName -notmatch '\.(class|properties|json|txt|xml|conf|cfg)$') { continue }
+        if ($entry.Length -gt 4000000) { continue }
+        $scanned = $scanned + 1
+        try {
+          $sr = New-Object System.IO.StreamReader($entry.Open(), [System.Text.Encoding]::Latin1)
+          $txt = $sr.ReadToEnd(); $sr.Close()
+        } catch { continue }
+        foreach ($m in [regex]::Matches($txt, '[A-Za-z0-9_./\\-]{0,40}marker[A-Za-z0-9_./\\-]{0,40}', 'IgnoreCase')) { $found[$m.Value + '  <- ' + $entry.FullName] = 1 }
+        foreach ($m in [regex]::Matches($txt, 'safeMode[A-Za-z0-9_]{0,30}', 'IgnoreCase')) { $found[$m.Value + '  <- ' + $entry.FullName] = 1 }
+        foreach ($m in [regex]::Matches($txt, 'safe[-_. ]mode[A-Za-z0-9_. -]{0,40}', 'IgnoreCase')) { $found[$m.Value + '  <- ' + $entry.FullName] = 1 }
       }
-      $fs.Close()
+      $zip.Dispose()
+      Beat ('    entries scanned inside the jar: ' + $scanned)
       Beat ('    distinct marker and safe-mode strings: ' + $found.Count)
-      foreach ($h in ($found.Keys | Sort-Object | Select-Object -First 60)) { Beat ('      ' + $h) }
+      foreach ($h in ($found.Keys | Sort-Object | Select-Object -First 80)) { Beat ('      ' + $h) }
     } catch { Beat ('    the jar could not be read: ' + $_.Exception.Message) }
   }
   Beat 'done'
