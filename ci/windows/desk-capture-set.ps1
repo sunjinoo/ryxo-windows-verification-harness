@@ -1521,6 +1521,121 @@ public static void DragPath(int x1, int y1, int x2, int y2) {
   return
 }
 
+if (Has-Mode 'skincapture2') {
+  Beat 'SK3: sweep the Skins page upward from the bottom - at every scroll position read the numbered cards that are on screen, keep each one not yet kept, record the id the app logs, capture, then scroll three Page Downs; repeat until twenty are kept or the pane stops moving'
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1500
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
+  $cmd = Join-Path $appDir 'Ryxo.cmd'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=skins"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  window up after ' + $t + ' s: ' + [bool]$aw)
+  if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
+  Start-Sleep -Seconds 12
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Milliseconds 800
+  [DS]::Click(1235, 400)
+  Start-Sleep -Milliseconds 300
+  [DS]::KeyDown(0x23); Start-Sleep -Milliseconds 80; [DS]::KeyUp(0x23)
+  Start-Sleep -Seconds 2
+  Beat '  pressed End once, so the sweep starts at the bottom of the page'
+  $done = @{}
+  $map = @()
+  $names = @{}
+  $still = 0
+  for ($pass = 1; $pass -le 30; $pass++) {
+    $els = @(Get-MainElements)
+    foreach ($e in $els) {
+      if ($e.Name -and $e.Name -match '^\d{2}\s+\S' -and $e.X -gt 250) { $names[$e.Name.Trim().Substring(0,2)] = $e.Name.Trim() }
+    }
+    $labels = @($els | Where-Object { $_.Name -and $_.Name.Trim() -match '^\d{2}$' -and $_.X -gt 250 -and $_.Y -gt 130 -and $_.Y -lt 745 } | Sort-Object Y, X)
+    $keeps = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -eq 'Keep this skin' -and $_.Y -gt 40 -and ($_.Y + $_.H) -lt 780 })
+    Beat ('  pass ' + $pass + ': ' + $labels.Count + ' numbered card(s) on screen [' + (($labels | ForEach-Object { $_.Name }) -join ',') + '], ' + $keeps.Count + ' Keep button(s)')
+    $kept = 0
+    $pairs = @()
+    $usedLabels = @{}
+    foreach ($lab in ($labels | Sort-Object X)) {
+      $dupKey = $lab.Name + '@' + $lab.X
+      if ($usedLabels.ContainsKey($dupKey)) { continue }
+      $usedLabels[$dupKey] = 1
+      $band = @($keeps | Where-Object { $_.Y -ge ($lab.Y + 240) -and $_.Y -le ($lab.Y + 760) })
+      if ($band.Count -eq 0) { continue }
+      $rowLabels = @($labels | Where-Object { [math]::Abs($_.Y - $lab.Y) -lt 60 } | Sort-Object X)
+      $rowLabels = @($rowLabels | Group-Object X | ForEach-Object { $_.Group[0] } | Sort-Object X)
+      $idx = [array]::IndexOf(@($rowLabels | ForEach-Object { $_.X }), $lab.X)
+      $bandSorted = @($band | Sort-Object X)
+      if ($idx -lt 0 -or $idx -ge $bandSorted.Count) { continue }
+      $pairs += [pscustomobject]@{ lab = $lab; k = $bandSorted[$idx]; rowCount = $rowLabels.Count; bandCount = $bandSorted.Count }
+    }
+    foreach ($pr in $pairs) {
+      $lab = $pr.lab; $k = $pr.k
+      $n = [int]$lab.Name
+      if ($done.ContainsKey($n)) { continue }
+      $before = @(); if (Test-Path $appLog) { $before = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' }) }
+      Beat ('    card ' + $lab.Name + ' at ' + $lab.X + ',' + $lab.Y + ': clicking [Keep this skin] at ' + $k.X + ',' + $k.Y)
+      [DS]::Click($k.X + [int]($k.W / 2), $k.Y + [int]($k.H / 2))
+      Start-Sleep -Seconds 4
+      $after = @(); if (Test-Path $appLog) { $after = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' }) }
+      $newLine = ''
+      if ($after.Count -gt $before.Count) { $newLine = $after[-1] }
+      $slug = ''
+      if ($newLine -match 'application skin applied: (\S+)') { $slug = $Matches[1] }
+      Beat ('      log after the click: ' + $(if ($newLine) { $newLine } else { 'no new skin applied line' }))
+      if ($slug) {
+        $regN = @{ 'ryxo-nexus'=1; 'msi-overdrive'=2; 'obsidian-glass'=3; 'arctic-minimal'=4; 'cyberpunk-circuit'=5; 'aurora-flow'=6; 'graphite-pro'=7; 'royal-violet'=8; 'emerald-intelligence'=9; 'solar-flare'=10; 'midnight-terminal'=11; 'neo-blueprint'=12; 'soft-horizon'=13; 'quantum-interface'=14; 'titanium-edge'=15; 'retro-digital'=16; 'crimson-dominion'=17; 'oceanic-depth'=18; 'monochrome-studio'=19; 'holographic-infinity'=20 }
+        if ($regN.ContainsKey($slug)) {
+          if ($regN[$slug] -ne $n) { Beat ('      MISMATCH: card ' + $lab.Name + ' applied skin ' + $slug + ' which is number ' + $regN[$slug] + ' in the registry - not counted for this card') ; $slug = '' }
+          else { Beat ('      registry check: ' + $slug + ' is number ' + $regN[$slug] + ', which is this card') }
+        }
+      }
+      Hide-RunnerConsole
+      Dismiss-OSDialogs
+      Start-Sleep -Milliseconds 600
+      $null = Shot ('skincard-' + $lab.Name)
+      $done[$n] = 1
+      $map += [pscustomobject]@{ n = $n; label = $lab.Name; slug = $slug; ok = $(if ($slug) { 'applied' } else { 'no new line' }) }
+      $kept++
+      $els = @(Get-MainElements)
+      $keeps = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -eq 'Keep this skin' -and $_.Y -gt 40 -and ($_.Y + $_.H) -lt 780 })
+    }
+    if ($kept -eq 0 -and $labels.Count -eq 0) { $still++ } else { $still = 0 }
+    if ($still -ge 3) { Beat '  the pane stopped producing new cards; stopping the sweep'; break }
+    $els = @(Get-MainElements)
+    $lab0 = @($els | Where-Object { $_.Name -and $_.Name.Trim() -match '^\d{2}$' -and $_.X -gt 250 -and $_.Y -gt 130 -and $_.Y -lt 745 } | Sort-Object Y | Select-Object -First 1)
+    $y0 = $(if ($lab0) { $lab0.Y } else { -999 })
+    [DS]::Click(1235, 400)
+    Start-Sleep -Milliseconds 300
+    for ($q = 0; $q -lt 4; $q++) { [DS]::KeyDown(0x21); Start-Sleep -Milliseconds 60; [DS]::KeyUp(0x21); Start-Sleep -Milliseconds 220 }
+    Start-Sleep -Milliseconds 600
+    $els2 = @(Get-MainElements)
+    $lab1 = @($els2 | Where-Object { $_.Name -and $_.Name.Trim() -match '^\d{2}$' -and $_.X -gt 250 -and $_.Y -gt 130 -and $_.Y -lt 745 } | Sort-Object Y | Select-Object -First 1)
+    if ($lab0 -and $lab1 -and $lab1.Y -eq $y0) {
+      Beat ('    Page Down did not move the pane (top card still at y=' + $y0 + '); dragging the scrollbar thumb instead')
+      Add-Type -Namespace RyxoProof -Name WinDrag4 -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);
+public static void DragPath(int x1, int y1, int x2, int y2) {
+  SetCursorPos(x1, y1); System.Threading.Thread.Sleep(150);
+  mouse_event(0x0002, 0, 0, 0, System.IntPtr.Zero); System.Threading.Thread.Sleep(150);
+  for (int i = 1; i <= 10; i++) { SetCursorPos(x1 + (x2 - x1) * i / 10, y1 + (y2 - y1) * i / 10); System.Threading.Thread.Sleep(40); }
+  System.Threading.Thread.Sleep(150); mouse_event(0x0004, 0, 0, 0, System.IntPtr.Zero); System.Threading.Thread.Sleep(250);
+}
+'@ -ErrorAction SilentlyContinue
+      [RyxoProof.WinDrag4]::DragPath(1266, 250, 1266, 720)
+      Start-Sleep -Milliseconds 700
+    }
+  }
+  Beat '  the number, the label text and the skin id the app logged after keeping it:'
+  foreach ($m in ($map | Sort-Object n)) { Beat ('    ' + ('{0:d2}' -f $m.n) + ' name[' + $(if ($names.ContainsKey(('{0:d2}' -f $m.n))) { $names[('{0:d2}' -f $m.n)] } else { '' }) + '] applied[' + $m.slug + '] ' + $m.ok) }
+  Beat ('  kept and captured: ' + $map.Count + ' of 20; with an applied id: ' + @($map | Where-Object { $_.slug }).Count)
+  Beat ('  not kept: ' + ((1..20 | Where-Object { -not $done.ContainsKey($_) }) -join ','))
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if (Has-Mode 'autostartrun2') {
   Beat 'AR2: the javaw form of the autostart entry first, on a clean machine, with the memory readings around it, twice - then the launcher form for comparison'
   $cmd0 = Join-Path $appDir 'Ryxo.cmd'
