@@ -339,12 +339,19 @@ function Windows-All {
     if ($ap -contains [int]$q[1]) { $n++; Beat ('      hwnd ' + $q[0] + ' pid ' + $q[1] + ' class [' + $q[2] + '] title [' + $q[3] + '] rect ' + $q[4] + ' style ' + $q[5]) }
   }
   Beat ('    windows that belong to the app: ' + $n)
+  Beat '    every top level window on the machine whose title mentions Ryxo, dock, widget or layer'
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    if ($q[3] -match '(?i)ryxo|dock|widget|layer|desktop') { Beat ('      hwnd ' + $q[0] + ' pid ' + $q[1] + ' class [' + $q[2] + '] title [' + $q[3] + '] rect ' + $q[4] + ' style ' + $q[5]) }
+  }
 }
 function Find-Card([string]$key, [string]$name) {
-  for ($i = 0; $i -lt 80; $i++) {
+  for ($i = 0; $i -lt 60; $i++) { [DS]::WheelOne(700, 420, 1); Start-Sleep -Milliseconds 120 }
+  Start-Sleep -Seconds 2
+  for ($i = 0; $i -lt 120; $i++) {
     $els = @(Get-MainElements)
     foreach ($e in @($els | Where-Object { $_.Name -and ($_.Name -match ('^\s*' + $key + '\b') -or ($name -and $_.Name -match [regex]::Escape($name))) } | Sort-Object Y, X)) {
-      if ($e.Type -match 'Button|ToggleButton|Text|Label|Image' -and $e.Y -gt 60 -and ($e.Y + $e.H) -lt 745 -and $e.W -gt 30) { return $e }
+      if ($e.Type -match 'Button|ToggleButton|Text|Label|Image' -and $e.Y -gt 60 -and ($e.Y + $e.H) -lt 745 -and $e.W -gt 30) { Beat ('  card ' + $key + ' is on screen at ' + $e.X + ',' + $e.Y + ' after ' + $i + ' wheel steps'); return $e }
     }
     [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 800
   }
@@ -378,12 +385,17 @@ function Press-Theme([string]$key, [string]$name) {
   $els = @(Get-MainElements)
   Beat ('  the page after the press, first 40 named elements:')
   foreach ($e in @($els | Sort-Object Y, X | Select-Object -First 40)) { Beat ('    y=' + $e.Y + ' x=' + $e.X + ' ' + $e.W + 'x' + $e.H + ' ' + ($e.Type -replace 'ControlType\.', '') + ' [' + (Clean-Name $e.Name) + ']') }
-  $btn = $null
-  foreach ($n in @('Use this theme', 'Apply this theme', 'Use theme', 'Apply')) {
-    $btn = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -and ($_.Name.Trim() -eq $n) } | Sort-Object Y, X) | Select-Object -First 1
-    if ($btn) { Beat ('  the button on the page is [' + $n + '] ' + $btn.W + 'x' + $btn.H + ' at ' + $btn.X + ',' + $btn.Y); break }
+  $btn = $null; $btnName = ''
+  for ($k = 0; $k -lt 40 -and -not $btn; $k++) {
+    $els = @(Get-MainElements)
+    foreach ($n in @('Use this theme', 'Apply this theme', 'Use theme', 'Apply')) {
+      $cand = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -and ($_.Name.Trim() -eq $n) } | Sort-Object Y, X) | Select-Object -First 1
+      if ($cand -and $cand.Y -gt 60 -and ($cand.Y + $cand.H) -lt 740) { $btn = $cand; $btnName = $n; break }
+    }
+    if (-not $btn) { [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 800 }
   }
-  if (-not $btn) { Beat '  there is no use or apply button on the page'; return }
+  if ($btn) { Beat ('  the button on the page is [' + $btnName + '] ' + $btn.W + 'x' + $btn.H + ' at ' + $btn.X + ',' + $btn.Y + ', on screen after scrolling') }
+  if (-not $btn) { Beat '  there is no use or apply button inside the window after scrolling the page'; return }
   [DS]::Click($btn.X + [int]($btn.W / 2), $btn.Y + [int]($btn.H / 2))
   Start-Sleep -Seconds 12
   Beat '  the wallpaper after pressing it:'
