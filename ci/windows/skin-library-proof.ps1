@@ -526,7 +526,12 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
       $pct = [math]::Min(100, $pct + 3); $guard++
       if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct) } catch { }; Start-Sleep -Seconds 1 }
       $els2 = @(Get-Elements)
-      $btn = @($els2 | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Select-Object -First 1
+      # the card's own number is in the same column; its Apply button is the nearest one below it, not the first
+      # button in the column, because every card in that column shares the same x
+      $c2 = @($els2 | Where-Object { $_.Name -eq $n -and $_.W -le 24 -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 40 }) | Select-Object -First 1
+      if (-not $c2) { continue }
+      $b2 = @($els2 | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -gt $c2.Y -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Sort-Object Y | Select-Object -First 1
+      if ($b2) { $btn = $b2 }
     }
     if (-not $btn -or $btn.Y -lt $top -or ($btn.Y + $btn.H) -gt $bottom) {
       Beat ('  card ' + $n + ': its Apply button could not be brought inside the window (' + $left + ',' + $top + ' to ' + $right + ',' + $bottom + '); nothing was clicked')
