@@ -617,8 +617,27 @@ if ([int]$TraySwitch -gt 0) {
   } catch { Beat ('    the event log could not be read: ' + $_.Exception.Message) }
   Beat '  every top level window, titled or not, with pid and process name'
   foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); Beat ('    hwnd ' + $q[0] + ' pid ' + $q[1] + ' class [' + $q[2] + '] title [' + $q[3] + '] rect ' + $q[4]) }
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Seconds 1
   $null = Shot ('tray-switch-' + $k)
   Beat ('  captured tray-switch-' + $k + '.png')
+  Beat 'S0: start the app again after the clean exit, to read whether it comes up in safe mode'
+  $null = Start-Theme $k
+  $aw2 = ''; $t2 = 0
+  while ($t2 -lt 70 -and -not $aw2) { Start-Sleep -Seconds 1; $t2++; $aw2 = App-Window }
+  Beat ('  the app window is up again after ' + $t2 + ' s: ' + [bool]$aw2)
+  Start-Sleep -Seconds 8
+  $lw2 = @(Layer-Windows)
+  Beat ('  the layer on the second start: dock [' + $lw2[0] + '] widgets [' + $lw2[1] + '], wallpaper [' + (Wallpaper-Now) + ']')
+  if (Test-Path $appLog) {
+    $smAll = @(Get-Content $appLog | Where-Object { $_ -match '(?i)safe.?mode' })
+    Beat ('  safe mode lines in the whole log: ' + $smAll.Count)
+    foreach ($l in $smAll) { Beat ('    ' + $l) }
+    Beat '  the log from the second start onwards, unedited:'
+    foreach ($l in @(Get-Content $appLog -Tail 45)) { Beat ('    ' + $l) }
+  }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   Beat 'done'
   return
 }
