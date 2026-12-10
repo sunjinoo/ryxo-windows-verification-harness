@@ -1412,18 +1412,7 @@ if (Has-Mode 'skinids') {
 }
 
 if (Has-Mode 'skincapture') {
-  Beat 'SK1: walk the twenty numbered skins - match each number to the Keep button in its own column that is on screen, Page Down or Page Up to move the pane when it is not, keep it, read the applied id, capture'
-  Add-Type -Namespace RyxoProof -Name WinDrag3 -MemberDefinition @'
-[DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
-[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);
-public static void DragPath(int x1, int y1, int x2, int y2) {
-  SetCursorPos(x1, y1); System.Threading.Thread.Sleep(150);
-  mouse_event(0x0002, 0, 0, 0, System.IntPtr.Zero); System.Threading.Thread.Sleep(150);
-  int steps = 10;
-  for (int i = 1; i <= steps; i++) { SetCursorPos(x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps); System.Threading.Thread.Sleep(40); }
-  System.Threading.Thread.Sleep(150); mouse_event(0x0004, 0, 0, 0, System.IntPtr.Zero); System.Threading.Thread.Sleep(250);
-}
-'@ -ErrorAction SilentlyContinue
+  Beat 'SK2: sweep the Skins page - at every scroll position read the numbered cards that are on screen, keep each one not yet kept, record the id the app logs, capture, then scroll three Page Downs; repeat until twenty are kept or the pane stops moving'
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   Start-Sleep -Milliseconds 1500
   $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
@@ -1437,49 +1426,55 @@ public static void DragPath(int x1, int y1, int x2, int y2) {
   Hide-RunnerConsole
   Dismiss-OSDialogs
   Start-Sleep -Milliseconds 800
-  $all = @(Get-MainElements)
-  Beat ('  every named element on the Skins page as first shown (' + $all.Count + ' total)')
-  foreach ($e in $all) { if ($e.Name) { Beat ('    ' + $e.Type + ' [' + $e.Name + '] at ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) } }
+  $done = @{}
   $map = @()
-  for ($n = 1; $n -le 20; $n++) {
-    $clicked = $null; $lab = $null; $k = $null
-    for ($try = 0; $try -lt 24 -and -not $clicked; $try++) {
-      $els = @(Get-MainElements)
-      $lab = $els | Where-Object { $_.Name -and $_.Name.Trim() -eq ('{0:d2}' -f $n) -and $_.X -gt 250 } | Sort-Object X | Select-Object -First 1
-      if (-not $lab) { Beat ('    skin ' + $n + ': its number label is not in the tree at all'); break }
-      $keeps = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -eq 'Keep this skin' -and $_.Y -gt 40 -and ($_.Y + $_.H) -lt 780 })
-      $k = $keeps | Where-Object { [math]::Abs($_.X - $lab.X) -lt 240 -and $_.Y -ge ($lab.Y + 240) -and $_.Y -le ($lab.Y + 760) } | Sort-Object Y | Select-Object -First 1
-      if ($k) { $clicked = $k; break }
-      $keys = $(if ($lab.Y -lt 400) { 2 } else { 1 })
-      Beat ('    skin ' + $n + ': label at y=' + $lab.Y + ' and its own Keep button is not on screen; moving the pane (' + $(if ($keys -eq 1) { 'Page Down' } else { 'Page Up' }) + ')')
-      [DS]::Click(700, 400)
-      Start-Sleep -Milliseconds 250
-      for ($q = 0; $q -lt 10; $q++) {
-        $vk = $(if ($keys -eq 1) { 0x22 } else { 0x21 })
-        [DS]::KeyDown($vk); Start-Sleep -Milliseconds 60; [DS]::KeyUp($vk); Start-Sleep -Milliseconds 220
-      }
-      Start-Sleep -Milliseconds 600
+  $names = @{}
+  $still = 0
+  for ($pass = 1; $pass -le 30; $pass++) {
+    $els = @(Get-MainElements)
+    foreach ($e in $els) {
+      if ($e.Name -and $e.Name -match '^\d{2}\s+\S' -and $e.X -gt 250) { $names[$e.Name.Trim().Substring(0,2)] = $e.Name.Trim() }
     }
-    if (-not $clicked) { Beat ('  skin ' + $n + ': no Keep button reachable'); $map += [pscustomobject]@{ n = $n; label = ''; slug = ''; ok = 'NOT REACHED' }; continue }
-    $before = @(); if (Test-Path $appLog) { $before = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' }) }
-    Beat ('  skin ' + $n + ': label [' + $lab.Name + '] at ' + $lab.X + ',' + $lab.Y + '; clicking [Keep this skin] at ' + $k.X + ',' + $k.Y)
-    [DS]::Click($k.X + [int]($k.W / 2), $k.Y + [int]($k.H / 2))
-    Start-Sleep -Seconds 4
-    $after = @(); if (Test-Path $appLog) { $after = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' }) }
-    $newLine = ''
-    if ($after.Count -gt $before.Count) { $newLine = $after[-1] }
-    $slug = ''
-    if ($newLine -match 'application skin applied: (\S+)') { $slug = $Matches[1] }
-    Beat ('    log after the click: ' + $(if ($newLine) { $newLine } else { 'no new skin applied line' }))
-    Hide-RunnerConsole
-    Dismiss-OSDialogs
+    $labels = @($els | Where-Object { $_.Name -and $_.Name.Trim() -match '^\d{2}$' -and $_.X -gt 250 -and $_.Y -gt 130 -and $_.Y -lt 745 } | Sort-Object Y, X)
+    $keeps = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -eq 'Keep this skin' -and $_.Y -gt 40 -and ($_.Y + $_.H) -lt 780 })
+    Beat ('  pass ' + $pass + ': ' + $labels.Count + ' numbered card(s) on screen [' + (($labels | ForEach-Object { $_.Name }) -join ',') + '], ' + $keeps.Count + ' Keep button(s)')
+    $kept = 0
+    foreach ($lab in $labels) {
+      $n = [int]$lab.Name
+      if ($done.ContainsKey($n)) { continue }
+      $k = $keeps | Where-Object { [math]::Abs($_.X - $lab.X) -lt 240 -and $_.Y -ge ($lab.Y + 240) -and $_.Y -le ($lab.Y + 760) } | Sort-Object Y | Select-Object -First 1
+      if (-not $k) { Beat ('    card ' + $lab.Name + ' at ' + $lab.X + ',' + $lab.Y + ': its own Keep button is not on screen yet'); continue }
+      $before = @(); if (Test-Path $appLog) { $before = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' }) }
+      Beat ('    card ' + $lab.Name + ' at ' + $lab.X + ',' + $lab.Y + ': clicking [Keep this skin] at ' + $k.X + ',' + $k.Y)
+      [DS]::Click($k.X + [int]($k.W / 2), $k.Y + [int]($k.H / 2))
+      Start-Sleep -Seconds 4
+      $after = @(); if (Test-Path $appLog) { $after = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' }) }
+      $newLine = ''
+      if ($after.Count -gt $before.Count) { $newLine = $after[-1] }
+      $slug = ''
+      if ($newLine -match 'application skin applied: (\S+)') { $slug = $Matches[1] }
+      Beat ('      log after the click: ' + $(if ($newLine) { $newLine } else { 'no new skin applied line' }))
+      Hide-RunnerConsole
+      Dismiss-OSDialogs
+      Start-Sleep -Milliseconds 600
+      $null = Shot ('skincard-' + $lab.Name)
+      $done[$n] = 1
+      $map += [pscustomobject]@{ n = $n; label = $lab.Name; slug = $slug; ok = $(if ($slug) { 'applied' } else { 'no new line' }) }
+      $kept++
+      $els = @(Get-MainElements)
+      $keeps = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -eq 'Keep this skin' -and $_.Y -gt 40 -and ($_.Y + $_.H) -lt 780 })
+    }
+    if ($kept -eq 0 -and $labels.Count -eq 0) { $still++ } else { $still = 0 }
+    if ($still -ge 3) { Beat '  the pane stopped producing new cards; stopping the sweep'; break }
+    [DS]::Click(700, 400)
+    Start-Sleep -Milliseconds 250
+    for ($q = 0; $q -lt 3; $q++) { [DS]::KeyDown(0x22); Start-Sleep -Milliseconds 60; [DS]::KeyUp(0x22); Start-Sleep -Milliseconds 220 }
     Start-Sleep -Milliseconds 600
-    $null = Shot ('skincard-' + ('{0:d2}' -f $n))
-    $map += [pscustomobject]@{ n = $n; label = $lab.Name; slug = $slug; ok = $(if ($slug) { 'applied' } else { 'no new line' }) }
   }
-  Beat '  the number, the label and the skin id the app logged after keeping it:'
-  foreach ($m in $map) { Beat ('    ' + ('{0:d2}' -f $m.n) + ' label[' + $m.label + '] applied[' + $m.slug + '] ' + $m.ok) }
-  Beat ('  skins that produced a new applied line: ' + @($map | Where-Object { $_.slug }).Count + ' of 20')
+  Beat '  the number, the label text and the skin id the app logged after keeping it:'
+  foreach ($m in ($map | Sort-Object n)) { Beat ('    ' + ('{0:d2}' -f $m.n) + ' name[' + $(if ($names.ContainsKey(('{0:d2}' -f $m.n))) { $names[('{0:d2}' -f $m.n)] } else { '' }) + '] applied[' + $m.slug + '] ' + $m.ok) }
+  Beat ('  kept and captured: ' + $map.Count + ' of 20; with an applied id: ' + @($map | Where-Object { $_.slug }).Count)
+  Beat ('  not kept: ' + ((1..20 | Where-Object { -not $done.ContainsKey($_) }) -join ','))
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   Beat 'done'
   return
