@@ -1176,8 +1176,9 @@ if (Has-Mode 'aifield') {
 
   function Field-Pair {
     $els = @(Get-MainElements)
-    $f = $els | Where-Object { $_.Type -match '(?i)Edit|Document|TextArea' } | Sort-Object Y | Select-Object -First 1
-    if (-not $f) { $f = $els | Where-Object { $_.Name -and $_.Name.Trim() -match '(?i)^type a question' } | Select-Object -First 1 }
+    # the prompt field is the one that says so; failing that, the lowest editable box in the content area
+    $f = $els | Where-Object { $_.Name -and $_.Name.Trim() -match '(?i)^type a question' } | Select-Object -First 1
+    if (-not $f) { $f = $els | Where-Object { $_.Type -match '(?i)Edit|Document|TextArea' } | Sort-Object Y -Descending | Select-Object -First 1 }
     $s = $els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -match '(?i)^send$' } | Select-Object -First 1
     return @{ Field = $f; Send = $s }
   }
