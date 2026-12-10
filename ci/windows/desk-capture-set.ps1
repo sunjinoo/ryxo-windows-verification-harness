@@ -32,6 +32,7 @@ param(
   [string]$TraySwitch = '0',
   [switch]$SafeProbe,
   [string]$ThemeChange = '',
+  [switch]$MarkerScan,
   [switch]$TrayExit
 )
 $ErrorActionPreference = 'Continue'
@@ -677,6 +678,32 @@ if ([int]$TraySwitch -gt 0) {
     foreach ($l in @(Get-Content $appLog -Tail 45)) { Beat ('    ' + $l) }
   }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
+if ($MarkerScan) {
+  Beat 'M0: the files the app keeps, and every string in its jar that names a marker'
+  Beat ('  files under ' + $appDir + ':')
+  foreach ($f in @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName)) {
+    Beat ('    ' + $f.FullName.Substring($appDir.Length) + '  ' + $f.Length + ' bytes  ' + $f.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))
+  }
+  Beat ('  files under ' + $cfg + ':')
+  foreach ($f in @(Get-ChildItem $cfg -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName)) {
+    Beat ('    ' + $f.FullName.Substring($cfg.Length) + '  ' + $f.Length + ' bytes  ' + $f.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))
+  }
+  foreach ($jar in @(Get-ChildItem $appDir -Recurse -File -Filter '*.jar' -ErrorAction SilentlyContinue)) {
+    Beat ('  scanning ' + $jar.Name + ' (' + $jar.Length + ' bytes) for marker and safe-mode strings')
+    try {
+      $bytes = [System.IO.File]::ReadAllBytes($jar.FullName)
+      $txt = [System.Text.Encoding]::Latin1.GetString($bytes)
+      foreach ($pat in @('[A-Za-z0-9_.\-]{0,40}marker[A-Za-z0-9_.\-]{0,40}', 'safeMode[A-Za-z0-9_]{0,30}', 'safe-mode[A-Za-z0-9_.\-]{0,30}')) {
+        $hits = @([regex]::Matches($txt, $pat, 'IgnoreCase') | ForEach-Object { $_.Value } | Select-Object -Unique)
+        Beat ('    [' + $pat + '] ' + $hits.Count + ' distinct')
+        foreach ($h in ($hits | Select-Object -First 25)) { Beat ('      ' + $h) }
+      }
+    } catch { Beat ('    the jar could not be read: ' + $_.Exception.Message) }
+  }
   Beat 'done'
   return
 }

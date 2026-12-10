@@ -69,6 +69,10 @@ on:
         description: 'yes - read the settings safeMode flag across an unclean end and a clean tray exit'
         required: false
         default: 'no'
+      markerscan:
+        description: 'yes - list the files the app keeps and scan its jar for marker and safe-mode strings'
+        required: false
+        default: 'no'
       themechange:
         description: 'target theme key - launch with the first theme and change to this one from the grid'
         required: false
@@ -384,7 +388,7 @@ jobs:
         timeout-minutes: 55
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/desk-capture-set.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen 1280x800 -Shard '${{ inputs.shard }}' -Keys '${{ inputs.themes }}' -Watch:('${{ inputs.watch }}' -eq 'yes') -TrayExit:('${{ inputs.trayexit }}' -eq 'yes') -TraySwitch '${{ inputs.trayswitch }}' -SafeProbe:('${{ inputs.safeprobe }}' -eq 'yes') -ThemeChange '${{ inputs.themechange }}'
+          ./ci/windows/desk-capture-set.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen 1280x800 -Shard '${{ inputs.shard }}' -Keys '${{ inputs.themes }}' -Watch:('${{ inputs.watch }}' -eq 'yes') -TrayExit:('${{ inputs.trayexit }}' -eq 'yes') -TraySwitch '${{ inputs.trayswitch }}' -SafeProbe:('${{ inputs.safeprobe }}' -eq 'yes') -ThemeChange '${{ inputs.themechange }}' -MarkerScan:('${{ inputs.markerscan }}' -eq 'yes')
 
       - name: 'The click path to a theme detail, and everything the Theme Studio page holds'
         if: ${{ inputs.job == 'clickpath' }}
