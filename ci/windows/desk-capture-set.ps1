@@ -1466,9 +1466,9 @@ if (Has-Mode 'skincapture') {
 
 if (Has-Mode 'autostarttoggle') {
   Beat 'AT0: baseline after a first run, then turn the autostart control on from the app Settings page'
-  $res = Install-Package
-  Beat ('  installed=' + $res.installed + ' seconds=' + $res.seconds + ' exit=' + $res.exit + ' app=' + $appDir)
-  if (-not $res.installed) { Beat 'done'; return }
+  $cmd0 = Join-Path $appDir 'Ryxo.cmd'
+  Beat ('  app folder: ' + $appDir + ' launcher present: ' + (Test-Path $cmd0))
+  if (-not (Test-Path $cmd0)) { Beat '  the step before this one did not install the package; stopping'; Beat 'done'; return }
   $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
   $cmd = Join-Path $appDir 'Ryxo.cmd'
   Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
@@ -1517,6 +1517,14 @@ if (Has-Mode 'autostarttoggle') {
     if (Test-Path $settingsPath) { foreach ($l in (Get-Content $settingsPath | Where-Object { $_ -match 'autostart' })) { Beat ('    settings after: ' + $l.Trim()) } }
     Read-All 'AFTER'
   }
+  if (Test-Path $appLog) {
+    $all = @(Get-Content $appLog)
+    Beat ('  the app log in full: ' + $appLog + ' (' + $all.Count + ' lines)')
+    foreach ($l in $all) { Beat ('    LOG ' + $l) }
+    $copy = Join-Path $OutDir 'ryxo-autostart.log'
+    Copy-Item $appLog $copy -Force
+    Beat ('  copied the whole log to ' + $copy)
+  } else { Beat ('  there is no app log at ' + $appLog) }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   Beat 'done'
   return
