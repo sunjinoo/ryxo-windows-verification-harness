@@ -13,8 +13,10 @@ One case per invocation, so each gets a clean machine and its own copy of the pa
   otherkey      the record's key and signature both replaced by a freshly generated Ed25519 pair: the record verifies
                 against its own key but that key is not the pinned one, so it must be refused
   badsig        one character of the signature changed: it must fail
-  algmismatch   an algorithm claim added to the record, which names no algorithm field of its own: whatever the app
-                does with it is reported as a reading, not scored
+  algclaim      an "algorithm":"rsa-sha256" claim added to the record, key and signature untouched: the app derives the
+                algorithm from the key it finds, so this must still verify as Ed25519 and be trusted
+  rsakey        the record's key replaced by an RSA SubjectPublicKeyInfo and the signature by an RSA signature over the
+                same canonical body, everything else valid: the app must refuse it, proving RSA is no fallback
   missing       the record removed: it must be refused as no record, exit 2
   engine        one byte appended to lib\ryxo.jar, so the running jar no longer hashes to the record's jar_sha256:
                 the app's engine lines and its refusal are the evidence
@@ -31,7 +33,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Root,          # the extracted package, exactly as the artifact carried it
   [string]$Edition = 'infinity',
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
-  [ValidateSet('none', 'modified', 'otherkey', 'badsig', 'algmismatch', 'missing', 'engine')]
+  [ValidateSet('none', 'modified', 'otherkey', 'badsig', 'algclaim', 'rsakey', 'missing', 'engine')]
   [string]$Tamper = 'none',
   [string]$Source = ''                                   # provenance label: repository, run id, artifact name, case
 )
@@ -154,7 +156,7 @@ if ($Tamper -eq 'engine') {
   }
 }
 
-if ($Tamper -eq 'modified' -or $Tamper -eq 'badsig' -or $Tamper -eq 'algmismatch') {
+if ($Tamper -eq 'modified' -or $Tamper -eq 'badsig' -or $Tamper -eq 'algclaim') {
   if (-not $rec) {
     Beat '  no record to tamper with, so this case cannot show anything'
   } else {
@@ -181,10 +183,10 @@ if ($Tamper -eq 'modified' -or $Tamper -eq 'badsig' -or $Tamper -eq 'algmismatch
         Beat ('  changed one character of [signature] at position ' + $mid + ': [' + $c + '] -> [' + $repl + '], length unchanged at ' + $s.Length)
       } else { Beat '  the signature field is too short to alter; this case cannot show anything' }
     }
-    if ($Tamper -eq 'algmismatch') {
+    if ($Tamper -eq 'algclaim') {
       $j | Add-Member -NotePropertyName 'algorithm' -NotePropertyValue 'rsa-sha256' -Force
-      Beat '  the record format names no algorithm field, so an algorithm claim was added: [algorithm] = rsa-sha256, signature untouched'
-      Beat '  this case measures whether the app refuses an algorithm claim it cannot have made, or ignores it'
+      Beat '  added an algorithm claim the format has no field for: [algorithm] = rsa-sha256; key and signature untouched'
+      Beat '  the accepted answer is that the app ignores it as an unknown field and verifies Ed25519 from the key it finds'
     }
 
     ($j | ConvertTo-Json -Depth 12) | Set-Content -Path $rec -Encoding utf8
@@ -220,6 +222,38 @@ print('NEWKEY_der_b64=' + j['publicKey'])
     Beat '  generating an Ed25519 key this build never pinned and re-signing the exact signed body with it'
     $out = & python $pyPath $rec 2>&1
     $out | ForEach-Object { Beat ('    ' + $_) }
+    Beat ('  the record now: ' + (Get-Item $rec).Length + ' bytes, sha256 ' + (Sha256 $rec))
+    Show-Record $rec
+  }
+}
+
+if ($Tamper -eq 'rsakey') {
+  if (-not $rec) {
+    Beat '  no record to re-key, so this case cannot show anything'
+  } else {
+    # A real RSA key and a real RSA signature over the same canonical body, so nothing about this record is malformed:
+    # it is simply not Ed25519, and the app must not fall back to it.
+    $py2 = @'
+import json, sys, base64
+from cryptography.hazmat.primitives.asymmetric import rsa, padding
+from cryptography.hazmat.primitives import hashes, serialization
+rec = sys.argv[1]
+j = json.load(open(rec, encoding='utf-8'))
+body = json.dumps({k: j[k] for k in ['product','edition','version','source_commit','jar_sha256']}, separators=(',',':'))
+key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+sig = key.sign(body.encode('utf-8'), padding.PKCS1v15(), hashes.SHA256())
+der = key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+j['publicKey'] = base64.b64encode(der).decode()
+j['signature'] = base64.b64encode(sig).decode()
+json.dump(j, open(rec, 'w', encoding='utf-8'), indent=2)
+print('SIGNED body=' + body)
+print('RSAKEY der_b64_len=' + str(len(j['publicKey'])) + ' signature_b64_len=' + str(len(j['signature'])))
+'@
+    $py2Path = Join-Path $OutDir 'rsakey.py'
+    Set-Content -Path $py2Path -Value $py2 -Encoding utf8
+    Beat '  generating an RSA 2048 key, signing the same canonical body with RSA PKCS#1 v1.5 and SHA-256, and putting that key and signature in the record'
+    $out2 = & python $py2Path $rec 2>&1
+    $out2 | ForEach-Object { Beat ('    ' + $_) }
     Beat ('  the record now: ' + (Get-Item $rec).Length + ' bytes, sha256 ' + (Sha256 $rec))
     Show-Record $rec
   }
@@ -348,12 +382,20 @@ switch ($Tamper) {
     if ($checkExit -eq 2) { $verdict = 'exit code 2, no record: the app refused as it said it would' }
     else { $verdict = 'exit code ' + $checkExit + ', not the documented 2 for no record' }
   }
+  'algclaim' {
+    if ($checkExit -eq 0 -and $check['record trusted'] -eq 'true' -and $check['signature verified'] -eq 'true') {
+      $verdict = 'the app ignored the unknown algorithm claim and verified Ed25519 from the key: the accepted answer'
+    } else {
+      $verdict = 'the app did not verify this record (exit ' + $checkExit + '); reported as it happened, not scored'
+      if ($refusal) { $verdict = $verdict + '; it said: ' + $refusal }
+    }
+  }
   default {
     if ($checkExit -eq 1) { $verdict = 'exit code 1, refused' } else { $verdict = 'exit code ' + $checkExit + ', not the documented 1 for a refusal' }
     if ($refusal) { $verdict = $verdict + '; the refusal sentence: ' + $refusal }
   }
 }
-if ($Tamper -ne 'none' -and $Tamper -ne 'missing' -and $Tamper -ne 'algmismatch' -and $checkExit -eq 0) {
+if ($Tamper -ne 'none' -and $Tamper -ne 'missing' -and $Tamper -ne 'algclaim' -and $checkExit -eq 0) {
   $verdict = 'the app exited 0 and did not refuse this case; that is a finding, not a pass'
 }
 Beat ('4: ' + $verdict)

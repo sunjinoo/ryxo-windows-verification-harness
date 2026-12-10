@@ -363,7 +363,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $spec = '${{ inputs.trust_package }}'.Trim()
           python -m pip install --quiet --disable-pip-version-check cryptography
-          $cases = @('none', 'modified', 'otherkey', 'badsig', 'algmismatch', 'missing')
+          $cases = @('none', 'modified', 'otherkey', 'badsig', 'algclaim', 'rsakey', 'missing')
           if ('${{ inputs.edition }}' -eq 'infinity') { $cases += 'engine' }
           foreach ($c in $cases) {
             $work = Join-Path $env:RUNNER_TEMP ('case-' + $c)
