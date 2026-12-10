@@ -914,6 +914,75 @@ if ($AssistantPage -or (Has-Mode 'assistantpage')) {
   return
 }
 
+if (Has-Mode 'enginecontrol') {
+  Beat 'EC0: control experiment - the untouched upstream llama.cpp build, run on this same machine with the model from our install'
+  $ctlUrl = 'https://github.com/ggml-org/llama.cpp/releases/download/b13132/llama-b13132-bin-win-cpu-x64.zip'
+  $ctlSha = 'a6e7c6fc3473e09dd2af53cb6a1ee5db97278afa27e8e423d88098e698819938'
+  $ctlZip = Join-Path $env:RUNNER_TEMP 'llama-ctl.zip'
+  $ctlDir = Join-Path $env:RUNNER_TEMP 'llama-ctl'
+  try {
+    Invoke-WebRequest -Uri $ctlUrl -OutFile $ctlZip -UseBasicParsing -TimeoutSec 300
+    $h = (Get-FileHash $ctlZip -Algorithm SHA256).Hash.ToLower()
+    Beat ('  downloaded the upstream build: ' + (Get-Item $ctlZip).Length + ' bytes, sha256 ' + $h)
+    Beat ('  that digest matches the one I was given: ' + ($h -eq $ctlSha))
+  } catch { Beat ('  the upstream build could not be downloaded: ' + $_.Exception.Message) }
+  if (Test-Path $ctlZip) {
+    try { Expand-Archive -Path $ctlZip -DestinationPath $ctlDir -Force } catch { Beat ('  unzip failed: ' + $_.Exception.Message) }
+    $ctlExe = @(Get-ChildItem $ctlDir -Recurse -Filter 'llama-cli.exe' -ErrorAction SilentlyContinue) | Select-Object -First 1
+    Beat ('  upstream llama-cli.exe: ' + $(if ($ctlExe) { $ctlExe.FullName + ' (' + $ctlExe.Length + ' bytes)' } else { 'not found in the archive' }))
+    $ctlRoot = $ctlDir
+    $ctlNames = @(Get-ChildItem $ctlRoot -Recurse -File | ForEach-Object { $_.Name })
+    Beat ('  the upstream archive ships ' + $ctlNames.Count + ' files in total')
+    $ctlTop = @(Get-ChildItem $ctlRoot -Recurse -File | Where-Object { $_.DirectoryName -eq $ctlRoot } | ForEach-Object { $_.Name })
+    Beat ('  in its top folder (' + $ctlTop.Count + '): ' + ($ctlTop -join ', '))
+    $ourNames = @()
+    if (Test-Path $binPath) { $ourNames = @(Get-ChildItem $binPath -File | ForEach-Object { $_.Name }) }
+    Beat ('  our ai\engine\bin (' + $ourNames.Count + '): ' + ($ourNames -join ', '))
+    $onlyUp = @($ctlNames | Where-Object { $ourNames -notcontains $_ } | Sort-Object -Unique)
+    $onlyOurs = @($ourNames | Where-Object { $ctlNames -notcontains $_ } | Sort-Object -Unique)
+    Beat ('  shipped upstream, absent from our bin (' + $onlyUp.Count + '): ' + ($onlyUp -join ', '))
+    Beat ('  in our bin, not in the upstream archive (' + $onlyOurs.Count + '): ' + ($onlyOurs -join ', '))
+    foreach ($need in @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'concrt140.dll', 'vcomp140.dll', 'libomp.dll')) {
+      $inUp = $ctlNames -contains $need
+      $inOurs = $ourNames -contains $need
+      $inRuntime = Test-Path (Join-Path $appDir ('runtime\bin\' + $need))
+      $inSys = Test-Path (Join-Path $env:SystemRoot ('System32\' + $need))
+      Beat ('    ' + $need + ': upstream ' + $inUp + ', our engine bin ' + $inOurs + ', our runtime\bin ' + $inRuntime + ', System32 ' + $inSys)
+    }
+    $model = $null
+    $aiDir = Join-Path $appDir 'ai\engine'
+    if (Test-Path $aiDir) { $model = @(Get-ChildItem $aiDir -Recurse -Filter '*.gguf' -ErrorAction SilentlyContinue) | Sort-Object Length -Descending | Select-Object -First 1 }
+    if (-not $model) { Beat '  no .gguf model in the install, so the control run cannot be made'; }
+    else {
+      Beat ('  model for both runs: ' + $model.FullName + ' (' + $model.Length + ' bytes)')
+      function Run-Engine([string]$exe, [string]$wd, [string]$tag) {
+        $o = Join-Path $env:RUNNER_TEMP ($tag + '-out.txt')
+        $e = Join-Path $env:RUNNER_TEMP ($tag + '-err.txt')
+        $swx = [Diagnostics.Stopwatch]::StartNew()
+        $p = Start-Process -FilePath $exe -ArgumentList @('-m', ('"' + $model.FullName + '"'), '-p', '"What is this desktop for?"', '-n', '24', '--no-warmup', '-no-cnv') -WorkingDirectory $wd -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -ErrorAction SilentlyContinue
+        $fin = $p.WaitForExit(180000)
+        $swx.Stop()
+        $code = 'still running'
+        if ($fin) { $code = $p.ExitCode }
+        Beat ('    ' + $tag + ': exited ' + $fin + ' after ' + [int]$swx.Elapsed.TotalMilliseconds + ' ms, exit code ' + $code)
+        if (-not $fin) { & taskkill /f /pid $p.Id 2>&1 | Out-Null }
+        $so = @(); if (Test-Path $o) { $so = @(Get-Content $o -ErrorAction SilentlyContinue) }
+        $se = @(); if (Test-Path $e) { $se = @(Get-Content $e -ErrorAction SilentlyContinue) }
+        Beat ('    ' + $tag + ': ' + $so.Count + ' line(s) of output, ' + $se.Count + ' line(s) of error')
+        foreach ($l in ($so | Select-Object -Last 12)) { Beat ('      out| ' + $l) }
+        foreach ($l in ($se | Select-Object -Last 12)) { Beat ('      err| ' + $l) }
+      }
+      if ($ctlExe) { Run-Engine $ctlExe.FullName $ctlRoot 'upstream' }
+      $ourExe = Join-Path $binPath 'llama-cli.exe'
+      if (Test-Path $ourExe) { Run-Engine $ourExe $binPath 'ourbin' }
+      Beat '  the upstream build and ours, run the same way with the same model, above - one line each'
+    }
+  }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if ($Flicker -or (Has-Mode 'flicker')) {
   Beat 'F0: five theme changes with the layer up, and what the screen shows at each moment'
   $from = '89'
@@ -951,17 +1020,43 @@ if ($Flicker -or (Has-Mode 'flicker')) {
     $t0 = Get-Date
     $inv = Invoke-Element -regex ('^\s*' + [int]$target + '\.')
     if (-not $inv) { Beat ('  rep ' + $rep + ': the card for ' + $target + ' could not be found or invoked'); $rep++; continue }
-    $off = @()
-    $null = Shot ('flicker-r' + $rep + '-f0'); $off += [math]::Round(((Get-Date) - $t0).TotalMilliseconds)
-    $null = Shot ('flicker-r' + $rep + '-f1'); $off += [math]::Round(((Get-Date) - $t0).TotalMilliseconds)
-    Start-Sleep -Milliseconds 120
-    $null = Shot ('flicker-r' + $rep + '-f2'); $off += [math]::Round(((Get-Date) - $t0).TotalMilliseconds)
-    Start-Sleep -Milliseconds 250
-    $null = Shot ('flicker-r' + $rep + '-f3'); $off += [math]::Round(((Get-Date) - $t0).TotalMilliseconds)
+    $states = @()
+    $sampleCount = 0
+    $gaps = @()
+    $prevH = ''
+    $prevMs = 0
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $stripW = 600; $stripH = 60; $stripX = 200; $stripY = 690
+    while ($sw.ElapsedMilliseconds -lt 2500) {
+      $msNow = [int]$sw.ElapsedMilliseconds
+      $bmp = New-Object System.Drawing.Bitmap $stripW, $stripH
+      $g = [System.Drawing.Graphics]::FromImage($bmp)
+      $g.CopyFromScreen($stripX, $stripY, 0, 0, (New-Object System.Drawing.Size $stripW, $stripH))
+      $g.Dispose()
+      $msS = New-Object System.IO.MemoryStream
+      $bmp.Save($msS, [System.Drawing.Imaging.ImageFormat]::Bmp)
+      $bytes = $msS.ToArray(); $msS.Dispose()
+      $hsh = [BitConverter]::ToString(([System.Security.Cryptography.SHA1]::Create()).ComputeHash($bytes)).Replace('-', '').Substring(0, 10)
+      if ($sampleCount -gt 0) { $gaps += ($msNow - $prevMs) }
+      $sampleCount++
+      $prevMs = $msNow
+      if ($hsh -ne $prevH) {
+        $nm = 'flicker-r' + $rep + '-t' + $msNow
+        $bmp.Save((Join-Path $OutDir ($nm + '.png')), [System.Drawing.Imaging.ImageFormat]::Png) | Out-Null
+        $states += [pscustomobject]@{ ms = $msNow; h = $hsh; shot = $nm }
+        $prevH = $hsh
+      }
+      $bmp.Dispose()
+    }
+    $sw.Stop()
+    $med = 0
+    if ($gaps.Count -gt 0) { $sg = @($gaps | Sort-Object); $med = $sg[[int]($sg.Count / 2)] }
+    Beat ('  rep ' + $rep + ': [' + $inv + '] - ' + $sampleCount + ' pixel samples of a ' + $stripW + 'x' + $stripH + ' strip at ' + $stripX + ',' + $stripY + ' over ' + $sw.ElapsedMilliseconds + ' ms, median gap ' + $med + ' ms')
+    Beat ('    distinct screen states in that window: ' + $states.Count)
+    foreach ($st in $states) { Beat ('      first seen at ' + $st.ms + ' ms: state ' + $st.h + ' (' + $st.shot + '.png)') }
     $lwAfter = @(Layer-Windows)
     $wp = Wallpaper-Now
     $h = 'none'; if ($wp -and (Test-Path $wp)) { $h = (Get-FileHash -Algorithm SHA256 -Path $wp).Hash.Substring(0, 16) }
-    Beat ('  rep ' + $rep + ': changed to [' + $inv + ']; frames at ' + ($off -join ', ') + ' ms after the invoke')
     Beat ('    dock before [' + $lwBefore[0] + '] after [' + $lwAfter[0] + ']; wallpaper hash ' + $h + '; dock windows now ' + (Dock-Count))
     $rep++
     Start-Sleep -Seconds 8
