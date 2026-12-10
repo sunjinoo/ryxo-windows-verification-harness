@@ -103,6 +103,8 @@ public static class DS {
   public static bool CloseWin(long h) { return PostMessageW(new IntPtr(h), 0x0010, IntPtr.Zero, IntPtr.Zero); }
   public static bool ShowWin(long h, int c) { return ShowWindow(new IntPtr(h), c); }
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibraryW(string path);
+  [DllImport("kernel32.dll")] public static extern uint GetLastError();
   public static void KeyDown(byte vk) { keybd_event(vk, 0, 0, IntPtr.Zero); }
   public static void KeyUp(byte vk) { keybd_event(vk, 0, 2, IntPtr.Zero); }
   public static long Find(string cls) { return FindWindowW(cls, null).ToInt64(); }
@@ -1194,7 +1196,20 @@ if ($AiProbe -or (Has-Mode 'aiprobe')) {
   } else {
     Beat '  no engine and model pair to run on this edition, so nothing was run. That is the answer for this edition.'
   }
-  Beat '  AI1c: which runtime modules are present, and what Windows said when the engine failed'
+  Beat '  AI1c: load every module in ai\engine\bin by hand, so the one that cannot load is named'
+  $binPath = Join-Path $appDir 'ai\engine\bin'
+  if (Test-Path $binPath) {
+    foreach ($d in @(Get-ChildItem $binPath -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.dll', '.exe') })) {
+      $h = [DS]::LoadLibraryW($d.FullName)
+      if ($h -eq [IntPtr]::Zero) {
+        $code = [DS]::GetLastError()
+        $msg = ''
+        try { $msg = (New-Object System.ComponentModel.Win32Exception([int]$code)).Message } catch { }
+        Beat ('    FAILED to load ' + $d.Name + ': error ' + $code + ' (' + $msg + ')')
+      } else { Beat ('    loaded ' + $d.Name) }
+    }
+  } else { Beat ('    ' + $binPath + ' does not exist') }
+  Beat '  AI1d: which runtime modules are present, and what Windows said when the engine failed'
   $dirs = @((Join-Path $appDir 'ai\engine\bin'), (Join-Path $appDir 'runtime\bin'), (Join-Path $appDir 'bin'), $env:SystemRoot + '\System32')
   foreach ($d in $dirs) {
     if (-not (Test-Path $d)) { Beat ('    ' + $d + ' does not exist'); continue }
