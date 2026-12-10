@@ -433,20 +433,20 @@ if ($Shard -ne '') {
     's4' = @(181..240)
     's5' = @(241..300)
   }
-  if ($map.ContainsKey($Shard)) { $keys = @($map[$Shard] | ForEach-Object { [string]$_ }) } else { $keys = @() }
-  Beat ('C0: shard [' + $Shard + '] read inside the script as ' + $keys.Count + ' key(s): ' + ($keys -join ' '))
-  if ($keys.Count -eq 0) { Beat '  that shard name is not defined in this script, so nothing was launched'; Beat 'done'; return }
+  if ($map.ContainsKey($Shard)) { $keyList = @($map[$Shard] | ForEach-Object { [string]$_ }) } else { $keyList = @() }
+  Beat ('C0: shard [' + $Shard + '] read inside the script as ' + $keyList.Count + ' key(s): ' + ($keyList -join ' '))
+  if ($keyList.Count -eq 0) { Beat '  that shard name is not defined in this script, so nothing was launched'; Beat 'done'; return }
   $raw = ''
 } else {
 $raw = [string]$Keys
-$keys = @()
+$keyList = @()
 $seps = [char[]]@(',', ';', ' ', "`t", "`r", "`n")
-foreach ($part in $raw.Split($seps, [System.StringSplitOptions]::RemoveEmptyEntries)) { $t = $part.Trim(); if ($t -ne '') { $keys = $keys + $t } }
-Beat ('C0: the key list arrived as [' + $raw + '] (' + $raw.Length + ' characters), read as ' + $keys.Count + ' key(s): ' + ($keys -join ' | '))
+foreach ($part in $raw.Split($seps, [System.StringSplitOptions]::RemoveEmptyEntries)) { $t = $part.Trim(); if ($t -ne '') { $keyList = $keyList + $t } }
+Beat ('C0: the key list arrived as [' + $raw + '] (' + $raw.Length + ' characters), read as ' + $keyList.Count + ' key(s): ' + ($keyList -join ' | '))
 }
 Beat ('  the Windows wallpaper before anything starts: [' + (Wallpaper-Now) + ']')
 $records = @()
-foreach ($key in $keys) {
+foreach ($key in $keyList) {
   $t0 = Get-Date
   if ($key -notmatch '^\d{1,3}$') {
     Beat ('  the key [' + $key + '] is not a theme number, so this is a harness fault and nothing was launched for it')
