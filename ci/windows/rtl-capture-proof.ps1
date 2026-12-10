@@ -186,7 +186,10 @@ function Get-Elements {
           try { $ai = $el.Current.AutomationId } catch { }
           $r = $el.Current.BoundingRectangle
           $isImg = ($ct -match 'Image')
-          if ((-not $nm) -and (-not $isImg)) { continue }
+          # Unnamed containers are kept when they are big enough to be a card or a row: without them a page's own
+          # card rectangles are invisible, and "this text sits outside its card" cannot be measured at all.
+          $isBox = ($ct -match 'Pane|Region|Group|Custom|List|ListItem|ScrollPane') -and (($r.Width * $r.Height) -ge 2000)
+          if ((-not $nm) -and (-not $isImg) -and (-not $isBox)) { continue }
           $out = $out + [pscustomobject]@{ Name = [string]$nm; Type = [string]$ct; AutoId = [string]$ai; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
         }
       }
