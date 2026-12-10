@@ -1464,6 +1464,64 @@ if (Has-Mode 'skincapture') {
   return
 }
 
+if (Has-Mode 'autostarttoggle') {
+  Beat 'AT0: baseline after a first run, then turn the autostart control on from the app Settings page'
+  $res = Install-Package
+  Beat ('  installed=' + $res.installed + ' seconds=' + $res.seconds + ' exit=' + $res.exit + ' app=' + $appDir)
+  if (-not $res.installed) { Beat 'done'; return }
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
+  $cmd = Join-Path $appDir 'Ryxo.cmd'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  first run window up after ' + $t + ' s: ' + [bool]$aw)
+  Start-Sleep -Seconds 18
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Seconds 3
+  $settingsPath = Join-Path $env:APPDATA 'Ryxo\settings-infinity.json'
+  if (Test-Path $settingsPath) { foreach ($l in (Get-Content $settingsPath | Where-Object { $_ -match 'autostart' })) { Beat ('  settings before: ' + $l.Trim()) } } else { Beat '  no settings file before' }
+  function Read-All($tag) {
+    foreach ($k in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce')) {
+      if (Test-Path $k) { foreach ($n in (Get-Item $k).Property) { if ($n -match 'ryxo') { Beat ('  ' + $tag + ' ' + $k + ' :: ' + $n + ' = ' + (Get-ItemProperty $k).$n) } } }
+    }
+    $u = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
+    $m = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Startup'
+    foreach ($d in @($u, $m)) { if (Test-Path $d) { foreach ($f in (Get-ChildItem $d -ErrorAction SilentlyContinue)) { if ($f.Name -match 'ryxo') { Beat ('  ' + $tag + ' startup file: ' + $f.FullName) } } } }
+    $t2 = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -match 'ryxo' -or ($_.Actions | ForEach-Object { $_.Execute + ' ' + $_.Arguments }) -match 'ryxo' })
+    Beat ('  ' + $tag + ' scheduled tasks naming RYXO: ' + $t2.Count)
+  }
+  Read-All 'BEFORE'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=settings"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  settings window up after ' + $t + ' s: ' + [bool]$aw)
+  if (-not $aw) { Beat 'done'; return }
+  Start-Sleep -Seconds 12
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Milliseconds 800
+  $els = @(Get-MainElements)
+  Beat ('  elements on the settings page: ' + $els.Count)
+  foreach ($e in $els) { if ($e.Name) { Beat ('    ' + $e.Type + ' [' + $e.Name + '] at ' + $e.X + ',' + $e.Y) } }
+  $targets = @($els | Where-Object { $_.Name -and $_.Name -match 'autostart|start with windows|start automatically|بدء|تشغيل تلقائي' })
+  Beat ('  autostart-like controls: ' + $targets.Count)
+  foreach ($tg in $targets) { Beat ('    candidate ' + $tg.Type + ' [' + $tg.Name + '] at ' + $tg.X + ',' + $tg.Y) }
+  foreach ($tg in $targets) {
+    Beat ('  clicking [' + $tg.Name + '] at ' + $tg.X + ',' + $tg.Y)
+    [DS]::Click($tg.X + [int]($tg.W / 2), $tg.Y + [int]($tg.H / 2))
+    Start-Sleep -Seconds 4
+    Hide-RunnerConsole
+    Dismiss-OSDialogs
+    Start-Sleep -Milliseconds 500
+    $null = Shot ('autostart-toggle-' + ($tg.Name -replace '[^A-Za-z0-9]', '_'))
+    if (Test-Path $settingsPath) { foreach ($l in (Get-Content $settingsPath | Where-Object { $_ -match 'autostart' })) { Beat ('    settings after: ' + $l.Trim()) } }
+    Read-All 'AFTER'
+  }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if ($Flicker -or (Has-Mode 'flicker')) {
   Beat 'F0: five theme changes with the layer up, and what the screen shows at each moment'
   $from = '89'
