@@ -1124,6 +1124,80 @@ if (Has-Mode 'skinwin') {
   return
 }
 
+if (Has-Mode 'flicker2') {
+  Beat 'F2-0: the same five changes with the app window hidden, so the strip is the desktop itself and the question is only whether the layer blinks'
+  $from = '89'
+  if ($keyList.Count -gt 0) { $from = $keyList[0].Trim() }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1500
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=' + $from
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=themes"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  window up after ' + $t + ' s: ' + [bool]$aw)
+  if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
+  Start-Sleep -Seconds 8
+  foreach ($e in @(Get-MainElements)) {
+    if ($e.Type -match 'Button' -and $e.Name -and ($e.Name.Trim() -eq 'Change theme')) {
+      Beat ('  opening the grid: clicking Change theme at ' + $e.X + ',' + $e.Y)
+      [DS]::Click($e.X + [int]($e.W / 2), $e.Y + [int]($e.H / 2)); break
+    }
+  }
+  Start-Sleep -Seconds 4
+  $hid = Hide-MainWindow
+  Beat ('  the app window hidden: ' + $hid)
+  Start-Sleep -Milliseconds 1200
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Milliseconds 800
+  Beat ('  dock windows before: ' + (@([DS]::Windows() | Where-Object { $_.Split('|')[3] -eq 'RYXO Desktop Dock' }).Count))
+  $targets = @(104, 276, 89, 104, 276)
+  $rep = 0
+  foreach ($target in $targets) {
+    $states = @(); $n = 0; $gaps = @(); $prevH = ''; $prevMs = 0
+    $inv = Invoke-Element -regex ('^\s*' + [int]$target + '\.')
+    if (-not $inv) { Beat ('  rep ' + $rep + ': card ' + $target + ' not reachable'); $rep++; continue }
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt 2500) {
+      $msNow = [int]$sw.ElapsedMilliseconds
+      $bmp = New-Object System.Drawing.Bitmap 600, 60
+      $g = [System.Drawing.Graphics]::FromImage($bmp)
+      $g.CopyFromScreen(200, 690, 0, 0, (New-Object System.Drawing.Size 600, 60))
+      $g.Dispose()
+      $msS = New-Object System.IO.MemoryStream
+      $bmp.Save($msS, [System.Drawing.Imaging.ImageFormat]::Bmp)
+      $bytes = $msS.ToArray(); $msS.Dispose()
+      $hsh = [BitConverter]::ToString(([System.Security.Cryptography.SHA1]::Create()).ComputeHash($bytes)).Replace('-', '').Substring(0, 10)
+      if ($n -gt 0) { $gaps += ($msNow - $prevMs) }
+      $n++; $prevMs = $msNow
+      if ($hsh -ne $prevH) {
+        $nm = 'f2-r' + $rep + '-t' + $msNow
+        $bmp.Save((Join-Path $OutDir ($nm + '.png')), [System.Drawing.Imaging.ImageFormat]::Png) | Out-Null
+        $states += [pscustomobject]@{ ms = $msNow; h = $hsh; shot = $nm }
+        $prevH = $hsh
+        $smp = @(); for ($k = 0; $k -lt $bytes.Length; $k += 4999) { $smp += $bytes[$k] }
+        $mn = ($smp | Measure-Object -Average).Average
+        $vr = 0; foreach ($v in $smp) { $vr += ($v - $mn) * ($v - $mn) }; $vr = [Math]::Sqrt($vr / [Math]::Max(1, $smp.Count))
+        Beat ('    state at ' + $msNow + ' ms: ' + $hsh + ', sampled mean ' + [int]$mn + ', spread ' + [int]$vr)
+        if ($vr -lt 6) { $null = Shot ($nm + '-full'); Beat '      (that state is uniform across the strip, so a full picture was taken to show what it is)' }
+      }
+      $bmp.Dispose()
+    }
+    $sw.Stop()
+    $med = 0; if ($gaps.Count -gt 0) { $sg = @($gaps | Sort-Object); $med = $sg[[int]($sg.Count / 2)] }
+    $wp = Wallpaper-Now; $wh = 'none'; if ($wp -and (Test-Path $wp)) { $wh = (Get-FileHash -Algorithm SHA256 -Path $wp).Hash.Substring(0, 16) }
+    Beat ('  rep ' + $rep + ': [' + $inv + '] - ' + $n + ' samples over ' + $sw.ElapsedMilliseconds + ' ms, median gap ' + $med + ' ms, ' + $states.Count + ' state(s), wallpaper ' + $wh)
+    $rep++
+    Start-Sleep -Seconds 7
+  }
+  Beat ('  dock windows after five changes: ' + (@([DS]::Windows() | Where-Object { $_.Split('|')[3] -eq 'RYXO Desktop Dock' }).Count))
+  $hit = @(); if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like '*applied to the running layer in place*' }) }
+  Beat ('  [applied to the running layer in place] ' + $hit.Count + ' line(s)')
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if ($Flicker -or (Has-Mode 'flicker')) {
   Beat 'F0: five theme changes with the layer up, and what the screen shows at each moment'
   $from = '89'
