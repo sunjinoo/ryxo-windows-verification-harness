@@ -1312,6 +1312,36 @@ public static void DragPath(int x1, int y1, int x2, int y2) {
   return
 }
 
+if (Has-Mode 'gpuinfo') {
+  Beat 'GI0: what this machine actually has for graphics, so the GPU and no-GPU lists rest on facts'
+  foreach ($v in @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)) {
+    Beat ('  video controller: ' + $v.Name + ' | driver ' + $v.DriverVersion + ' | status ' + $v.Status + ' | adapter RAM ' + $v.AdapterRAM + ' | video mode ' + $v.VideoModeDescription)
+  }
+  foreach ($m in @(Get-CimInstance Win32_DesktopMonitor -ErrorAction SilentlyContinue)) { Beat ('  monitor: ' + $m.Name + ' | ' + $m.ScreenWidth + 'x' + $m.ScreenHeight) }
+  Beat ('  PnP display adapters: ' + (@(Get-PnpDevice -Class Display -ErrorAction SilentlyContinue | ForEach-Object { $_.FriendlyName + ' [' + $_.Status + ']' }) -join '; '))
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1200
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  window up after ' + $t + ' s: ' + [bool]$aw)
+  Start-Sleep -Seconds 12
+  $pats = @('prism', 'pipeline', 'd3d', 'es2', 'sw', 'hardware', 'gpu', 'render', 'effect', 'vsync', 'fps', 'frame')
+  foreach ($pat in $pats) {
+    $hit = @()
+    if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -match ('(?i)' + $pat) } | Select-Object -Last 4) }
+    if ($hit.Count -gt 0) {
+      Beat ('  app log lines matching [' + $pat + ']: ' + $hit.Count)
+      foreach ($l in $hit) { Beat ('    ' + $l) }
+    }
+  }
+  Beat ('  java processes: ' + ((App-Pids) -join ', '))
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if ($Flicker -or (Has-Mode 'flicker')) {
   Beat 'F0: five theme changes with the layer up, and what the screen shows at each moment'
   $from = '89'
