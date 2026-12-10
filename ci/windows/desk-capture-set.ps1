@@ -1039,15 +1039,21 @@ if ($AiAsk) {
   Start-Sleep -Seconds 10
   $hasEdit = @(@(Get-MainElements) | Where-Object { $_.Type -match 'Edit' }).Count
   if ($hasEdit -eq 0) {
-    Beat ('  ' + $navArg + ' left no text field on screen, so it is not the page key; trying --nav=ai')
-    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
-    Start-Sleep -Seconds 2
-    $navArg = '--nav=ai'
-    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' ' + $navArg + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
-    $aw = ''; $t = 0
-    while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
-    Beat ('  window up ' + [bool]$aw + ' with ' + $navArg)
-    Start-Sleep -Seconds 10
+    Beat ('  ' + $navArg + ' left no text field on screen, so the nav rail has to be scrolled to reach the assistant button')
+    $found = $null
+    for ($i = 0; $i -lt 12 -and (-not $found); $i++) {
+      [DS]::WheelOne(120, 500, -1)
+      Start-Sleep -Milliseconds 500
+      foreach ($e in @(Get-MainElements)) {
+        if ($e.Name -and ($e.Name.Trim() -match '(?i)^(ai|assistant|ai assistant)') -and $e.Y -gt 40 -and $e.Y -lt 730) { $found = $e; break }
+      }
+      if (($i % 3) -eq 0) { Beat ('    after ' + ($i + 1) + ' wheel notches on the rail: ' + $(if ($found) { 'the button is at y=' + $found.Y } else { 'still not on screen' })) }
+    }
+    if ($found) {
+      Beat ('  clicking [' + $found.Name + '] at ' + $found.X + ',' + $found.Y)
+      [DS]::Click($found.X + [int]($found.W / 2), $found.Y + [int]($found.H / 2))
+      Start-Sleep -Seconds 5
+    } else { Beat '  the assistant button never came on screen even after scrolling the rail' }
   }
   $nav = $null
   foreach ($e in @(Get-MainElements)) {
