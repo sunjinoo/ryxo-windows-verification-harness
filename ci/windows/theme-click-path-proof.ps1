@@ -245,8 +245,11 @@ function Detail-Markers($e) {
   foreach ($b in $back) { Beat ('    BACK ' + $b.Type + ' [' + (Clean-Name $b.Name) + '] ' + $b.W + 'x' + $b.H + ' at ' + $b.X + ',' + $b.Y) }
   if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Where-Object { $_ -match '(?i)detail page failed' } | Select-Object -First 2)) { Beat ('    the log says: ' + $l) } }
   $ok = 0
-  if ($back.Count -ge 1) { $ok = 1 }
-  elseif ($cards.Count -eq 0 -and $builtin.Count -ge 1) { $ok = 1 }
+  # A Back-like button exists on the grid page too, so it alone proves nothing.
+  # The detail is on screen only when the numbered cards are gone AND the detail's own
+  # lines are there, or when the app writes its failure line.
+  if ($cards.Count -eq 0 -and $builtin.Count -ge 1) { $ok = 1 }
+  if (Test-Path $appLog) { if (@(Get-Content $appLog | Where-Object { $_ -match '(?i)detail page failed' }).Count -gt 0) { $ok = -1 } }
   return $ok
 }
 
