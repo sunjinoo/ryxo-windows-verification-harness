@@ -43,6 +43,7 @@ param(
   [string]$Modes = '',
   [string]$AiAsk = '',
   [switch]$SkinShot,
+  [switch]$Flicker,
   [string]$HideAfter = '0',
   [switch]$TrayExit
 )
@@ -908,6 +909,68 @@ if ($AssistantPage -or (Has-Mode 'assistantpage')) {
     Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
     foreach ($l in $hit) { Beat ('      ' + $l) }
   }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
+if ($Flicker -or (Has-Mode 'flicker')) {
+  Beat 'F0: five theme changes with the layer up, and what the screen shows at each moment'
+  $from = '89'
+  if ($keyList.Count -gt 0) { $from = $keyList[0].Trim() }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1500
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=' + $from
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=themes')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  the app window is up after ' + $t + ' s: ' + [bool]$aw)
+  if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
+  Start-Sleep -Seconds 8
+  foreach ($e in @(Get-MainElements)) {
+    if ($e.Type -match 'Button' -and $e.Name -and ($e.Name.Trim() -eq 'Change theme')) {
+      Beat ('  opening the grid: clicking Change theme at ' + $e.X + ',' + $e.Y)
+      [DS]::Click($e.X + [int]($e.W / 2), $e.Y + [int]($e.H / 2))
+      break
+    }
+  }
+  Start-Sleep -Seconds 4
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Seconds 1
+  function Dock-Count {
+    $n = 0
+    foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ($q[3] -eq 'RYXO Desktop Dock') { $n++ } }
+    return $n
+  }
+  Beat ('  dock windows before any change: ' + (Dock-Count))
+  $targets = @(104, 276, 89, 104, 276)
+  $rep = 0
+  foreach ($target in $targets) {
+    $lwBefore = @(Layer-Windows)
+    $t0 = Get-Date
+    $inv = Invoke-Element -regex ('^\s*' + [int]$target + '\.')
+    if (-not $inv) { Beat ('  rep ' + $rep + ': the card for ' + $target + ' could not be found or invoked'); $rep++; continue }
+    $off = @()
+    $null = Shot ('flicker-r' + $rep + '-f0'); $off += [math]::Round(((Get-Date) - $t0).TotalMilliseconds)
+    $null = Shot ('flicker-r' + $rep + '-f1'); $off += [math]::Round(((Get-Date) - $t0).TotalMilliseconds)
+    Start-Sleep -Milliseconds 120
+    $null = Shot ('flicker-r' + $rep + '-f2'); $off += [math]::Round(((Get-Date) - $t0).TotalMilliseconds)
+    Start-Sleep -Milliseconds 250
+    $null = Shot ('flicker-r' + $rep + '-f3'); $off += [math]::Round(((Get-Date) - $t0).TotalMilliseconds)
+    $lwAfter = @(Layer-Windows)
+    $wp = Wallpaper-Now
+    $h = 'none'; if ($wp -and (Test-Path $wp)) { $h = (Get-FileHash -Algorithm SHA256 -Path $wp).Hash.Substring(0, 16) }
+    Beat ('  rep ' + $rep + ': changed to [' + $inv + ']; frames at ' + ($off -join ', ') + ' ms after the invoke')
+    Beat ('    dock before [' + $lwBefore[0] + '] after [' + $lwAfter[0] + ']; wallpaper hash ' + $h + '; dock windows now ' + (Dock-Count))
+    $rep++
+    Start-Sleep -Seconds 8
+  }
+  Beat ('  dock windows after five changes: ' + (Dock-Count))
+  $hit = @()
+  if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like '*applied to the running layer in place*' }) }
+  Beat ('  [applied to the running layer in place] ' + $hit.Count + ' line(s)')
+  foreach ($l in $hit) { Beat ('    ' + $l) }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   Beat 'done'
   return
