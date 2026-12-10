@@ -1439,11 +1439,25 @@ if (Has-Mode 'skincapture') {
     $keeps = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -eq 'Keep this skin' -and $_.Y -gt 40 -and ($_.Y + $_.H) -lt 780 })
     Beat ('  pass ' + $pass + ': ' + $labels.Count + ' numbered card(s) on screen [' + (($labels | ForEach-Object { $_.Name }) -join ',') + '], ' + $keeps.Count + ' Keep button(s)')
     $kept = 0
-    foreach ($lab in $labels) {
+    $pairs = @()
+    $usedLabels = @{}
+    foreach ($lab in ($labels | Sort-Object X)) {
+      $dupKey = $lab.Name + '@' + $lab.X
+      if ($usedLabels.ContainsKey($dupKey)) { continue }
+      $usedLabels[$dupKey] = 1
+      $band = @($keeps | Where-Object { $_.Y -ge ($lab.Y + 240) -and $_.Y -le ($lab.Y + 760) })
+      if ($band.Count -eq 0) { continue }
+      $rowLabels = @($labels | Where-Object { [math]::Abs($_.Y - $lab.Y) -lt 60 } | Sort-Object X)
+      $rowLabels = @($rowLabels | Group-Object X | ForEach-Object { $_.Group[0] } | Sort-Object X)
+      $idx = [array]::IndexOf(@($rowLabels | ForEach-Object { $_.X }), $lab.X)
+      $bandSorted = @($band | Sort-Object X)
+      if ($idx -lt 0 -or $idx -ge $bandSorted.Count) { continue }
+      $pairs += [pscustomobject]@{ lab = $lab; k = $bandSorted[$idx]; rowCount = $rowLabels.Count; bandCount = $bandSorted.Count }
+    }
+    foreach ($pr in $pairs) {
+      $lab = $pr.lab; $k = $pr.k
       $n = [int]$lab.Name
       if ($done.ContainsKey($n)) { continue }
-      $k = $keeps | Where-Object { [math]::Abs($_.X - $lab.X) -lt 150 -and $_.Y -ge ($lab.Y + 240) -and $_.Y -le ($lab.Y + 760) } | Sort-Object Y | Select-Object -First 1
-      if (-not $k) { Beat ('    card ' + $lab.Name + ' at ' + $lab.X + ',' + $lab.Y + ': its own Keep button is not on screen yet'); continue }
       $before = @(); if (Test-Path $appLog) { $before = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' }) }
       Beat ('    card ' + $lab.Name + ' at ' + $lab.X + ',' + $lab.Y + ': clicking [Keep this skin] at ' + $k.X + ',' + $k.Y)
       [DS]::Click($k.X + [int]($k.W / 2), $k.Y + [int]($k.H / 2))
@@ -1454,6 +1468,13 @@ if (Has-Mode 'skincapture') {
       $slug = ''
       if ($newLine -match 'application skin applied: (\S+)') { $slug = $Matches[1] }
       Beat ('      log after the click: ' + $(if ($newLine) { $newLine } else { 'no new skin applied line' }))
+      if ($slug) {
+        $regN = @{ 'ryxo-nexus'=1; 'msi-overdrive'=2; 'obsidian-glass'=3; 'arctic-minimal'=4; 'cyberpunk-circuit'=5; 'aurora-flow'=6; 'graphite-pro'=7; 'royal-violet'=8; 'emerald-intelligence'=9; 'solar-flare'=10; 'midnight-terminal'=11; 'neo-blueprint'=12; 'soft-horizon'=13; 'quantum-interface'=14; 'titanium-edge'=15; 'retro-digital'=16; 'crimson-dominion'=17; 'oceanic-depth'=18; 'monochrome-studio'=19; 'holographic-infinity'=20 }
+        if ($regN.ContainsKey($slug)) {
+          if ($regN[$slug] -ne $n) { Beat ('      MISMATCH: card ' + $lab.Name + ' applied skin ' + $slug + ' which is number ' + $regN[$slug] + ' in the registry - not counted for this card') ; $slug = '' }
+          else { Beat ('      registry check: ' + $slug + ' is number ' + $regN[$slug] + ', which is this card') }
+        }
+      }
       Hide-RunnerConsole
       Dismiss-OSDialogs
       Start-Sleep -Milliseconds 600
