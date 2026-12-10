@@ -865,7 +865,7 @@ if ([int]$HideAfter -gt 0) {
     foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   }
   Beat '  the lines this build is being read for, over the whole log:'
-  foreach ($pat in @('hide-window-after', 'transparency', 'see-through', 'composites', 'detached; desktop wallpaper is', 'closing the window ends the app', 'close request', 'was not found yet')) {
+  foreach ($pat in @('on screen', 'hide-window-after', 'transparency', 'see-through', 'composites', 'detached; desktop wallpaper is', 'closing the window ends the app', 'close request', 'was not found yet')) {
     $hit = @()
     if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') }) }
     Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
@@ -1001,7 +1001,7 @@ if ($ThemeChange -ne '') {
       $isCard = ($nm -match ('^' + [int]$target + '\.')) -or ($nm -match ('^' + [int]$target + '\b')) -or ($nm -match ('#' + [int]$target + '\b')) -or ($nm -match ('\b' + [int]$target + '\.\s'))
       if ($isCard -and $e.Y -gt 60 -and (($e.Y + $e.H) -lt 700) -and $e.W -gt 40) { $card = $e; break }
     }
-    if (($i % 10) -eq 0) { $nums = @(@(Get-MainElements) | Where-Object { $_.Name -and ($_.Name -match '^\s*\d{1,3}\.') } | ForEach-Object { ($_.Name -match '^\s*(\d{1,3})').Groups[1].Value }); Beat ('    scroll ' + $i + ': numbered cards on screen now: ' + (($nums | Select-Object -First 8) -join ',')) }
+    if (($i % 10) -eq 0) { $nums = @(@(Get-MainElements) | Where-Object { $_.Name -and ($_.Name -match '^\s*\d{1,3}\.') } | ForEach-Object { [regex]::Match($_.Name, '^\s*(\d{1,3})').Groups[1].Value }); Beat ('    scroll ' + $i + ': numbered cards on screen now: ' + (($nums | Select-Object -First 8) -join ',')) }
     if ($null -eq $card) { [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 800 }
   }
   if ($null -eq $card) {
