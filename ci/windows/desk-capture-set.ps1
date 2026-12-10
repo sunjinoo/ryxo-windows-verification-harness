@@ -1432,13 +1432,13 @@ if (Has-Mode 'skincapture') {
   $map = @()
   for ($n = 1; $n -le 20; $n++) {
     $lab = $null; $k = $null
-    for ($try = 0; $try -lt 7 -and -not $k; $try++) {
+    for ($try = 0; $try -lt 16 -and -not $k; $try++) {
       $els = @(Get-MainElements)
       $lab = $els | Where-Object { $_.Name -and $_.Name.Trim() -eq ('{0:d2}' -f $n) -and $_.X -gt 250 -and $_.Y -gt 140 -and $_.Y -lt 745 } | Select-Object -First 1
       if ($lab) {
         $k = $els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -eq 'Keep this skin' -and [math]::Abs($_.X - $lab.X) -lt 240 -and $_.Y -gt $lab.Y -and ($_.Y + $_.H) -lt 790 } | Sort-Object Y | Select-Object -First 1
       }
-      if (-not $k) { [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 800 }
+      if (-not $k) { [DS]::WheelOne(700, 420, -1); [DS]::WheelOne(700, 420, -1); [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 900 }
     }
     if (-not $k) { Beat ('  skin ' + $n + ': could not bring its Keep button into view'); $map += [pscustomobject]@{ n = $n; name = ''; slug = ''; ok = 'NOT REACHED' }; continue }
     $before = @()
