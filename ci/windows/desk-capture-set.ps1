@@ -834,7 +834,7 @@ foreach ($key in $keyList) {
     if (-not $hasFile) { $hasFile = (Test-Path $want) }
     $now = Wallpaper-Now
     $lw = @(Layer-Windows)
-    $layerUp = ($lw[0] -ne '' -and $lw[1] -ne '')
+    $layerUp = ($lw[0] -ne '')
     if ($layerUp -and $hasFile -and $now -eq $want) { $ok = $true; break }
     if ($layerUp -and (-not $hasFile) -and $w -ge 8) { $ok = $true; break }
   }
