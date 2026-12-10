@@ -324,6 +324,30 @@ function Find-Button([string]$name) {
   foreach ($e in (@(Get-MainElements) | Sort-Object Y, X)) { if ($e.Type -match 'Button' -and $e.Name -and ($e.Name.Trim() -eq $name)) { return $e } }
   return $null
 }
+function Invoke-Element([string]$regex, [string]$exact) {
+  $h = Get-MainWindowHwnd
+  if ($h -eq 0) { return $null }
+  try {
+    $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+    foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $nm = ''; try { $nm = $el.Current.Name } catch { }
+      if (-not $nm) { continue }
+      $ok = $false
+      if ($exact) { if ($nm.Trim() -eq $exact) { $ok = $true } }
+      elseif ($regex) { if ($nm -match $regex) { $ok = $true } }
+      if (-not $ok) { continue }
+      try {
+        $p1 = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+        if ($p1) { $p1.Invoke(); return $nm.Trim() }
+      } catch { }
+      try {
+        $p2 = $el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+        if ($p2) { $p2.Select(); return $nm.Trim() }
+      } catch { }
+    }
+  } catch { }
+  return $null
+}
 function Scroll-Until([string]$name) {
   for ($i = 0; $i -lt 40; $i++) {
     $b = Find-Button $name
@@ -1339,13 +1363,22 @@ if ($ThemeChange -ne '') {
     if (($i % 10) -eq 0) { $nums = @(@(Get-MainElements) | Where-Object { $_.Name -and ($_.Name -match '^\s*\d{1,3}\.') } | ForEach-Object { [regex]::Match($_.Name, '^\s*(\d{1,3})').Groups[1].Value }); Beat ('    scroll ' + $i + ': numbered cards on screen now: ' + (($nums | Select-Object -First 8) -join ',')) }
     if ($null -eq $card) { [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 800 }
   }
+  $invoked = $false
   if ($null -eq $card) {
-    Beat ('  the card for ' + $target + ' was not found in the grid, so no change was made')
-    Beat 'done'
-    return
+    $inv = Invoke-Element -regex ('^\s*' + [int]$target + '\.')
+    if ($inv) {
+      Beat ('  the card for ' + $target + ' never came on screen, so it was invoked through its accessibility action: [' + $inv + ']')
+      $invoked = $true
+    } else {
+      Beat ('  the card for ' + $target + ' was not on screen and could not be invoked, so no change was made')
+      Beat 'done'
+      return
+    }
   }
-  Beat ('  the card: [' + (Clean-Name $card.Name) + '] at ' + $card.X + ',' + $card.Y + ' ' + $card.W + 'x' + $card.H + ', clicking its centre')
-  [DS]::Click($card.X + [int]($card.W / 2), $card.Y + [int]($card.H / 2))
+  if (-not $invoked) {
+    Beat ('  the card: [' + (Clean-Name $card.Name) + '] at ' + $card.X + ',' + $card.Y + ' ' + $card.W + 'x' + $card.H + ', clicking its centre')
+    [DS]::Click($card.X + [int]($card.W / 2), $card.Y + [int]($card.H / 2))
+  }
   Hide-RunnerConsole
   Dismiss-OSDialogs
   $t0 = Get-Date
