@@ -61,7 +61,7 @@ on:
         description: 'layer, marked, arabic, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, parse]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, parse]
         default: layer
 
 permissions:
@@ -292,6 +292,14 @@ jobs:
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/theme-detail-two.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen 1280x800
+
+      - name: 'A pilot: click a theme card, apply the theme, capture the window, and time it per theme'
+        if: ${{ inputs.job == 'themecapture' }}
+        shell: pwsh
+        timeout-minutes: 40
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          ./ci/windows/theme-capture-pilot.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen 1280x800 -Count 10
 
       - name: 'The click path to a theme detail, and everything the Theme Studio page holds'
         if: ${{ inputs.job == 'clickpath' }}
