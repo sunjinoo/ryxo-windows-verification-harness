@@ -1194,6 +1194,24 @@ if ($AiProbe -or (Has-Mode 'aiprobe')) {
   } else {
     Beat '  no engine and model pair to run on this edition, so nothing was run. That is the answer for this edition.'
   }
+  Beat '  AI1c: which runtime modules are present, and what Windows said when the engine failed'
+  $dirs = @((Join-Path $appDir 'ai\engine\bin'), (Join-Path $appDir 'runtime\bin'), (Join-Path $appDir 'bin'), $env:SystemRoot + '\System32')
+  foreach ($d in $dirs) {
+    if (-not (Test-Path $d)) { Beat ('    ' + $d + ' does not exist'); continue }
+    $mods = @(Get-ChildItem $d -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)^(vcruntime|msvcp|msvcr|ucrtbase|vcomp|libomp|concrt|api-ms-win)' })
+    Beat ('    ' + $d + ': ' + $mods.Count + ' runtime module(s)')
+    foreach ($m in $mods) { Beat ('      ' + $m.Name + '  ' + $m.Length + ' bytes') }
+  }
+  Beat '    the Windows event log entries from the last fifteen minutes that name a module:'
+  try {
+    $ev = @(Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-15)} -ErrorAction Stop | Select-Object -First 25)
+    if ($ev.Count -eq 0) { Beat '      no application events in that window' }
+    foreach ($e in $ev) {
+      $msg = ($e.Message -replace "`r?`n", ' ')
+      if ($msg.Length -gt 400) { $msg = $msg.Substring(0, 400) }
+      Beat ('      [' + $e.TimeCreated.ToString('HH:mm:ss') + '] ' + $e.ProviderName + ': ' + $msg)
+    }
+  } catch { Beat ('      could not read the event log: ' + $_.Exception.Message) }
   Beat '  AI2: the app own AI lines, if it has been started in this run'
   foreach ($pat in @('ai engine', 'llama', 'gguf', 'model', 'fallback', 'not linked', 'local ai', 'assistant')) {
     $hit = @()
