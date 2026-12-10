@@ -30,6 +30,7 @@ param(
   [string]$Shard = '',
   [switch]$Watch,
   [string]$TraySwitch = '0',
+  [switch]$SafeProbe,
   [switch]$TrayExit
 )
 $ErrorActionPreference = 'Continue'
@@ -462,6 +463,14 @@ function Wallpaper-Now {
   try { $wp = (Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name Wallpaper -ErrorAction SilentlyContinue).Wallpaper } catch { }
   return $wp
 }
+function SafeFlag {
+  $f = Join-Path $cfg ('settings-' + $Edition + '.json')
+  if (-not (Test-Path $f)) { return ('no settings file at ' + $f) }
+  $raw = Get-Content $f -Raw
+  $m = [regex]::Match($raw, '"safeMode"\s*:\s*(true|false)')
+  if ($m.Success) { return ('safeMode=' + $m.Groups[1].Value + ' in ' + $f) }
+  return ('the settings file has no safeMode key: ' + $f)
+}
 function Layer-Windows {
   $dock = ''; $wid = ''
   foreach ($f in [DS]::Windows()) {
@@ -568,6 +577,23 @@ if ([int]$TraySwitch -gt 0) {
   if ($before -and (Test-Path $before)) { $beforeHash = (Get-FileHash -Algorithm SHA256 -Path $before).Hash.Substring(0, 16) }
   Beat ('T0: tray exit switch run, theme ' + $k + ', launched with --tray-exit-after=' + $secs)
   Beat ('  the wallpaper before the app started: [' + $before + '] hash ' + $beforeHash)
+  if ($SafeProbe) {
+    Beat 'P0: safe mode probe - a clean start, then an unclean end, then the switch exit'
+    Beat ('  settings at the very start: ' + (SafeFlag))
+    Beat ('  settings files in ' + $cfg + ': ' + ((Get-ChildItem $cfg -Filter 'settings-*.json' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name + ' ' + $_.Length + ' bytes' }) -join ', '))
+    $null = Start-Theme $k
+    $pw = ''; $pt = 0
+    while ($pt -lt 70 -and -not $pw) { Start-Sleep -Seconds 1; $pt++; $pw = App-Window }
+    Beat ('  the probe start had its window up after ' + $pt + ' s: ' + [bool]$pw)
+    Start-Sleep -Seconds 5
+    Beat ('  settings while it is running: ' + (SafeFlag))
+    $kill = App-Pids
+    Beat ('  ending it with taskkill so the next start sees an unclean end: pid(s) [' + ($kill -join ',') + ']')
+    foreach ($pp in $kill) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Start-Sleep -Seconds 3
+    Beat ('  settings right after the kill: ' + (SafeFlag))
+    Beat ('  the app pid(s) after the kill: [' + ((App-Pids) -join ',') + ']')
+  }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   Start-Sleep -Milliseconds 1200
   $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=' + $k
@@ -596,6 +622,7 @@ if ([int]$TraySwitch -gt 0) {
   if ($after -and (Test-Path $after)) { $afterHash = (Get-FileHash -Algorithm SHA256 -Path $after).Hash.Substring(0, 16) }
   Beat ('  the wallpaper now: [' + $after + '] hash ' + $afterHash)
   Beat ('  the wallpaper is back to the machine own: ' + ($after -eq $before))
+  Beat ('  settings after the clean exit: ' + (SafeFlag))
   $titles = @()
   foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ($q[3] -match 'Ryxo') { $titles = $titles + ($q[3] + ' pid ' + $q[1] + ' ' + $q[4]) } }
   Beat ('  windows named for Ryxo now: ' + ($titles -join ' | '))
@@ -630,6 +657,7 @@ if ([int]$TraySwitch -gt 0) {
   Start-Sleep -Seconds 8
   $lw2 = @(Layer-Windows)
   Beat ('  the layer on the second start: dock [' + $lw2[0] + '] widgets [' + $lw2[1] + '], wallpaper [' + (Wallpaper-Now) + ']')
+  Beat ('  settings after the second start: ' + (SafeFlag))
   if (Test-Path $appLog) {
     $smAll = @(Get-Content $appLog | Where-Object { $_ -match '(?i)safe.?mode' })
     Beat ('  safe mode lines in the whole log: ' + $smAll.Count)
