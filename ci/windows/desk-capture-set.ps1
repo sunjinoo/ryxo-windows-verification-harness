@@ -1468,6 +1468,41 @@ if (Has-Mode 'skincapture') {
   return
 }
 
+if (Has-Mode 'autostartrun2') {
+  Beat 'AR2: the javaw form of the autostart entry first, on a clean machine, with the memory readings around it, twice - then the launcher form for comparison'
+  $cmd0 = Join-Path $appDir 'Ryxo.cmd'
+  $javaw = Join-Path $appDir 'runtime\bin\javaw.exe'
+  if (-not (Test-Path $javaw)) { Beat '  the step before this one did not install the package; stopping'; Beat 'done'; return }
+  function Mem([string]$tag) {
+    $os = Get-CimInstance Win32_OperatingSystem
+    Beat ('  ' + $tag + ' free physical ' + [math]::Round($os.FreePhysicalMemory / 1024, 1) + ' MB of ' + [math]::Round($os.TotalVisibleMemorySize / 1024, 1) + ' MB; commit limit ' + [math]::Round($os.TotalVirtualMemorySize / 1024, 1) + ' MB; free virtual ' + [math]::Round($os.FreeVirtualMemory / 1024, 1) + ' MB')
+  }
+  function Run2([string]$label, [string]$line) {
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Start-Sleep -Seconds 6
+    Beat ('  --- ' + $label + ': ' + $line + ' ---')
+    Mem 'before'
+    Beat ('    processes before: ' + @(App-Pids).Count)
+    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('cd /d C:\Windows && start "" ' + $line)) -WorkingDirectory 'C:\Windows' -PassThru | Out-Null
+    Start-Sleep -Seconds 30
+    $pids = @(App-Pids)
+    Beat ('    processes after 30 s: ' + $pids.Count + ' [' + ($pids -join ', ') + ']')
+    Mem 'after'
+    $wins = @(App-Windows-List)
+    foreach ($w in $wins) { Beat ('    window: hwnd ' + $w.Handle + ' class [' + $w.Class + '] title [' + $w.Title + '] rect ' + $w.Rect) }
+    $app = @($wins | Where-Object { $_.Class -match 'GlassWndClass' -and $_.Title -match 'Ryxo' })
+    $dlg = @($wins | Where-Object { $_.Title -match 'Java Virtual Machine Launcher' -or $_.Class -match '32770' })
+    Beat ('    RYXO windows up: ' + $app.Count + '; a Java launcher dialog up: ' + $dlg.Count)
+    $null = Shot ('ar2-' + $label)
+  }
+  Run2 'javaw-first' ('"' + $javaw + '" --tray --desktop-layer')
+  Run2 'javaw-second' ('"' + $javaw + '" --tray --desktop-layer')
+  Run2 'launcher-for-comparison' ('"' + $cmd0 + '" --tray')
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if (Has-Mode 'autostartrun') {
   Beat 'AR0: with nothing running, launch each of the two command lines an autostart entry can hold, from a neutral working directory, and see which one starts the app'
   $cmd0 = Join-Path $appDir 'Ryxo.cmd'
