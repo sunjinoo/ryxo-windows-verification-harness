@@ -57,6 +57,10 @@ on:
         required: false
         type: string
         default: ''
+      shard:
+        description: 'pilot, s1..s5 - the key list lives inside the capture script'
+        required: false
+        default: 'pilot'
       themes:
         description: 'comma-separated theme ids for the capture jobs'
         required: false
@@ -360,7 +364,7 @@ jobs:
         timeout-minutes: 55
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/desk-capture-set.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen 1280x800 -Keys '${{ inputs.themes }}'
+          ./ci/windows/desk-capture-set.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen 1280x800 -Shard '${{ inputs.shard }}' -Keys '${{ inputs.themes }}'
 
       - name: 'The click path to a theme detail, and everything the Theme Studio page holds'
         if: ${{ inputs.job == 'clickpath' }}

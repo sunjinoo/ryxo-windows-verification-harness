@@ -26,7 +26,8 @@ param(
   [string]$Edition = 'lite',
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
   [string]$Screen = '1920x1080',
-  [string]$Keys = 'index'
+  [string]$Keys = 'index',
+  [string]$Shard = ''
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -393,7 +394,7 @@ function Close-MainWindow {
   return $false
 }
 
-if ($Keys -eq 'index') {
+if ($Shard -eq '' -and $Keys -eq 'index') {
   Beat 'I1: every numbered card name on the Themes grid, in order'
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   Start-Sleep -Seconds 3
@@ -423,11 +424,26 @@ if ($Keys -eq 'index') {
   return
 }
 
+if ($Shard -ne '') {
+  $map = @{
+    'pilot' = @('89', '104', '276')
+    's1' = @(1..60)
+    's2' = @(61..120)
+    's3' = @(121..180)
+    's4' = @(181..240)
+    's5' = @(241..300)
+  }
+  if ($map.ContainsKey($Shard)) { $keys = @($map[$Shard] | ForEach-Object { [string]$_ }) } else { $keys = @() }
+  Beat ('C0: shard [' + $Shard + '] read inside the script as ' + $keys.Count + ' key(s): ' + ($keys -join ' '))
+  if ($keys.Count -eq 0) { Beat '  that shard name is not defined in this script, so nothing was launched'; Beat 'done'; return }
+  $raw = ''
+} else {
 $raw = [string]$Keys
 $keys = @()
 $seps = [char[]]@(',', ';', ' ', "`t", "`r", "`n")
 foreach ($part in $raw.Split($seps, [System.StringSplitOptions]::RemoveEmptyEntries)) { $t = $part.Trim(); if ($t -ne '') { $keys = $keys + $t } }
 Beat ('C0: the key list arrived as [' + $raw + '] (' + $raw.Length + ' characters), read as ' + $keys.Count + ' key(s): ' + ($keys -join ' | '))
+}
 Beat ('  the Windows wallpaper before anything starts: [' + (Wallpaper-Now) + ']')
 $records = @()
 foreach ($key in $keys) {
