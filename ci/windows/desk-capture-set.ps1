@@ -549,7 +549,7 @@ foreach ($key in $keyList) {
       $lw = @(Layer-Windows)
       $ap = App-Pids
       $titles = @()
-      $wl = @([DS]::Windows())
+      $wl = [DS]::Windows()
       foreach ($f in $wl) {
         $q = $f.Split('|')
         if ($ap -contains [int]$q[1]) { $titles = $titles + ($q[3] + ' (' + $q[2] + ') ' + $q[4]) }
@@ -565,7 +565,7 @@ foreach ($key in $keyList) {
       Start-Sleep -Seconds 2
       $ap = App-Pids
       $menu = $null
-      $winList = @([DS]::Windows())
+      $winList = [DS]::Windows()
     foreach ($f in $winList) {
       $q = $f.Split('|')
       if ($q[2] -eq '#32768' -and ($ap -contains [int]$q[1])) { $menu = $q; break }
@@ -620,7 +620,7 @@ if ($TrayExit) {
     Start-Sleep -Seconds 2
     $ap = App-Pids
     $menu = $null
-    $winList = @([DS]::Windows())
+    $winList = [DS]::Windows()
     foreach ($f in $winList) {
       $q = $f.Split('|')
       if ($q[2] -eq '#32768' -and ($ap -contains [int]$q[1])) { $menu = $q; break }
