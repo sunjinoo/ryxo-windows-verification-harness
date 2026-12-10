@@ -35,6 +35,7 @@ param(
   [switch]$MarkerScan,
   [switch]$MinimizeShot,
   [switch]$Autostart,
+  [switch]$AiProbe,
   [string]$HideAfter = '0',
   [switch]$TrayExit
 )
@@ -695,6 +696,70 @@ if ([int]$TraySwitch -gt 0) {
     foreach ($l in @(Get-Content $appLog -Tail 45)) { Beat ('    ' + $l) }
   }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
+if ($AiProbe) {
+  Beat 'AI0: what this edition actually carries for the local engine, read off the installed files'
+  Beat ('  installed edition file says: ' + (Edition-File))
+  Beat ('  install root: ' + $appDir)
+  $ai = Join-Path $appDir 'ai'
+  if (Test-Path $ai) {
+    $aiFiles = @(Get-ChildItem $ai -Recurse -File -ErrorAction SilentlyContinue)
+    Beat ('  ai folder exists, ' + $aiFiles.Count + ' file(s), ' + [math]::Round((($aiFiles | Measure-Object Length -Sum).Sum / 1MB), 1) + ' MB in total')
+    foreach ($f in $aiFiles) { Beat ('    ' + $f.FullName.Substring($appDir.Length) + '  ' + $f.Length + ' bytes') }
+  } else { Beat '  no ai folder under the install root' }
+  $cli = @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'llama-cli*' })
+  Beat ('  llama-cli found: ' + $cli.Count)
+  foreach ($c in $cli) { Beat ('    ' + $c.FullName + '  ' + $c.Length + ' bytes') }
+  $models = @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.gguf', '.bin') -and $_.Length -gt 100MB })
+  Beat ('  model files over 100 MB found: ' + $models.Count)
+  foreach ($m in $models) { Beat ('    ' + $m.FullName + '  ' + [math]::Round(($m.Length / 1MB), 1) + ' MB') }
+  Beat '  the settings keys that decide which engine is used:'
+  $sf = Join-Path $env:APPDATA ('Ryxo\settings-' + $Edition + '.json')
+  if (Test-Path $sf) { foreach ($l in (Get-Content $sf | Select-String -Pattern 'ai|engine|model' -CaseSensitive:$false)) { Beat ('    ' + $l.Line.Trim()) } } else { Beat '    no settings file yet' }
+  if ($cli.Count -gt 0 -and $models.Count -gt 0) {
+    $exe = $cli[0].FullName
+    $model = $models[0].FullName
+    Beat ('  AI1: run the engine directly on [' + $model + ']')
+    $out = Join-Path $env:RUNNER_TEMP 'ai-out.txt'
+    $err = Join-Path $env:RUNNER_TEMP 'ai-err.txt'
+    $args = @('-m', $model, '-p', 'Say in one short sentence what this desktop is.', '-n', '24', '-t', '4')
+    Beat ('    command line: "' + $exe + '" ' + ($args -join ' '))
+    $t0 = Get-Date
+    $pr = Start-Process -FilePath $exe -ArgumentList $args -WorkingDirectory (Split-Path $exe) -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -NoNewWindow
+    $peak = 0
+    $done = $false
+    $limit = 300
+    while (-not $done -and ((Get-Date) - $t0).TotalSeconds -lt $limit) {
+      Start-Sleep -Milliseconds 500
+      try { $pr.Refresh(); if ($pr.WorkingSet64 -gt $peak) { $peak = $pr.WorkingSet64 } } catch {}
+      if ($pr.HasExited) { $done = $true }
+    }
+    if (-not $done) { Beat ('    the engine was still running after ' + $limit + ' s, stopping it'); try { & taskkill /f /pid $pr.Id 2>&1 | Out-Null } catch {} }
+    $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 2)
+    try { $pr.Refresh() } catch {}
+    Beat ('    it ran for ' + $secs + ' s; exit code ' + $(if ($done) { $pr.ExitCode } else { 'killed' }) + '; peak working set ' + [math]::Round(($peak / 1MB), 1) + ' MB')
+    Beat '    what the engine printed, verbatim, last 40 lines of stdout:'
+    if (Test-Path $out) { foreach ($l in (Get-Content $out | Select-Object -Last 40)) { Beat ('      ' + $l) } }
+    Beat '    stderr, last 20 lines:'
+    if (Test-Path $err) { foreach ($l in (Get-Content $err | Select-Object -Last 20)) { Beat ('      ' + $l) } }
+    Beat '    the timing lines the engine itself reported:'
+    foreach ($f2 in @($out, $err)) {
+      if (-not (Test-Path $f2)) { continue }
+      foreach ($l in (Get-Content $f2 | Where-Object { $_ -match 'load time|eval time|tokens per second|ms per token|total time|sample time|prompt eval' })) { Beat ('      ' + $l) }
+    }
+  } else {
+    Beat '  no engine and model pair to run on this edition, so nothing was run. That is the answer for this edition.'
+  }
+  Beat '  AI2: the app own AI lines, if it has been started in this run'
+  foreach ($pat in @('ai engine', 'llama', 'gguf', 'model', 'fallback', 'not linked', 'local ai', 'assistant')) {
+    $hit = @()
+    if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') } | Select-Object -Last 4) }
+    Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
+    foreach ($l in $hit) { Beat ('      ' + $l) }
+  }
   Beat 'done'
   return
 }

@@ -69,6 +69,10 @@ on:
         description: 'yes - read the settings safeMode flag across an unclean end and a clean tray exit'
         required: false
         default: 'no'
+      aiprobe:
+        description: 'yes - list what the edition carries for the local engine, run it on the model, read its timings and the app AI lines'
+        required: false
+        default: 'no'
       autostart:
         description: 'yes - read the autostart entry RYXO leaves, check its paths, and run that exact command line cold and twice'
         required: false
@@ -400,7 +404,7 @@ jobs:
         timeout-minutes: 55
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/desk-capture-set.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen 1280x800 -Shard '${{ inputs.shard }}' -Keys '${{ inputs.themes }}' -Watch:('${{ inputs.watch }}' -eq 'yes') -TrayExit:('${{ inputs.trayexit }}' -eq 'yes') -TraySwitch '${{ inputs.trayswitch }}' -SafeProbe:('${{ inputs.safeprobe }}' -eq 'yes') -ThemeChange '${{ inputs.themechange }}' -MarkerScan:('${{ inputs.markerscan }}' -eq 'yes') -MinimizeShot:('${{ inputs.minimizeshot }}' -eq 'yes') -HideAfter '${{ inputs.hideafter }}' -Autostart:('${{ inputs.autostart }}' -eq 'yes')
+          ./ci/windows/desk-capture-set.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen 1280x800 -Shard '${{ inputs.shard }}' -Keys '${{ inputs.themes }}' -Watch:('${{ inputs.watch }}' -eq 'yes') -TrayExit:('${{ inputs.trayexit }}' -eq 'yes') -TraySwitch '${{ inputs.trayswitch }}' -SafeProbe:('${{ inputs.safeprobe }}' -eq 'yes') -ThemeChange '${{ inputs.themechange }}' -MarkerScan:('${{ inputs.markerscan }}' -eq 'yes') -MinimizeShot:('${{ inputs.minimizeshot }}' -eq 'yes') -HideAfter '${{ inputs.hideafter }}' -Autostart:('${{ inputs.autostart }}' -eq 'yes') -AiProbe:('${{ inputs.aiprobe }}' -eq 'yes')
 
       - name: 'The click path to a theme detail, and everything the Theme Studio page holds'
         if: ${{ inputs.job == 'clickpath' }}
