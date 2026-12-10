@@ -439,9 +439,29 @@ Beat ('  the family the page says is in use, as it prints it: [' + $inUseName + 
 
 Beat 'F4: press "Use for this theme" on a family that is not the one in use'
 if ($useB.Count -eq 0) { Beat '  there is no "Use for this theme" button, so nothing can be changed from the page'; Beat 'DONE'; return }
-$target = $useB[0]
+# The gallery is a scroll pane, so a button that exists in the tree can sit at 0,0 with no size until it is
+# scrolled into view. A press at those coordinates lands on nothing, which is what an earlier run did and then
+# reported as "the frame did not change". So the button is chosen by where it actually is, and the page is
+# scrolled until one of them is inside the window.
+function Pick-UseButton($winL, $winT, $winR, $winB) {
+  for ($try = 0; $try -lt 14; $try++) {
+    $cands = @(Get-Elements | Where-Object { $_.Name -like 'Use for this theme*' })
+    foreach ($cand in $cands) {
+      $rr = $cand.Current.BoundingRectangle
+      if ($rr.Width -gt 4 -and $rr.Height -gt 4 -and $rr.Y -gt ($winT + 70) -and ($rr.Y + $rr.Height) -lt ($winB - 40) -and $rr.X -gt ($winL + 240) -and ($rr.X + $rr.Width) -lt ($winR - 10)) {
+        return $cand
+      }
+    }
+    [DS]::WheelOne([int](($winL + $winR) / 2), [int](($winT + $winB) / 2), 1)
+    Start-Sleep -Milliseconds 500
+  }
+  return $null
+}
+$target = Pick-UseButton $winL $winT $winR $winB
+if (-not $target) { Beat '  no "Use for this theme" button ever came inside the window, so the page cannot be driven'; Beat 'DONE'; return }
 $tr = $target.Current.BoundingRectangle
 $tcx = [int]($tr.X + $tr.Width / 2); $tcy = [int]($tr.Y + $tr.Height / 2)
+Beat ('  the button is at ' + [int]$tr.X + ',' + [int]$tr.Y + ' ' + [int]$tr.Width + 'x' + [int]$tr.Height + ', inside the window ' + $winL + ',' + $winT + '..' + $winR + ',' + $winB)
 Beat ('  pressing the button at ' + $tcx + ',' + $tcy)
 [DS]::Click($tcx, $tcy)
 Start-Sleep -Seconds 6
