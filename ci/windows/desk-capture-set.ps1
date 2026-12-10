@@ -618,7 +618,7 @@ foreach ($key in $keyList) {
   $records += ($k + ' CAPTURED ' + $shot + ' wp=' + $wpNow + ' hash=' + $hash + ' wpfile=' + $hasFile + ' layer=' + $layer + ' mainclosed=' + $mainLeft + ' dock[' + $lw[0] + '] widgets[' + $lw[1] + '] secs=' + $el)
 }
 if ($TrayExit) {
-  Beat 'X1: exit the app through the tray menu, so the exit is the app's own and not a kill'
+  Beat "X1: exit the app through the tray menu, so the exit is the application own exit and not a kill"
   $tray = @(Get-TrayIcon)
   if ($tray.Count -eq 0) { Beat '  no tray icon named for Ryxo, so no tray exit could be done' }
   else {
