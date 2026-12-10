@@ -394,7 +394,7 @@ if ($Keys -eq 'index') {
   return
 }
 
-$keys = @($Keys -split ',' | Where-Object { $_ -ne '' })
+$keys = @($Keys -split '[,;\s]+' | Where-Object { $_ -ne '' })
 Beat ('C0: ' + $keys.Count + ' desktop theme(s) to capture on ' + $Edition)
 Beat ('  the Windows wallpaper before anything starts: [' + (Wallpaper-Now) + ']')
 $records = @()
