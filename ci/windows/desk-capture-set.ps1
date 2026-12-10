@@ -1144,6 +1144,7 @@ if (Has-Mode 'flicker2') {
     }
   }
   Start-Sleep -Seconds 4
+  Add-Type -Namespace RyxoProof -Name WinMove -MemberDefinition '[DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int X, int Y, int nWidth, int nHeight, bool bRepaint);' -ErrorAction SilentlyContinue
   $hid = 0
   foreach ($f in [DS]::Windows()) {
     $q = $f.Split('|')
@@ -1155,11 +1156,11 @@ if (Has-Mode 'flicker2') {
     $w = 0; $h2 = 0
     try { $rc = $parts[4].Split(','); $w = [int]$rc[2] - [int]$rc[0]; $h2 = [int]$rc[3] - [int]$rc[1] } catch {}
     if ($w -lt 1000 -or $h2 -lt 600) { continue }
-    [DS]::ShowWindow([IntPtr][int64]$q[0], 0) | Out-Null
+    [RyxoProof.WinMove]::MoveWindow([IntPtr][int64]$q[0], -2200, 0, $w, $h2, $true) | Out-Null
     $hid++
-    Beat ('  hid the app window [' + $tt + '] hwnd ' + $q[0] + ' ' + $w + 'x' + $h2)
+    Beat ('  moved the app window [' + $tt + '] hwnd ' + $q[0] + ' off-screen to -2200,0 keeping its size ' + $w + 'x' + $h2 + ', so its accessibility tree still exists')
   }
-  Beat ('  app windows hidden: ' + $hid)
+  Beat ('  app windows moved off-screen: ' + $hid)
   Start-Sleep -Milliseconds 1200
   Hide-RunnerConsole
   Dismiss-OSDialogs
