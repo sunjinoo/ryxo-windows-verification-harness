@@ -441,52 +441,53 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
   Beat ('  the cards asked for: ' + ($want -join ', '))
   $applied = @{}
   foreach ($n in $want) {
-    $hit = $false
-    for ($pct = 0; $pct -le 100 -and -not $hit; $pct = $pct + 10) {
+    # phase 1: find the card's number on screen, and the button that belongs to its column
+    $colx = $null; $btn = $null; $pct0 = $null
+    for ($pct = 0; $pct -le 100 -and -not $colx; $pct = $pct + 10) {
       if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct) } catch { }; Start-Sleep -Seconds 2 }
       $els = @(Get-Elements)
       $c = @($els | Where-Object { $_.Name -eq $n -and $_.W -le 24 -and $_.Y -ge ($top + 60) -and $_.Y -le ($bottom - 60) }) | Select-Object -First 1
       if (-not $c) { continue }
       $ccx = $c.X + [int]($c.W / 2)
-      # the card's own lines: everything in this card's column, from the number downwards
       $col = @($els | Where-Object { $_.Type -match 'Text|Label' -and $_.Name.Trim() -ne '' -and [math]::Abs(($_.X + [int]($_.W / 2)) - $ccx) -le 190 -and $_.Y -ge ($c.Y - 30) -and $_.Y -le ($c.Y + 520) })
       Beat ('  card ' + $n + ' at scroll ' + $pct + '%: the number node ' + $c.W + 'x' + $c.H + ' at ' + $c.X + ',' + $c.Y + ', and the lines in its column:')
       foreach ($t in ($col | Select-Object -First 12)) { Beat ('    [' + $t.Name + '] at ' + $t.X + ',' + $t.Y + ' ' + $t.W + 'x' + $t.H) }
-      # the button that belongs to this card: nearest centre x in the same column, below the number
-      $all = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -gt $c.Y -and $_.Y -le ($c.Y + 520) -and [math]::Abs(($_.X + [int]($_.W / 2)) - $ccx) -le 200 })
-      # a click only reaches the card if the button is inside the visible pane; a rectangle below the viewport is a
-      # scene coordinate the mouse cannot touch, so the page is scrolled further instead of clicking empty screen
-      $cands = @($all | Where-Object { $_.Y -ge $top -and ($_.Y + $_.H) -le $bottom })
-      if ($all.Count -gt 0 -and $cands.Count -eq 0) {
-        $b0 = $all | Select-Object -First 1
-        Beat ('    the Apply button for card ' + $n + ' is at ' + $b0.X + ',' + $b0.Y + ' ' + $b0.W + 'x' + $b0.H + ', below the visible pane (which ends at ' + $bottom + '), so this scroll position cannot click it; scrolling on')
-        continue
-      }
-      if ($cands.Count -eq 0) {
-        Beat ('    no Apply button in this card''s column at scroll ' + $pct + '%')
-        continue
-      }
-      $ab = $cands | Sort-Object { [math]::Abs(($_.X + [int]($_.W / 2)) - $ccx) } | Select-Object -First 1
-      $ax = $ab.X + [int]($ab.W / 2); $ay = $ab.Y + [int]($ab.H / 2)
-      Beat ('    clicking Apply at ' + $ax + ',' + $ay + ' (button ' + $ab.W + 'x' + $ab.H + ' at ' + $ab.X + ',' + $ab.Y + ', centre x ' + ($ab.X + [int]($ab.W / 2)) + ' against the number''s ' + $ccx + ')')
-      [DS]::Click($ax, $ay)
-      Start-Sleep -Seconds 4
-      Shot ('skin-' + $Edition + '-applied-' + $n + '.png')
-      $applied[$n] = 1
-      $hit = $true
-      if (Test-Path $appLog) {
-        $now3 = (Get-Item $appLog).Length
-        if ($now3 -gt $prev) {
-          $fs2 = [System.IO.File]::Open($appLog, 'Open', 'Read', 'ReadWrite'); $fs2.Position = $prev
-          $sr2 = New-Object System.IO.StreamReader($fs2); $add2 = $sr2.ReadToEnd(); $sr2.Close(); $fs2.Close()
-          $ap = @($add2 -split "`r?`n" | Where-Object { $_.Trim() -ne '' -and $_ -match '(?i)skin|notification' })
-          if ($ap.Count -eq 0) { Beat '    the app log did not mention a skin after this click' }
-          foreach ($l in $ap) { Beat ('    added: ' + $l) }
-          $prev = $now3
-        } else { Beat '    the app log did not change after this click' }
-      }
+      $b1 = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and [math]::Abs(($_.X + [int]($_.W / 2)) - $ccx) -le 200 }) | Sort-Object { [math]::Abs(($_.X + [int]($_.W / 2)) - $ccx) } | Select-Object -First 1
+      if (-not $b1) { Beat ('    no Apply button in this card''s column at scroll ' + $pct + '%'); continue }
+      $colx = $ccx; $btn = $b1; $pct0 = $pct
     }
-    if (-not $hit) { Beat ('  card ' + $n + ': never came on screen with an Apply button in its own column, so nothing was clicked for it') }
+    if (-not $btn) { Beat ('  card ' + $n + ': never came on screen with an Apply button in its own column, so nothing was clicked for it'); continue }
+    # phase 2: scroll in small steps until that button is inside the visible pane, then click it
+    $pct = $pct0
+    $guard = 0
+    while ($btn -and ($btn.Y -lt $top -or ($btn.Y + $btn.H) -gt $bottom) -and $pct -lt 100 -and $guard -lt 25) {
+      $pct = [math]::Min(100, $pct + 3)
+      $guard++
+      if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct) } catch { }; Start-Sleep -Seconds 1 }
+      $els2 = @(Get-Elements)
+      $btn = @($els2 | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Select-Object -First 1
+    }
+    if (-not $btn -or $btn.Y -lt $top -or ($btn.Y + $btn.H) -gt $bottom) {
+      Beat ('  card ' + $n + ': its Apply button could not be brought inside the visible pane (pane ' + $top + '..' + $bottom + '); nothing was clicked')
+      continue
+    }
+    $ax = $btn.X + [int]($btn.W / 2); $ay = $btn.Y + [int]($btn.H / 2)
+    Beat ('  card ' + $n + ': clicking Apply at ' + $ax + ',' + $ay + ' (button ' + $btn.W + 'x' + $btn.H + ' at ' + $btn.X + ',' + $btn.Y + ', centre x ' + $ax + ' against the column ' + $colx + ', scroll ' + $pct + '%)')
+    [DS]::Click($ax, $ay)
+    Start-Sleep -Seconds 4
+    Shot ('skin-' + $Edition + '-applied-' + $n + '.png')
+    $applied[$n] = 1
+    if (Test-Path $appLog) {
+      $now3 = (Get-Item $appLog).Length
+      if ($now3 -gt $prev) {
+        $fs2 = [System.IO.File]::Open($appLog, 'Open', 'Read', 'ReadWrite'); $fs2.Position = $prev
+        $sr2 = New-Object System.IO.StreamReader($fs2); $add2 = $sr2.ReadToEnd(); $sr2.Close(); $fs2.Close()
+        $ap = @($add2 -split "`r?`n" | Where-Object { $_.Trim() -ne '' -and $_ -match '(?i)skin|notification' })
+        if ($ap.Count -eq 0) { Beat '    the app log did not mention a skin after this click' }
+        foreach ($l in $ap) { Beat ('    added: ' + $l) }
+        $prev = $now3
+      } else { Beat '    the app log did not change after this click' }
+    }
   }
   Beat ('  cards applied: ' + $applied.Count + ' of ' + $want.Count + ' (' + (($applied.Keys | Sort-Object) -join ', ') + ')')
   if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 0) } catch { }; Start-Sleep -Seconds 1 }
