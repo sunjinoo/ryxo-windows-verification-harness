@@ -28,7 +28,8 @@ param(
   [string]$Screen = '1920x1080',
   [string]$Keys = 'index',
   [string]$Shard = '',
-  [switch]$Watch
+  [switch]$Watch,
+  [switch]$TrayExit
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -600,6 +601,49 @@ foreach ($key in $keyList) {
   $el = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
   Beat ('  ' + $k + ': captured ' + $shot + ' in ' + $el + ' s; wallpaper [' + $wpNow + '] hash ' + $hash + '; dock [' + $lw[0] + ']; widgets [' + $lw[1] + ']')
   $records += ($k + ' CAPTURED ' + $shot + ' wp=' + $wpNow + ' hash=' + $hash + ' wpfile=' + $hasFile + ' layer=' + $layer + ' mainclosed=' + $mainLeft + ' dock[' + $lw[0] + '] widgets[' + $lw[1] + '] secs=' + $el)
+}
+if ($TrayExit) {
+  Beat 'X1: exit the app through the tray menu, so the exit is the app's own and not a kill'
+  $tray = @(Get-TrayIcon)
+  if ($tray.Count -eq 0) { Beat '  no tray icon named for Ryxo, so no tray exit could be done' }
+  else {
+    Beat ('  the tray icon: ' + $tray[0].Name + ' at ' + $tray[0].X + ',' + $tray[0].Y + ' ' + $tray[0].W + 'x' + $tray[0].H)
+    [DS]::RightClickAt($tray[0].X + [int]($tray[0].W / 2), $tray[0].Y + [int]($tray[0].H / 2))
+    Start-Sleep -Seconds 2
+    $ap = App-Pids
+    $menu = $null
+    foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ($q[2] -eq '#32768' -and ($ap -contains [int]$q[1])) { $menu = $q; break } }
+    if ($menu -eq $null) { Beat '  the right-click opened no menu owned by the app, so no tray exit could be done' }
+    else {
+      $items = @()
+      try {
+        $mw = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][int64]$menu[0])
+        foreach ($el in $mw.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+          $nm = $el.Current.Name; $r = $el.Current.BoundingRectangle
+          if ($nm) { $items = $items + [pscustomobject]@{ Name = $nm; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }; Beat ('    menu item [' + $nm + ']') }
+        }
+      } catch { Beat ('  the menu could not be read: ' + $_.Exception.Message) }
+      $ex = @($items | Where-Object { $_.Name -match '(?i)^\s*(exit|quit|close ryxo)' }) | Select-Object -First 1
+      if ($ex) {
+        Beat ('  clicking [' + $ex.Name + ']')
+        [DS]::LeftClickAt($ex.X + [int]($ex.W / 2), $ex.Y + [int]($ex.H / 2))
+        $gone = $false
+        for ($i = 0; $i -lt 20; $i++) { Start-Sleep -Seconds 1; if (@(App-Pids).Count -eq 0) { $gone = $true; Beat ('  the app process was gone after ' + ($i + 1) + ' s'); break } }
+        if (-not $gone) { Beat '  the app process was still running 20 s after the tray exit' }
+      } else { Beat '  no menu item named for Exit was found' }
+    }
+  }
+  $sf = Join-Path $cfg ('settings-' + $Edition + '.json')
+  Beat ('  the settings file after the tray exit: ' + $sf + ' exists ' + (Test-Path $sf))
+  if (Test-Path $sf) { foreach ($l in @(Get-Content $sf)) { Beat ('    ' + $l) } }
+  Beat '  every line of the app log that mentions safe mode:'
+  if (Test-Path $appLog) {
+    $sm = @(Get-Content $appLog | Where-Object { $_ -match '(?i)safe.?mode' })
+    Beat ('    lines matching safe mode: ' + $sm.Count)
+    foreach ($l in $sm) { Beat ('    ' + $l) }
+    Beat '  the last 40 lines of the app log:'
+    foreach ($l in @(Get-Content $appLog -Tail 40)) { Beat ('    ' + $l) }
+  } else { Beat '    there is no app log' }
 }
 $rec = Join-Path $OutDir ('capture-record-' + $Edition + '.txt')
 Set-Content -Path $rec -Value $records
