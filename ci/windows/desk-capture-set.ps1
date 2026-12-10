@@ -38,6 +38,7 @@ param(
   [switch]$AiProbe,
   [switch]$AssistantPage,
   [switch]$DamageCheck,
+  [switch]$Inventory,
   [string]$HideAfter = '0',
   [switch]$TrayExit
 )
@@ -698,6 +699,48 @@ if ([int]$TraySwitch -gt 0) {
     foreach ($l in @(Get-Content $appLog -Tail 45)) { Beat ('    ' + $l) }
   }
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
+if ($Inventory) {
+  Beat 'I0: what the installed package actually ships, so the skins and the engine can be addressed by id'
+  Beat ('  install root: ' + $appDir)
+  Beat ('  installed edition file says: ' + (Edition-File))
+  $dirs = @(Get-ChildItem $appDir -Directory -ErrorAction SilentlyContinue | Sort-Object Name)
+  Beat ('  folders at the top of the install root: ' + $dirs.Count)
+  foreach ($d in $dirs) {
+    $fs = @(Get-ChildItem $d.FullName -Recurse -File -ErrorAction SilentlyContinue)
+    Beat ('    ' + $d.Name + '\  ' + $fs.Count + ' file(s), ' + [math]::Round((($fs | Measure-Object Length -Sum).Sum / 1MB), 1) + ' MB')
+    foreach ($sub in @(Get-ChildItem $d.FullName -Directory -ErrorAction SilentlyContinue | Select-Object -First 12)) { Beat ('        ' + $d.Name + '\' + $sub.Name) }
+  }
+  $topFiles = @(Get-ChildItem $appDir -File -ErrorAction SilentlyContinue | Sort-Object Length -Descending)
+  Beat ('  files at the top of the install root: ' + $topFiles.Count)
+  foreach ($f in $topFiles) { Beat ('    ' + $f.Name + '  ' + $f.Length + ' bytes') }
+  Beat '  manifests and json that could name the skins:'
+  $mans = @(Get-ChildItem $appDir -Recurse -File -Include *.json,*.manifest,*.txt -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 3MB -and $_.Name -match '(?i)skin|theme|manifest|catalog|index' } | Select-Object -First 25)
+  Beat ('    candidates: ' + $mans.Count)
+  foreach ($m in $mans) {
+    Beat ('    ' + $m.FullName.Substring($appDir.Length) + '  ' + $m.Length + ' bytes')
+    if ($m.Length -lt 200000) {
+      $head = (Get-Content $m.FullName -Raw -ErrorAction SilentlyContinue)
+      if ($head) { Beat ('      first 600 characters: ' + $head.Substring(0, [Math]::Min(600, $head.Length)).Replace("`r", ' ').Replace("`n", ' ')) }
+    }
+  }
+  $skinDirs = @(Get-ChildItem $appDir -Recurse -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)skin' } | Select-Object -First 10)
+  Beat ('  folders whose name mentions skins: ' + $skinDirs.Count)
+  foreach ($sd in $skinDirs) {
+    $kids = @(Get-ChildItem $sd.FullName -ErrorAction SilentlyContinue | Select-Object -First 40)
+    Beat ('    ' + $sd.FullName.Substring($appDir.Length) + ' holds ' + @(Get-ChildItem $sd.FullName -ErrorAction SilentlyContinue).Count + ' item(s), first 40:')
+    foreach ($k in $kids) { Beat ('      ' + $k.Name + $(if ($k.PSIsContainer) { '\' } else { '  ' + $k.Length + ' bytes' })) }
+  }
+  Beat '  the skin and theme lines the app logged, if it ran in this job:'
+  foreach ($pat in @('skin library', 'skin applied', 'theme applied', 'skins')) {
+    $hit = @()
+    if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') } | Select-Object -Last 4) }
+    Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
+    foreach ($l in $hit) { Beat ('      ' + $l) }
+  }
   Beat 'done'
   return
 }
