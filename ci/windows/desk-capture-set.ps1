@@ -967,12 +967,25 @@ if ($AiAsk) {
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
   Start-Sleep -Milliseconds 1500
   $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=89'
-  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $navArg = '--nav=assistant'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' ' + $navArg + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
   $aw = ''; $t = 0
   while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
-  Beat ('  the app window is up after ' + $t + ' s: ' + [bool]$aw)
+  Beat ('  the app window is up after ' + $t + ' s: ' + [bool]$aw + ', started with ' + $navArg)
   if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
   Start-Sleep -Seconds 10
+  $hasEdit = @(@(Get-MainElements) | Where-Object { $_.Type -match 'Edit' }).Count
+  if ($hasEdit -eq 0) {
+    Beat ('  ' + $navArg + ' left no text field on screen, so it is not the page key; trying --nav=ai')
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Start-Sleep -Seconds 2
+    $navArg = '--nav=ai'
+    Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' ' + $navArg + '"')) -WorkingDirectory $appDir -PassThru | Out-Null
+    $aw = ''; $t = 0
+    while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+    Beat ('  window up ' + [bool]$aw + ' with ' + $navArg)
+    Start-Sleep -Seconds 10
+  }
   $nav = $null
   foreach ($e in @(Get-MainElements)) {
     if (-not $e.Name) { continue }
