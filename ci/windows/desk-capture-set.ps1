@@ -1443,23 +1443,22 @@ public static void DragPath(int x1, int y1, int x2, int y2) {
   $map = @()
   for ($n = 1; $n -le 20; $n++) {
     $clicked = $null; $lab = $null; $k = $null
-    for ($try = 0; $try -lt 14 -and -not $clicked; $try++) {
+    for ($try = 0; $try -lt 24 -and -not $clicked; $try++) {
       $els = @(Get-MainElements)
       $lab = $els | Where-Object { $_.Name -and $_.Name.Trim() -eq ('{0:d2}' -f $n) -and $_.X -gt 250 } | Sort-Object X | Select-Object -First 1
       if (-not $lab) { Beat ('    skin ' + $n + ': its number label is not in the tree at all'); break }
-      $keeps = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -eq 'Keep this skin' -and $_.Y -gt 0 -and ($_.Y + $_.H) -lt 785 })
-      $k = $keeps | Where-Object { [math]::Abs($_.X - $lab.X) -lt 240 -and $_.Y -ge ($lab.Y + 240) } | Sort-Object Y | Select-Object -First 1
-      if (-not $k) { $k = $keeps | Where-Object { [math]::Abs($_.X - $lab.X) -lt 240 } | Sort-Object Y | Select-Object -First 1 }
+      $keeps = @($els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -eq 'Keep this skin' -and $_.Y -gt 40 -and ($_.Y + $_.H) -lt 780 })
+      $k = $keeps | Where-Object { [math]::Abs($_.X - $lab.X) -lt 240 -and $_.Y -ge ($lab.Y + 240) -and $_.Y -le ($lab.Y + 760) } | Sort-Object Y | Select-Object -First 1
       if ($k) { $clicked = $k; break }
-      $keys = $(if ($lab.Y -lt 200) { 2 } else { 1 })
-      Beat ('    skin ' + $n + ': label at y=' + $lab.Y + ', no Keep button on screen in its column; moving the pane (' + $(if ($keys -eq 1) { 'Page Down' } else { 'Page Up' }) + ')')
+      $keys = $(if ($lab.Y -lt 400) { 2 } else { 1 })
+      Beat ('    skin ' + $n + ': label at y=' + $lab.Y + ' and its own Keep button is not on screen; moving the pane (' + $(if ($keys -eq 1) { 'Page Down' } else { 'Page Up' }) + ')')
       [DS]::Click(700, 400)
       Start-Sleep -Milliseconds 250
-      for ($q = 0; $q -lt 3; $q++) {
+      for ($q = 0; $q -lt 10; $q++) {
         $vk = $(if ($keys -eq 1) { 0x22 } else { 0x21 })
-        [DS]::KeyDown($vk); Start-Sleep -Milliseconds 70; [DS]::KeyUp($vk); Start-Sleep -Milliseconds 350
+        [DS]::KeyDown($vk); Start-Sleep -Milliseconds 60; [DS]::KeyUp($vk); Start-Sleep -Milliseconds 220
       }
-      Start-Sleep -Milliseconds 500
+      Start-Sleep -Milliseconds 600
     }
     if (-not $clicked) { Beat ('  skin ' + $n + ': no Keep button reachable'); $map += [pscustomobject]@{ n = $n; label = ''; slug = ''; ok = 'NOT REACHED' }; continue }
     $before = @(); if (Test-Path $appLog) { $before = @(Get-Content $appLog | Where-Object { $_ -like '*skin applied*' }) }
