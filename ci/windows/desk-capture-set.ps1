@@ -39,6 +39,8 @@ param(
   [switch]$AssistantPage,
   [switch]$DamageCheck,
   [switch]$Inventory,
+  [switch]$GridProbe,
+  [string]$Modes = '',
   [string]$HideAfter = '0',
   [switch]$TrayExit
 )
@@ -524,6 +526,11 @@ function Close-MainWindow {
   return $false
 }
 
+$modesList = @()
+if ($Modes) { $modesList = @($Modes.Split(',') | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ }) }
+function Has-Mode($n) { return ($modesList -contains $n) }
+Beat ('  modes asked for on this run: [' + ($modesList -join ',') + ']')
+
 if ($Shard -eq '' -and $Keys -eq 'index') {
   Beat 'I1: every numbered card name on the Themes grid, in order'
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
@@ -703,7 +710,7 @@ if ([int]$TraySwitch -gt 0) {
   return
 }
 
-if ($Inventory) {
+if ($Inventory -or (Has-Mode 'inventory')) {
   Beat 'I0: what the installed package actually ships, so the skins and the engine can be addressed by id'
   Beat ('  install root: ' + $appDir)
   Beat ('  installed edition file says: ' + (Edition-File))
@@ -745,7 +752,7 @@ if ($Inventory) {
   return
 }
 
-if ($DamageCheck) {
+if ($DamageCheck -or (Has-Mode 'damagecheck')) {
   Beat 'D0: install is done; now damage one runtime binary under ai\engine\bin and run Setup.cmd again'
   Beat ('  package root: ' + $Root)
   foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
@@ -818,7 +825,7 @@ if ($DamageCheck) {
   return
 }
 
-if ($AssistantPage) {
+if ($AssistantPage -or (Has-Mode 'assistantpage')) {
   Beat 'AP0: open the assistant page inside the running app, with the desktop layer up, and capture what it really shows'
   $key = '89'
   if ($keyList.Count -gt 0) { $key = $keyList[0].Trim() }
@@ -877,7 +884,93 @@ if ($AssistantPage) {
   return
 }
 
-if ($AiProbe) {
+if ($GridProbe -or (Has-Mode 'gridprobe')) {
+  Beat 'G0: can the Theme Engine grid reach past the first few cards, driven the way a person would'
+  $from = '89'
+  if ($keyList.Count -gt 0) { $from = $keyList[0].Trim() }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Milliseconds 1500
+  $env:JAVA_TOOL_OPTIONS = '-Ddsx.desktopTheme=' + $from
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '" --nav=themes')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  the app window is up after ' + $t + ' s: ' + [bool]$aw)
+  if (-not $aw) { Beat '  no window, stopping'; Beat 'done'; return }
+  Start-Sleep -Seconds 8
+  foreach ($e in @(Get-MainElements)) {
+    if ($e.Type -match 'Button' -and $e.Name -and ($e.Name.Trim() -eq 'Change theme')) {
+      Beat ('  opening the grid: clicking Change theme at ' + $e.X + ',' + $e.Y)
+      [DS]::Click($e.X + [int]($e.W / 2), $e.Y + [int]($e.H / 2))
+      break
+    }
+  }
+  Start-Sleep -Seconds 4
+  function Card-Ids {
+    $ids = @()
+    foreach ($e in @(Get-MainElements)) {
+      if (-not $e.Name) { continue }
+      $m = [regex]::Match($e.Name.Trim(), '^(\d{1,3})\.\s')
+      if ($m.Success) { $ids += [int]$m.Groups[1].Value }
+    }
+    return @($ids | Sort-Object -Unique)
+  }
+  function Say-Ids($label) {
+    $ids = @(Card-Ids)
+    Beat ('    ' + $label + ': ' + $ids.Count + ' distinct theme ids present, first ' + (($ids | Select-Object -First 10) -join ',') + ' ... last ' + (($ids | Select-Object -Last 4) -join ','))
+    return $ids
+  }
+  $ids0 = Say-Ids 'on opening the grid'
+  Beat '  G1: mouse wheel over the grid, twenty notches down'
+  for ($i = 0; $i -lt 20; $i++) { [DS]::WheelOne(700, 420, -1); Start-Sleep -Milliseconds 350 }
+  $ids1 = Say-Ids 'after twenty wheel notches'
+  Beat '  G2: click inside the grid and press Page Down ten times'
+  [DS]::Click(700, 420)
+  Start-Sleep -Milliseconds 400
+  for ($i = 0; $i -lt 10; $i++) { [DS]::KeyDown(0x22); [DS]::KeyUp(0x22); Start-Sleep -Milliseconds 350 }
+  $ids2 = Say-Ids 'after ten Page Downs'
+  Beat '  G3: press End'
+  [DS]::Click(700, 420)
+  Start-Sleep -Milliseconds 400
+  [DS]::KeyDown(0x23); [DS]::KeyUp(0x23)
+  Start-Sleep -Seconds 2
+  $ids3 = Say-Ids 'after End'
+  Beat '  G4: drag the scrollbar to the bottom'
+  $bars = @(@(Get-MainElements) | Where-Object { $_.Type -match 'Thumb|ScrollBar' -or $_.Name -match '(?i)scroll' })
+  Beat ('    scroll bar or thumb elements exposed: ' + $bars.Count)
+  foreach ($b in $bars) { Beat ('      [' + ($b.Type -replace 'ControlType\.', '') + '] [' + (Clean-Name $b.Name) + '] at ' + $b.X + ',' + $b.Y + ' ' + $b.W + 'x' + $b.H) }
+  $thumb = $bars | Where-Object { $_.Type -match 'Thumb' } | Select-Object -First 1
+  $ids4 = @()
+  if ($null -ne $thumb) {
+    $sx = $thumb.X + [int]($thumb.W / 2); $sy = $thumb.Y + [int]($thumb.H / 2)
+    Beat ('    dragging the thumb from ' + $sx + ',' + $sy + ' down to ' + $sx + ',720')
+    [DS]::SetCursorPos($sx, $sy); Start-Sleep -Milliseconds 300
+    [DS]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 200
+    for ($y = $sy; $y -lt 720; $y += 40) { [DS]::SetCursorPos($sx, $y); Start-Sleep -Milliseconds 80 }
+    [DS]::SetCursorPos($sx, 720); Start-Sleep -Milliseconds 200
+    [DS]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Seconds 2
+    $ids4 = Say-Ids 'after dragging the thumb'
+  } else { Beat '    no thumb element was exposed, so the drag could not be done' }
+  $all = @(@($ids0) + @($ids1) + @($ids2) + @($ids3) + @($ids4) | Sort-Object -Unique)
+  Beat ('  G5: theme ids seen across every method: ' + $all.Count + ' of 300; the highest id ever seen: ' + (($all | Measure-Object -Maximum).Maximum))
+  Beat '  what the app itself logged about the grid:'
+  foreach ($pat in @('theme grid', 'cards', 'theme engine', 'scroll')) {
+    $hit = @()
+    if (Test-Path $appLog) { $hit = @(Get-Content $appLog | Where-Object { $_ -like ('*' + $pat + '*') } | Select-Object -Last 5) }
+    Beat ('    [' + $pat + '] ' + $hit.Count + ' line(s)')
+    foreach ($l in $hit) { Beat ('      ' + $l) }
+  }
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Seconds 1
+  $null = Shot ('grid-probe-' + $from)
+  Beat ('  captured grid-probe-' + $from + '.png')
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
+if ($AiProbe -or (Has-Mode 'aiprobe')) {
   Beat 'AI0: what this edition actually carries for the local engine, read off the installed files'
   Beat ('  installed edition file says: ' + (Edition-File))
   Beat ('  install root: ' + $appDir)
@@ -941,7 +1034,7 @@ if ($AiProbe) {
   return
 }
 
-if ($Autostart) {
+if ($Autostart -or (Has-Mode 'autostart')) {
   Beat 'A0: the autostart path RYXO leaves on this machine, and the launch Windows would do at logon'
   Beat ('  installed edition file says: ' + (Edition-File))
   $found = @()
@@ -1253,6 +1346,16 @@ if ($ThemeChange -ne '') {
   }
   Beat ('  the card: [' + (Clean-Name $card.Name) + '] at ' + $card.X + ',' + $card.Y + ' ' + $card.W + 'x' + $card.H + ', clicking its centre')
   [DS]::Click($card.X + [int]($card.W / 2), $card.Y + [int]($card.H / 2))
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  $t0 = Get-Date
+  $lwA = @(Layer-Windows)
+  $null = Shot ('theme-change-' + $from + '-to-' + $target + '-t0')
+  Beat ('  shot at +' + [math]::Round(((Get-Date) - $t0).TotalSeconds, 2) + ' s after the click: dock [' + $lwA[0] + '] widgets [' + $lwA[1] + ']')
+  Start-Sleep -Milliseconds 500
+  $lwB = @(Layer-Windows)
+  $null = Shot ('theme-change-' + $from + '-to-' + $target + '-t05')
+  Beat ('  shot at +' + [math]::Round(((Get-Date) - $t0).TotalSeconds, 2) + ' s after the click: dock [' + $lwB[0] + '] widgets [' + $lwB[1] + ']')
   Start-Sleep -Seconds 10
   $lw2 = @(Layer-Windows)
   $wp1 = Wallpaper-Now
