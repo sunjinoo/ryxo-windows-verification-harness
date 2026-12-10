@@ -1045,6 +1045,75 @@ if (Has-Mode 'enginemix') {
   return
 }
 
+if (Has-Mode 'firstrun2') {
+  Beat 'FR2: the start-with-Windows first-run path in the order that tests the fix - on a clean machine the Run entry is removed BEFORE the app has ever run, so the first launch must not record a choice it did not get; then the switch is read from the Settings page opened by name; then the entry is put back and the settings file reset, to show the positive case on the same machine'
+  $cmd0 = Join-Path $appDir 'Ryxo.cmd'
+  Beat ('  app folder: ' + $appDir + ' launcher present: ' + (Test-Path $cmd0))
+  if (-not (Test-Path $cmd0)) { Beat '  the step before this one did not install the package; stopping'; Beat 'done'; return }
+  $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+  $setFile = Join-Path $env:APPDATA 'Ryxo\settings-lite.json'
+  function RunVal { $v = ''; if (Test-Path $runKey) { if ((Get-Item $runKey).Property -contains 'Ryxo') { $v = (Get-ItemProperty $runKey).'Ryxo' } }; return $v }
+  function Show-Settings([string]$tag) {
+    $cfgRoot = Join-Path $env:APPDATA 'Ryxo'
+    if (Test-Path $cfgRoot) {
+      foreach ($sf in @(Get-ChildItem $cfgRoot -Filter 'settings*.json' -File -ErrorAction SilentlyContinue)) {
+        Beat ('  ' + $tag + ': ' + $sf.Name + ' ' + $sf.Length + ' bytes, every line')
+        foreach ($l in (Get-Content $sf.FullName)) { Beat ('    ' + $tag + ' settings: ' + $l.Trim()) }
+      }
+    }
+    Beat ('  ' + $tag + ': the HKCU Run entry Ryxo reads [' + (RunVal) + ']')
+    $n = 0; if (RunVal) { $n++ }
+    Beat ('  ' + $tag + ': autostart entries in total: ' + $n)
+  }
+  function Launch([string]$args2, [string]$tag, [int]$wait) {
+    foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+    Start-Sleep -Seconds 6
+    if ($args2) { Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd0 + '" ' + $args2)) -WorkingDirectory $appDir -PassThru | Out-Null }
+    else { Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd0 + '"')) -WorkingDirectory $appDir -PassThru | Out-Null }
+    $aw = ''; $t = 0
+    while ($t -lt 90 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+    Beat ('  ' + $tag + ': the window was up after ' + $t + ' s: ' + [bool]$aw)
+    Start-Sleep -Seconds $wait
+    Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Milliseconds 700
+    $null = Shot ('fr2-' + $tag)
+    return [bool]$aw
+  }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Seconds 2
+  Beat '  --- 1: the machine as the installer left it, before the app has ever run ---'
+  Show-Settings 'BEFORE'
+  if (Test-Path $appLog) { Beat ('  the app log exists before the first launch: True (' + (Get-Item $appLog).Length + ' bytes)') } else { Beat '  the app log exists before the first launch: False' }
+  $installerLine = RunVal
+  Beat '  --- 2: remove only the Run value, then launch for the first time, which is the case the fix is about ---'
+  if ($installerLine) { Remove-ItemProperty -Path $runKey -Name 'Ryxo' -ErrorAction SilentlyContinue }
+  Beat ('  the Run entry after the removal reads [' + (RunVal) + ']; the installer had written [' + $installerLine + ']')
+  $null = Launch '' 'first-launch-no-entry' 20
+  Show-Settings 'AFTER-FIRST-LAUNCH'
+  if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Where-Object { $_ -match '(?i)autostart|sign.?in|first.?run|start with|run key' } | Select-Object -Last 10)) { Beat ('    app log: ' + $l) } }
+  Beat '  --- 3: open the Settings page by name and read the start-with-Windows switch ---'
+  $null = Launch '--nav=settings' 'settings-by-name' 16
+  $any = 0
+  foreach ($e in @(Get-MainElements)) {
+    if ($e.Name -and $e.Name -match '(?i)start ryxo|sign in|autostart|start with windows') { $any++; Beat ('    on the page: [' + ($e.Type -replace 'ControlType\.', '') + '] [' + (Clean-Name $e.Name) + '] at ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
+  }
+  if ($any -eq 0) { Beat '    the settings page shows nothing about start with Windows' }
+  $st = @(Get-MainElements) | Where-Object { $_.Type -match 'CheckBox|Toggle' } | ForEach-Object { '[' + $_.Name + '] @' + $_.X + ',' + $_.Y }
+  Beat ('    every checkbox or toggle on the page: ' + ($st -join ' | '))
+  Beat '  --- 4: put the entry back exactly as the installer wrote it, reset the settings file, and launch again - the positive case ---'
+  if ($installerLine) {
+    New-ItemProperty -Path $runKey -Name 'Ryxo' -Value $installerLine -PropertyType String -Force | Out-Null
+    Beat ('  wrote the Run entry back as [' + (RunVal) + ']')
+  } else { Beat '  there was no installer line to write back' }
+  if (Test-Path $setFile) { Remove-Item $setFile -Force; Beat ('  deleted ' + $setFile + ' so the app is in its first-run state again') }
+  $null = Launch '' 'first-launch-with-entry' 20
+  Show-Settings 'AFTER-POSITIVE'
+  if (Test-Path $appLog) { foreach ($l in @(Get-Content $appLog | Where-Object { $_ -match '(?i)autostart|sign.?in|first.?run|start with|run key' } | Select-Object -Last 10)) { Beat ('    app log: ' + $l) } }
+  if (Test-Path $appLog) { Copy-Item $appLog (Join-Path $OutDir 'ryxo-firstrun2.log') -Force; Beat ('  copied the whole log to ' + (Join-Path $OutDir 'ryxo-firstrun2.log')) }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if (Has-Mode 'firstrun') {
   Beat 'FR0: the start-with-Windows first-run path on a clean machine - read the entry and the recorded choice before the app has ever run, launch it once, read both again, then remove only the Run value and launch once more'
   $cmd0 = Join-Path $appDir 'Ryxo.cmd'
