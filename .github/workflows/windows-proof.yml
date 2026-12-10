@@ -57,11 +57,16 @@ on:
         required: false
         type: string
         default: ''
-      job:
+      themes:
+    description: 'comma-separated theme ids for the capture jobs'
+    required: false
+    type: string
+    default: ''
+  job:
         description: 'layer, marked, arabic, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, parse]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, deskcapture, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, parse]
         default: layer
 
 permissions:
@@ -308,6 +313,14 @@ jobs:
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/theme-id-probe.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen 1280x800
+
+      - name: 'Apply a theme by the direct route, hide the app window and capture the desktop it draws'
+        if: ${{ inputs.job == 'deskcapture' }}
+        shell: pwsh
+        timeout-minutes: 40
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          ./ci/windows/theme-desktop-capture.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen 1280x800 -Ids '${{ inputs.themes }}'
 
       - name: 'The click path to a theme detail, and everything the Theme Studio page holds'
         if: ${{ inputs.job == 'clickpath' }}
