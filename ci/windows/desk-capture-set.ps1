@@ -380,6 +380,17 @@ function Get-TrayIcon {
   }
   return $out
 }
+function Find-App-Menu {
+  param([int[]]$ap)
+  $winList = [DS]::Windows()
+  foreach ($f in $winList) {
+    $q = $f.Split('|')
+    if ($q[2] -eq '#32768') {
+      if ($ap -contains [int]$q[1]) { return $q }
+    }
+  }
+  return $null
+}
 function Runner-Console-Windows {
   $out = @()
   foreach ($f in [DS]::Windows()) {
@@ -565,11 +576,7 @@ foreach ($key in $keyList) {
       Start-Sleep -Seconds 2
       $ap = App-Pids
       $menu = $null
-      $winList = [DS]::Windows()
-    foreach ($f in $winList) {
-      $q = $f.Split('|')
-      if ($q[2] -eq '#32768' -and ($ap -contains [int]$q[1])) { $menu = $q; break }
-    }
+      $menu = Find-App-Menu -ap $ap
       if ($menu -eq $null) { Beat '  the right-click opened no menu owned by the app' }
       else {
         Beat ('  the menu window: hwnd ' + $menu[0] + ' pid ' + $menu[1] + ' rect ' + $menu[4])
@@ -620,11 +627,7 @@ if ($TrayExit) {
     Start-Sleep -Seconds 2
     $ap = App-Pids
     $menu = $null
-    $winList = [DS]::Windows()
-    foreach ($f in $winList) {
-      $q = $f.Split('|')
-      if ($q[2] -eq '#32768' -and ($ap -contains [int]$q[1])) { $menu = $q; break }
-    }
+    $menu = Find-App-Menu -ap $ap
     if ($menu -eq $null) { Beat '  the right-click opened no menu owned by the app, so no tray exit could be done' }
     else {
       $items = @()
