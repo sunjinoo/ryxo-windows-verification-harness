@@ -254,6 +254,18 @@ Beat ('  ' + [DS]::SetMode([int]($Screen -split 'x')[0], [int]($Screen -split 'x
 Start-Sleep -Seconds 3
 Beat ('  screen now: ' + [DS]::Screen() + '; package root: ' + $Root + '; Setup.cmd present: ' + (Test-Path (Join-Path $Root 'Setup.cmd')))
 
+if ($TrayExit) {
+  $tn = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\TrayNotify'
+  try {
+    Set-ItemProperty -Path $tn -Name EnableAutoTray -Value 0 -Type DWord -ErrorAction Stop
+    Beat '  EnableAutoTray set to 0, so every notification icon is shown and the Ryxo icon is not behind the chevron'
+  } catch { Beat ('  EnableAutoTray could not be set: ' + $_.Exception.Message) }
+  & taskkill /f /im explorer.exe 2>&1 | Out-Null
+  Start-Sleep -Seconds 2
+  Start-Process 'explorer.exe' | Out-Null
+  Start-Sleep -Seconds 6
+  Beat '  explorer restarted before anything else, so the tray is rebuilt with the icons shown'
+}
 Beat 'K1: install the edition from the package, as it ships'
 $io = Join-Path $OutDir 'install-out.txt'; $ie = Join-Path $OutDir 'install-err.txt'
 $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $Root 'Setup.cmd') + '" /install ' + $Edition + ' /quiet')) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru -Wait
@@ -367,6 +379,10 @@ function Dismiss-OSDialogs {
 }
 function Get-TrayIcon {
   $out = @()
+  $sw = [DS]::Screen()
+  $screenW = [int]($sw.Split('x')[0])
+  $trayFrom = $screenW - 400
+  Beat ('  looking for the icon only in the notification area, from x ' + $trayFrom + ' to ' + $screenW)
   foreach ($cls in @('Shell_TrayWnd', 'TopLevelWindowForOverflowXamlIsland', 'NotifyIconOverflowWindow')) {
     $h = [DS]::Find($cls)
     if ($h -eq 0) { continue }
@@ -374,7 +390,13 @@ function Get-TrayIcon {
       $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
       foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
         $nm = $el.Current.Name
-        if ($nm -and $nm -match '(?i)ryxo') { $r = $el.Current.BoundingRectangle; if ([int]$r.Width -gt 0) { $out = $out + [pscustomobject]@{ Name = $nm; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height } } }
+        if ($nm -and $nm -match '(?i)ryxo') {
+          $r = $el.Current.BoundingRectangle
+          if ([int]$r.Width -gt 0) {
+            Beat ('    a Ryxo element in ' + $cls + ': [' + $nm + '] at ' + [int]$r.X + ',' + [int]$r.Y + ' ' + [int]$r.Width + 'x' + [int]$r.Height)
+            if ([int]$r.X -ge $trayFrom) { $out = $out + [pscustomobject]@{ Name = $nm; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height } }
+          }
+        }
       }
     } catch { }
   }
@@ -628,6 +650,7 @@ if ($TrayExit) {
     $ap = App-Pids
     $menu = $null
     $menu = Find-App-Menu -ap $ap
+    All-Windows-With-Process
     if ($menu -eq $null) { Beat '  the right-click opened no menu owned by the app, so no tray exit could be done' }
     else {
       $items = @()
