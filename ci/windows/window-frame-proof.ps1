@@ -371,12 +371,12 @@ function Open-FramesPage {
   Start-Sleep -Milliseconds 400
   $el = $null
   for ($step = 0; $step -lt 22; $step++) {
-    $el = Find-El 'Window Frames'
+    $el = Find-El 'Window chrome'
     if ($el) { break }
     [DS]::WheelOne($script:railX, $script:railY, 1)
     Start-Sleep -Milliseconds 350
   }
-  if (-not $el) { Beat '  [Window Frames] never appeared in the rail'; return $false }
+  if (-not $el) { Beat '  [Window chrome] never appeared in the rail'; return $false }
   $sigBefore = (@(Get-Elements | ForEach-Object { $_.Name.Trim() }) -join '|')
   $ok = Activate-El $el 'window frames'
   if (-not $ok) {
@@ -423,7 +423,7 @@ Start-Sleep -Milliseconds 700
 $script:railX = $winL + 70
 $script:railY = $winT + [int](($winB - $winT) / 2)
 
-Beat 'F3: open the Window Frames page and read what it shows before any change'
+Beat 'F3: open the Window chrome page and read what it shows before any change'
 $opened = Open-FramesPage
 if (-not $opened) { Beat '  the page could not be opened, so nothing about the frame is measured'; Beat 'DONE'; return }
 Shot ('frame-' + $Edition + '-1-before.png')
