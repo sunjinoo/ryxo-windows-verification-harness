@@ -1340,6 +1340,123 @@ if (Has-Mode 'pagesweep') {
   return
 }
 
+if (Has-Mode 'aifield2') {
+  Beat 'AF2: the prompt field and Send against the window rectangle with the page scrolled to the top and to the bottom, at 1280x752, at the smallest window the app allows, and maximised'
+  Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+  Add-Type -Namespace RyxoField2 -Name Win -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+[StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+'@
+  $cmd = Join-Path $appDir 'Ryxo.cmd'
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Seconds 3
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + ' --nav=assistant"')) -WorkingDirectory $appDir -PassThru | Out-Null
+  $aw = ''; $t = 0
+  while ($t -lt 70 -and -not $aw) { Start-Sleep -Seconds 1; $t++; $aw = App-Window }
+  Beat ('  window up after ' + $t + ' s: ' + [bool]$aw)
+  Start-Sleep -Seconds 12
+  Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Milliseconds 800
+
+  function Win-Box2 {
+    $h = Get-MainWindowHwnd
+    if ($h -eq 0) { return $null }
+    $r = New-Object 'RyxoField2.Win+RECT'
+    $null = [RyxoField2.Win]::GetWindowRect([IntPtr]$h, [ref]$r)
+    return @{ X = $r.Left; Y = $r.Top; W = ($r.Right - $r.Left); H = ($r.Bottom - $r.Top) }
+  }
+  function Scrollables {
+    $out = @()
+    $h = Get-MainWindowHwnd
+    if ($h -eq 0) { return $out }
+    try {
+      $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+      foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $sp = $null
+        try { $sp = $el.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) } catch { }
+        if (-not $sp) { continue }
+        $ct = ''; try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
+        $r = $el.Current.BoundingRectangle
+        $pct = -1; $canV = $false
+        try { $pct = [int]$sp.Current.VerticalScrollPercent; $canV = $sp.Current.VerticallyScrollable } catch { }
+        $out = $out + [pscustomobject]@{ El = $el; Sp = $sp; Type = ($ct -replace 'ControlType\.', ''); X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height; Pct = $pct; CanV = $canV }
+      }
+    } catch { }
+    return $out
+  }
+  function Page-Scroll {
+    $all = @(Scrollables)
+    if ($all.Count -eq 0) { return $null }
+    return ($all | Sort-Object { $_.W * $_.H } -Descending | Select-Object -First 1)
+  }
+  function Set-PageScroll([double]$pct) {
+    $p = Page-Scroll
+    if (-not $p) { Beat '    no page scroll element to move'; return $false }
+    try { $p.Sp.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct); Start-Sleep -Milliseconds 1200; return $true }
+    catch { Beat ('    the page scroll refused ' + $pct + ': ' + $_.Exception.Message); return $false }
+  }
+  function Measure([string]$label) {
+    $b = Win-Box2
+    if (-not $b) { Beat ('  ' + $label + ': no main window'); return }
+    Beat ('  ' + $label + ': WINDOW x=' + $b.X + ' y=' + $b.Y + ' w=' + $b.W + ' h=' + $b.H + '; bottom edge y=' + ($b.Y + $b.H))
+    $els = @(Get-MainElements)
+    $f = $els | Where-Object { $_.Name -and $_.Name.Trim() -match '(?i)^type a question' } | Select-Object -First 1
+    if (-not $f) { $f = $els | Where-Object { $_.Type -match '(?i)Edit|Document|TextArea' } | Sort-Object Y -Descending | Select-Object -First 1 }
+    $s = $els | Where-Object { $_.Type -match 'Button' -and $_.Name -and $_.Name.Trim() -match '(?i)^send$' } | Select-Object -First 1
+    if ($f) {
+      $fb = $f.Y + $f.H
+      $inside = (($f.X -ge $b.X) -and (($f.X + $f.W) -le ($b.X + $b.W)) -and ($f.Y -ge $b.Y) -and ($fb -le ($b.Y + $b.H)))
+      Beat ('  ' + $label + ': FIELD x=' + $f.X + ' y=' + $f.Y + ' w=' + $f.W + ' h=' + $f.H + '; bottom y=' + $fb + '; ' + ($fb - ($b.Y + $b.H)) + ' px past the window bottom; FULLY INSIDE: ' + $inside)
+    } else { Beat ('  ' + $label + ': no prompt field in the tree') }
+    if ($s) {
+      $sb = $s.Y + $s.H
+      $sinside = (($s.X -ge $b.X) -and (($s.X + $s.W) -le ($b.X + $b.W)) -and ($s.Y -ge $b.Y) -and ($sb -le ($b.Y + $b.H)))
+      Beat ('  ' + $label + ': SEND  x=' + $s.X + ' y=' + $s.Y + ' w=' + $s.W + ' h=' + $s.H + '; bottom y=' + $sb + '; ' + ($sb - ($b.Y + $b.H)) + ' px past the window bottom; FULLY INSIDE: ' + $sinside)
+    } else { Beat ('  ' + $label + ': no Send button in the tree') }
+    foreach ($sc in @(Scrollables)) {
+      Beat ('  ' + $label + ': scrollable ' + $sc.Type + ' rect ' + $sc.W + 'x' + $sc.H + ' at ' + $sc.X + ',' + $sc.Y + '; vertical position ' + $sc.Pct + ' percent; scrolls vertically: ' + $sc.CanV)
+    }
+  }
+  function Size-Window2([int]$w, [int]$hh) {
+    $h = Get-MainWindowHwnd
+    if ($h -eq 0) { return $false }
+    $null = [RyxoField2.Win]::SetWindowPos([IntPtr]$h, [IntPtr]::Zero, 0, 0, $w, $hh, 0x0004 -bor 0x0010)
+    Start-Sleep -Seconds 3
+    return $true
+  }
+
+  $null = Size-Window2 1280 752
+  $null = Set-PageScroll 0
+  Measure 'window 1280x752, page at the top'
+  $null = Shot 'af2-752-top'
+  $null = Set-PageScroll 100
+  Measure 'window 1280x752, page at the bottom'
+  $null = Shot 'af2-752-bottom'
+
+  $null = Size-Window2 1280 600
+  Measure 'asked for 1280x600 (the window may refuse to go that small)'
+  $null = Shot 'af2-600'
+  $null = Set-PageScroll 0
+  Measure 'window as small as it goes, page at the top'
+  $null = Set-PageScroll 100
+  Measure 'window as small as it goes, page at the bottom'
+  $null = Shot 'af2-small-bottom'
+
+  $h = Get-MainWindowHwnd
+  if ($h -ne 0) { $null = [DS]::ShowWin([long]$h, 3); Start-Sleep -Seconds 4 }
+  $null = Set-PageScroll 0
+  Measure 'maximised, page at the top'
+  $null = Shot 'af2-max-top'
+  $null = Set-PageScroll 100
+  Measure 'maximised, page at the bottom'
+  $null = Shot 'af2-max-bottom'
+
+  if (Test-Path $appLog) { Copy-Item $appLog (Join-Path $OutDir 'ryxo-aifield2.log') -Force }
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Beat 'done'
+  return
+}
+
 if (Has-Mode 'aiboth') {
   Beat 'AB0: one session - ask with the model present and get an answer (proof B), then move the model out, restart, ask again and see whether the command engine answers (proof A), then put it back'
   Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
