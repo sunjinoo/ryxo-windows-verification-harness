@@ -564,7 +564,13 @@ foreach ($pat in @('(?i)^install .*runtime', '(?i)^install llama', '(?i)runtime'
 if (-not $rt) {
   Beat '  no runtime control on the Models page, so Settings is opened for it'
   $page = Nav 'Settings' $apid
+  Show-Names 'the Settings page' $page 400
   foreach ($pat in @('(?i)^install .*runtime', '(?i)^install llama', '(?i)runtime')) { $rt = First-Name @($page | Where-Object { $_.Name.Length -lt 90 -and $_.Type -match 'Button' }) $pat; if ($rt) { break } }
+  if (-not $rt) {
+    $rtLines = @($page | Where-Object { $_.Name -match '(?i)runtime|llama|engine' } | ForEach-Object { '[' + ($_.Type -replace 'ControlType\.', '') + '] ' + (Clean-Name $_.Name) + ' rect ' + $_.X + ',' + $_.Y + ' ' + $_.W + 'x' + $_.H })
+    Beat ('  lines on Settings that name a runtime, an engine or llama: ' + $rtLines.Count)
+    foreach ($l in $rtLines) { Beat ('    settings says: ' + $l) }
+  }
 }
 if ($rt) {
   Beat ('  the runtime control: [' + (Clean-Name $rt.Name) + '] rect ' + $rt.X + ',' + $rt.Y + ' ' + $rt.W + 'x' + $rt.H)
