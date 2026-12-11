@@ -169,7 +169,31 @@ Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $bat[0].FullName 
 $t = 0; $up = $false
 while ($t -lt 180 -and -not $up) { Start-Sleep -Seconds 1; $t++; if (App-Window) { $up = $true } }
 Beat ('  a window was up after ' + $t + ' s: ' + $up)
-if (-not $up) { Beat 'FAILED: no window, so nothing in this job was tested'; exit 0 }
+if (-not $up) {
+  # the launcher starts javaw, which writes nowhere. Run the same class with the console java and keep what it says,
+  # and list every window and every java process on the machine, so a startup failure is a message and not a silence.
+  Beat '  DIAG: no window, so the same command line is run with the console java and its output kept'
+  foreach ($p in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^java' })) { Beat ('    java process: pid ' + $p.Id + ' name ' + $p.ProcessName + ' title [' + $p.MainWindowTitle + ']') }
+  foreach ($w in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle })) { Beat ('    window: pid ' + $w.Id + ' [' + $w.ProcessName + '] title [' + $w.MainWindowTitle + ']') }
+  $dir = $bat[0].DirectoryName
+  $jexe = Join-Path $dir 'runtime\bin\java.exe'
+  $cp2 = 'ryxo-ai.jar;lib/*'
+  if (-not (Test-Path $jexe)) { Beat ('  no bundled console java at ' + $jexe) }
+  else {
+    Beat ('  running: ' + $jexe + ' -cp "' + $cp2 + '" com.ryxo.ai.ui.Launcher')
+    $so2 = Join-Path $OutDir 'diag-out.txt'
+    $se2 = Join-Path $OutDir 'diag-err.txt'
+    $p2 = Start-Process -FilePath $jexe -ArgumentList @('-Dfile.encoding=UTF-8', '-cp', ('"' + $cp2 + '"'), 'com.ryxo.ai.ui.Launcher') -WorkingDirectory $dir -PassThru -RedirectStandardOutput $so2 -RedirectStandardError $se2
+    Start-Sleep -Seconds 45
+    Beat ('  the console java exited: ' + $p2.HasExited + $(if ($p2.HasExited) { ', exit code ' + $p2.ExitCode } else { '' }))
+    foreach ($f in @(@('out', $so2), @('err', $se2))) {
+      if (Test-Path $f[1]) { foreach ($l in @(Get-Content $f[1] -Tail 30)) { Beat ('    diag ' + $f[0] + ': ' + $l) } }
+    }
+    if (-not $p2.HasExited) { try { $p2.Kill() } catch { } }
+  }
+  Beat 'FAILED: no window, so nothing further in this job was tested'
+  exit 0
+}
 $apid = 0
 foreach ($p in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle -match '(?i)ryxo ai' })) { $apid = [int]$p.Id }
 Beat ('  the AI process id: ' + $apid)
