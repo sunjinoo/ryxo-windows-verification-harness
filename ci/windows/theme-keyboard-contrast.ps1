@@ -189,6 +189,8 @@ function Get-Elements {
           # an element scrolled out of view can report an infinite rectangle; converting that to Int32 throws and used
           # to abort the whole dump, which silently lost every element after it
           if ([double]::IsInfinity($r.X) -or [double]::IsInfinity($r.Y) -or [double]::IsInfinity($r.Width) -or [double]::IsInfinity($r.Height)) { $script:offscreen++; continue }
+          $off = $false; try { $off = [bool]$el.Current.IsOffscreen } catch { }
+          if ($off) { $script:offscreen++; continue }
           $out = $out + [pscustomobject]@{ Name = [string]$nm; Type = [string]$ct; AutoId = [string]$ai; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
         }
       }
@@ -657,6 +659,8 @@ function Get-ElsWithElement {
           $ct = ''; try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
           $r = $el.Current.BoundingRectangle
           if ([double]::IsInfinity($r.X) -or [double]::IsInfinity($r.Y) -or [double]::IsInfinity($r.Width) -or [double]::IsInfinity($r.Height)) { $script:offscreen++; continue }
+          $off = $false; try { $off = [bool]$el.Current.IsOffscreen } catch { }
+          if ($off) { $script:offscreen++; continue }
           $out = $out + [pscustomobject]@{ El = $el; Name = [string]$nm; Type = [string]$ct; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
         }
       }
@@ -806,7 +810,10 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     $btnA = $null
     $cA = @($elsA | Where-Object { $_.Name -eq $n -and $_.W -le 24 -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 40 }) | Select-Object -First 1
     if ($cA) {
-      $btnA = @($elsA | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -gt $cA.Y -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Sort-Object Y | Select-Object -First 1
+      $candA = @($elsA | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -gt $cA.Y -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Sort-Object Y | Select-Object -First 1
+      # a button clipped by the window edge is not read: half a button is not the button
+      if ($candA -and $candA.Y -ge $top -and ($candA.Y + $candA.H) -le $bottom -and $candA.X -ge $left -and ($candA.X + $candA.W) -le $right) { $btnA = $candA }
+      elseif ($candA) { Beat ('  the Apply button for card ' + $n + ' in the after dump is at ' + $candA.X + ',' + $candA.Y + ' ' + $candA.W + 'x' + $candA.H + ', which is not wholly inside the window (' + $left + ',' + $top + ' to ' + $right + ',' + $bottom + '), so it is not read there') }
     }
     $null = Contrast-Report $pngA (Box-Rect $navA) ('nav labels, after, ' + $n)
     $null = Contrast-Report $pngA (Body-Rect $n $btn) ('body text, after, ' + $n)
