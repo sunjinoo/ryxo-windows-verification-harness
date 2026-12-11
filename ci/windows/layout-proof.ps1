@@ -14,6 +14,7 @@ param(
   [string]$Edition = 'infinity',
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
   [string]$Manifest = 'ci/fixtures/layouts-manifest.csv',
+  [string]$Only = '',
   [int]$TimeoutSeconds = 180
 )
 $ErrorActionPreference = 'Continue'
@@ -65,7 +66,14 @@ foreach ($cand in @((Join-Path $env:JAVA_HOME 'bin\java.exe'), 'java')) { if ($c
 Beat ('  java: ' + $java)
 
 $rows = @(Import-Csv -Path $Manifest)
-Beat ('L3: the manifest lists ' + $rows.Count + ' layout(s); every command line below is the manifest own')
+$all = $rows.Count
+if ($Only -and $Only.Trim() -ne '') {
+  $want = @($Only -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+  $picked = @($rows | Where-Object { $want -contains $_.layout_id })
+  if ($picked.Count -gt 0) { $rows = $picked; Beat ('L3: a subset was asked for [' + ($want -join ',') + '], so ' + $rows.Count + ' of ' + $all + ' layout(s) will be drawn') }
+  else { Beat ('L3: the subset asked for [' + ($want -join ',') + '] matched no layout id, so all ' + $all + ' will be drawn rather than none') }
+}
+Beat ('L3: the manifest lists ' + $all + ' layout(s), ' + $rows.Count + ' in this run; every command line below is the manifest own')
 if ($rows.Count -eq 0) { Beat 'FAILED: the manifest has no rows'; exit 0 }
 
 $shots = Join-Path $env:RUNNER_TEMP 'layout-shots'
