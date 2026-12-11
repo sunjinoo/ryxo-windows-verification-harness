@@ -261,6 +261,22 @@ if (Test-Path $jar) {
       Beat ('  entries whose path mentions ' + $pat + ': ' + $hits.Count)
       foreach ($h in ($hits | Sort-Object FullName | Select-Object -First 4)) { Beat ('    ' + $h.FullName + '  ' + $h.Length + ' bytes') }
     }
+    # what the package is said to carry, checked inside the jar rather than taken on trust
+    foreach ($cls in @('GfxApi.class', 'WindowsProcessModules.class', 'PresentMonCsv.class', 'SkinLibraryView.class')) {
+      $hit = @($all | Where-Object { $_.FullName -like ('*' + $cls) })
+      $where = ''
+      if ($hit.Count -gt 0) { $where = ' (' + (($hit | Select-Object -First 2 | ForEach-Object { $_.FullName }) -join ', ') + ')' }
+      Beat ('  ' + $cls + ' in the jar: ' + $hit.Count + $where)
+    }
+    $slv = @($all | Where-Object { $_.FullName -like '*SkinLibraryView.class' }) | Select-Object -First 1
+    if ($slv) {
+      try {
+        $ms = New-Object System.IO.MemoryStream
+        $st = $slv.Open(); $st.CopyTo($ms); $st.Close()
+        $ascii = [System.Text.Encoding]::ASCII.GetString($ms.ToArray())
+        Beat ('  SkinLibraryView.class carries "skin-card-number-": ' + $ascii.Contains('skin-card-number-'))
+      } catch { Beat ('  SkinLibraryView.class could not be read: ' + $_.Exception.Message) }
+    }
     $groups = @($all | Group-Object { ($_.FullName -split '/')[0] } | Sort-Object Count -Descending)
     foreach ($grp in ($groups | Select-Object -First 12)) { Beat ('  jar top-level folder [' + $grp.Name + ']: ' + $grp.Count + ' entries') }
     $man = @($all | Where-Object { $_.FullName -match '(?i)manifest\.txt' } | Select-Object -First 1)
