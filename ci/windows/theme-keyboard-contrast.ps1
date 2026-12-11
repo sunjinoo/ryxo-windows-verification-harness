@@ -620,6 +620,7 @@ function Contrast-Report([string]$png, $rect, [string]$what) {
   # from the background. A one-pixel antialias edge must not decide the number, and a glyph core is never 1% of a region.
   $bestKey = ''; $bestDelta = -1; $bestCount = 0
   foreach ($e in $counts.GetEnumerator()) {
+    if ($e.Key -eq $bgKey) { continue }
     if ($e.Value -lt [math]::Max(30, [int]($total * 0.0005))) { continue }
     $p = $e.Key -split ','
     $l = Lum ([int]$p[0]) ([int]$p[1]) ([int]$p[2])
@@ -627,6 +628,11 @@ function Contrast-Report([string]$png, $rect, [string]$what) {
     if ($d -gt $bestDelta) { $bestDelta = $d; $bestKey = $e.Key; $bestCount = $e.Value }
   }
   if ($bestKey -eq '') { Beat ('  contrast [' + $what + ']: only one colour in the region, so no text was sampled'); return $null }
+  if ($bestDelta -lt 0.05) {
+    # a difference this small is noise between two shades of the same surface, not a glyph on a background
+    Beat ('  contrast [' + $what + ']: no text colour in this region - the closest colour to rgb(' + $bgKey + ') is rgb(' + $bestKey + ') at a luminance difference of ' + [math]::Round($bestDelta, 3) + ', which is one surface, not text; no ratio is given')
+    return $null
+  }
   $fgL = Lum ([int](($bestKey -split ',')[0])) ([int](($bestKey -split ',')[1])) ([int](($bestKey -split ',')[2]))
   $hi = [math]::Max($fgL, $bgL); $lo = [math]::Min($fgL, $bgL)
   $ratio = [math]::Round((($hi + 0.05) / ($lo + 0.05)), 2)
@@ -789,10 +795,22 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     Beat ('  after [' + $n + ']: the most common colours on screen: ' + ($colA -join '; '))
     Beat ('  after [' + $n + ']: navigation on screen: ' + (Nav-Side $navA $left $top $right $bottom))
     $pngA = Join-Path $OutDir ('theme-' + $n + '-after.png')
+    # the button is located again in the after dump: applying a skin can move it, and a rectangle taken before the
+    # apply can end up over something else entirely, which is how the Midnight Terminal reading landed on its nav bar
+    $btnA = $null
+    $cA = @($elsA | Where-Object { $_.Name -eq $n -and $_.W -le 24 -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 40 }) | Select-Object -First 1
+    if ($cA) {
+      $btnA = @($elsA | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -gt $cA.Y -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Sort-Object Y | Select-Object -First 1
+    }
     $null = Contrast-Report $pngA (Box-Rect $navA) ('nav labels, after, ' + $n)
     $null = Contrast-Report $pngA (Body-Rect $n $btn) ('body text, after, ' + $n)
-    $null = Contrast-Report $pngA (Button-Rect $btn) ('the Apply button frame, after, ' + $n)
-    $null = Contrast-Report $pngA (Button-Label-Rect $btn) ('the Apply button label, after, ' + $n)
+    if ($btnA) {
+      Beat ('  the Apply button in the after dump is at ' + $btnA.X + ',' + $btnA.Y + ' ' + $btnA.W + 'x' + $btnA.H + ' (it was at ' + $btn.X + ',' + $btn.Y + ' ' + $btn.W + 'x' + $btn.H + ' before the apply)')
+      $null = Contrast-Report $pngA (Button-Rect $btnA) ('the Apply button frame, after, ' + $n)
+      $null = Contrast-Report $pngA (Button-Label-Rect $btnA) ('the Apply button label, after, ' + $n)
+    } else {
+      Beat ('  the Apply button is not on screen in the after dump for card ' + $n + ', so no after reading is given for it (NOT TESTED for that reading, and no ratio is invented from the old rectangle)')
+    }
     if ($digA) { Beat ('  after [' + $n + ']: digit advance mean ' + $digA.mean_advance + ' px, sd ' + $digA.sd + ' over ' + $digA.samples + ' strings') }
     # ---- the app's own line, and the skin's own stylesheet
     $idLine = ''; $lines = @()
