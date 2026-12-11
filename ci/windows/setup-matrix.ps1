@@ -9,6 +9,9 @@ of the app:
             that jar, so the record cannot be the reason for a refusal. Setup must refuse it on the jar checksum
             and must install nothing.
   removed   lib\ryxo.jar deleted. Setup must refuse it and must install nothing.
+  step5     a file standing where the install folder would go and another where its .old backup would go, so the
+            step 5 move cannot succeed. This is the only case that reaches the failure after the copy is made, and
+            it is the only way to see which line Setup prints about the partial copy it leaves behind.
   clean     the package as it ships. Setup must install and reach step 8/8.
 
 The refusing cases run first, so the machine is clean when they are judged, and the installing case runs last so
@@ -86,13 +89,13 @@ function Staging-Report([string]$name) {
 }
 
 function Reset-State {
-  # only ever called when a refusing case has installed something it should not have
+  # puts the machine back to no install, whatever the case before it left, so the next case is judged from nothing
   $s = Install-State
-  if ($s.app_dir -or $s.start_menu_link -or $s.uninstall_entry -ne '') {
-    Beat '  the machine is not clean; removing what the previous case left so the next case is judged from nothing'
-    if (Test-Path $appDir) { Remove-Item $appDir -Recurse -Force -ErrorAction SilentlyContinue }
-    $stg = Join-Path $env:LOCALAPPDATA 'Ryxo-staging'
-    if (Test-Path $stg) { Beat '  removing the staging folder so the next case starts from nothing'; Remove-Item $stg -Recurse -Force -ErrorAction SilentlyContinue }
+  if ($s.app_dir -or $s.start_menu_link -or $s.uninstall_entry -ne '' -or $s.staging_folder) {
+    Beat '  putting the machine back to no install before the next case'
+    foreach ($p in @($appDir, ($appDir + '.old'), (Join-Path $env:LOCALAPPDATA 'Ryxo-staging'))) {
+      if (Test-Path $p) { Beat ('    removing ' + $p); Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue }
+    }
     if (Test-Path $startMenu) { Remove-Item $startMenu -Force -ErrorAction SilentlyContinue }
     $unKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
     if (Test-Path $unKey) {
@@ -182,6 +185,22 @@ function Run-Case([string]$name, [string]$tamper, [string]$expect, $expectExit) 
     Beat ('  lib\ryxo.jar is there now: ' + (Test-Path $jar))
     Beat ('  files in the copy after the removal: ' + (@(Get-ChildItem $work -Recurse -File).Count))
   }
+  $preSeeded = $false
+  if ($tamper -eq 'step5') {
+    # :promote renames an existing install folder aside before it moves the copy in, so a folder seeded at that path
+    # is simply moved out of the way and the install goes through. Two files in those two paths cannot be renamed
+    # aside and cannot receive a folder, so the move fails on the spot and the failure branch after the copy runs.
+    $preSeeded = $true
+    $oldPath = $appDir + '.old'
+    foreach ($p in @($appDir, $oldPath)) {
+      if (Test-Path $p) { Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    Set-Content -Path $appDir -Value 'a file standing where the install folder would go' -Encoding ascii
+    Set-Content -Path $oldPath -Value 'a file standing where the previous installation would be moved aside to' -Encoding ascii
+    Beat ('  a file, not a folder, stands where the install folder would go: ' + $appDir + ', ' + (Get-Item $appDir).Length + ' bytes')
+    Beat ('  a file, not a folder, stands where the previous installation would be moved aside: ' + $oldPath + ', ' + (Get-Item $oldPath).Length + ' bytes')
+    Beat '  so the step 5 move cannot put the staged copy there, and the failure after the copy is what runs'
+  }
   if (Test-Path $setupLog) { Remove-Item $setupLog -Force -ErrorAction SilentlyContinue }
   $null = Show-State 'before the install'
   $io = Join-Path $OutDir ('setup-' + $name + '-out.txt')
@@ -206,7 +225,8 @@ function Run-Case([string]$name, [string]$tamper, [string]$expect, $expectExit) 
   Staging-Report $name
   $reached8 = $false
   foreach ($l in @(Get-Content $io -ErrorAction SilentlyContinue)) { if ($l -match '\[8/8\]') { $reached8 = $true } }
-  $installed = ($afterState.app_dir -or $afterState.installed_jar -or $afterState.start_menu_link -or $afterState.uninstall_entry -ne '')
+  $installed = ($afterState.installed_jar -or $afterState.start_menu_link -or $afterState.edition_file -ne '' -or $afterState.uninstall_entry -ne '')
+  if (-not $preSeeded) { $installed = ($installed -or $afterState.app_dir) }
   Beat ('  reached step 8/8: ' + $reached8 + '; exit code ' + $p.ExitCode + '; anything installed: ' + $installed)
   if ($name -eq 'clean') {
     if ($p.ExitCode -eq 0 -and $reached8 -and $afterState.installed_jar) {
@@ -245,6 +265,7 @@ Run-Case 'flipped'  'flipped'  'must be refused on the jar checksum at step 2 an
 Run-Case 'otherjar' 'otherjar' 'a different jar under the same name, with a record naming it, must be refused on the jar checksum and must install nothing' 3
 Run-Case 'recordnames' 'recordnames' 'a different jar under the same name, with a record that satisfies the record check, must be refused on the jar checksum and must install nothing' 3
 Run-Case 'removed'  'removed'  'must be refused at step 1 and must install nothing' 2
+Run-Case 'step5'    'step5'    'must be refused at step 5, with the copy made and then dealt with, and must install nothing' 6
 Run-Case 'clean'    ''         'must install and reach step 8/8' 0
 
 if ($script:bad) {
