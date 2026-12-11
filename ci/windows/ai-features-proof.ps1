@@ -441,8 +441,8 @@ foreach ($pat in @('(?i)^install the image component', '(?i)install the image', 
 if (-not $imgInstall) {
   # the button is on screen but exposes no name and no pattern: it was measured from the capture
   # (its rectangle is x 285..544, y 165..179 in the maximised window) and is clicked at its centre
-  Beat '  no named install control, so the measured point is clicked instead: 410,172 (the install button seen in the capture)'
-  [DS]::Click(410, 172)
+  Beat '  no named install control, so the measured point is clicked instead: 432,187 (the centre of the install button, measured again off a full-size capture after 410,172 missed by 15 px)'
+  [DS]::Click(432, 187)
   Start-Sleep -Seconds 3
   $null = Shot 'aifeatures-1-images-install-clicked.png'
   for ($i = 0; $i -lt 72; $i++) {
