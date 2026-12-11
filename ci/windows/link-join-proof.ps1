@@ -385,6 +385,46 @@ if (Test-Path $deskCmd) {
   $null = Shot 'linkjoin-desk-running.png'
 } else { Beat '  there is no launcher to run, so Desktop wrote nothing and the rest of this test is about that' }
 
+Beat 'L3b: press Desktop own "Link to RYXO AI" button, then look for the file again'
+Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);' -Name Mouse -Namespace Harness -ErrorAction SilentlyContinue
+function Click-Inside($el, $win) {
+  # only a rectangle wholly inside the window is clicked, and the point is its own centre
+  if (-not $el -or -not $win) { return $false }
+  $q = $win.Split('|')[4] -split ','
+  $wx = [int]$q[0]; $wy = [int]$q[1]; $ww = [int]$q[2]; $wh = [int]$q[3]
+  if ($el.X -lt $wx -or $el.Y -lt $wy -or ($el.X + $el.W) -gt ($wx + $ww) -or ($el.Y + $el.H) -gt ($wy + $wh)) { return $false }
+  if ($el.W -le 0 -or $el.H -le 0) { return $false }
+  $cx = [int]($el.X + $el.W / 2); $cy = [int]($el.Y + $el.H / 2)
+  [System.Windows.Forms.Cursor]::Position = (New-Object System.Drawing.Point($cx, $cy))
+  Start-Sleep -Milliseconds 300
+  [Harness.Mouse]::mouse_event(2, 0, 0, 0, 0)
+  Start-Sleep -Milliseconds 80
+  [Harness.Mouse]::mouse_event(4, 0, 0, 0, 0)
+  return $true
+}
+$dwin = App-Window
+$dels = @(Get-Elements)
+Show-Names 'the Desktop window, every named element' $dels 140
+$dbtn = First-Name $dels '(?i)link to ryxo ai'
+if (-not $dbtn) { $dbtn = First-Name $dels '(?i)link' }
+if ($dbtn) {
+  Beat ('  the button: [' + (Clean-Name $dbtn.Name) + '] ' + $dbtn.Type + ' rect ' + $dbtn.X + ',' + $dbtn.Y + ' ' + $dbtn.W + 'x' + $dbtn.H)
+  $inv = Try-Invoke $dbtn
+  Beat ('  it was pressed through its own pattern: ' + $inv)
+  if (-not $inv) {
+    $clicked = Click-Inside $dbtn $dwin
+    Beat ('  it was clicked at its own centre inside the window instead: ' + $clicked)
+  }
+  Start-Sleep -Seconds 6
+  $null = Shot 'linkjoin-desk-after-link.png'
+  $dels2 = @(Get-Elements)
+  $said = @($dels2 | Where-Object { $_.Name -match '(?i)link|ryxo ai|found|not installed|wrote|written|linked|no ' })
+  Beat ('  what Desktop says after the press, ' + $said.Count + ' line(s):')
+  foreach ($e in $said) { Beat ('    desk said [' + $e.Type + '] ' + (Clean-Name $e.Name)) }
+} else {
+  Beat '  no element on the Desktop window names a link button, so the press was NOT TESTED; the dump above is the record'
+}
+
 Beat 'L4: the link file Desktop wrote, found on disk'
 $linkHits = @()
 $searchBases = @($env:LOCALAPPDATA, $env:APPDATA, $env:USERPROFILE, $env:ProgramData, $dRoot)
