@@ -279,8 +279,12 @@ function Get-Package([string]$url, [string]$sha, [string]$ed, [string]$tag) {
 
 function Check-Sums([string]$url, [string]$hash) {
   $resp = Invoke-WebRequest -Uri $SumsUrl -UseBasicParsing
-  $text = [string]$resp.Content
+  $raw = $resp.Content
+  if ($raw -is [byte[]]) { $text = [System.Text.Encoding]::UTF8.GetString($raw) }
+  elseif ($raw -is [array]) { $text = ($raw -join "`n") }
+  else { $text = [string]$raw }
   $asset = Split-Path ([uri]$url).AbsolutePath -Leaf
+  Beat ('  the sums file answered ' + $text.Length + ' characters, ' + (@($text -split "`n").Count) + ' line(s)')
   Beat ('  the asset name looked for in the sums file: ' + $asset)
   $line = @(($text -split "`n") | ForEach-Object { $_.Trim() } | Where-Object { ($_ -match '^[0-9a-fA-F]{64}\s') -and (($_ -split '\s+', 2)[1].TrimStart('*') -eq $asset) }) | Select-Object -First 1
   if (-not $line) { Beat ('  FAIL: the sums file carries no line for ' + $asset); throw ('no sums line for ' + $asset) }
