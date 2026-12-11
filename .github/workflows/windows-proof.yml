@@ -159,7 +159,17 @@ jobs:
           # is behind the API and needs a token: ask for the redirect first, then fetch the signed URL
           # without the header, because a signed blob URL rejects a request that carries one.
           $u = '${{ inputs.package_url }}'
-          if ($u -match '(?i)^https://(api\.)?github\.com/') {
+          # A public release asset needs no token at all. Try the plain URL first, and only take the token path when
+          # the plain fetch is refused, so an expired repository secret cannot stop a run on a public package.
+          $plain = $false
+          try {
+            Invoke-WebRequest -Uri $u -OutFile $zip -UseBasicParsing -MaximumRetryCount 2 -TimeoutSec 900
+            $plain = $true
+            'downloaded with no credentials at all: a public asset'
+          } catch {
+            'the plain download was refused: ' + $_.Exception.Message
+          }
+          if (-not $plain -and $u -match '(?i)^https://(api\.)?github\.com/') {
             # a package behind GitHub: a CI artifact on a branch, or an asset on a private release.
             # Both need a token, and both answer with a redirect to a signed blob URL that rejects a
             # request carrying an Authorization header, so the header goes on the first request only.
