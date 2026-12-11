@@ -20,9 +20,13 @@ param(
   [string]$SumsUrl = '',
   [string]$Edition = 'lite',
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
-  [string]$Screen = '1920x1080'
+  [string]$Screen = '1920x1080',
+  [string]$Only = 'all'
 )
 $ErrorActionPreference = 'Continue'
+$doImages = ($Only -eq 'all' -or $Only -eq 'images')
+$doCoding = ($Only -eq 'all' -or $Only -eq 'coding')
+$doVoice  = ($Only -eq 'all' -or $Only -eq 'voice')
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $Hb = Join-Path $OutDir ('heartbeat-aifeatures-' + $Edition + '.txt')
 
@@ -384,6 +388,19 @@ function Set-Text($el, [string]$text) {
   try { $el.El.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($text); return $true } catch { }
   return $false
 }
+function Bar-Pct([int]$apid) {
+  foreach ($b in @(Get-Els $apid | Where-Object { $_.Type -match 'ProgressBar' })) {
+    try {
+      $v = $b.El.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+      if ($v.Current.Maximum -gt 0) { return [math]::Round(100 * $v.Current.Value / $v.Current.Maximum, 1) }
+    } catch { }
+  }
+  return -1
+}
+function New-ImagesWide {
+  return @(Get-ChildItem $env:USERPROFILE -Recurse -File -Include '*.png','*.jpg','*.jpeg','*.webp' -ErrorAction SilentlyContinue |
+    Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-25) -and $_.FullName -notmatch '\\AppData\\Local\\Temp\\' -and $_.FullName -notmatch '\\_temp\\' })
+}
 function New-Images {
   $dirs = @((Join-Path $env:USERPROFILE 'Pictures'), (Join-Path $env:LOCALAPPDATA 'Ryxo-AI'), (Join-Path $env:APPDATA 'RYXO AI'))
   $found = @()
@@ -429,6 +446,7 @@ $mx = First-Name $els '(?i)^maximize$'
 if ($mx) { Beat ('  maximised, so the whole rail is on screen: ' + (Try-Press $mx)); Start-Sleep -Seconds 3 }
 $null = Shot 'aifeatures-0-start.png'
 
+if ($doImages) {
 Beat 'F2: Images - generate one picture'
 $page = Nav 'Images' $apid
 Show-Names 'the Images page' $page 400
@@ -477,10 +495,15 @@ if ($gen) {
   $t0 = Get-Date
   Beat ('  it was pressed: ' + (Try-Press $gen))
   $img = @()
-  for ($i = 0; $i -lt 60; $i++) {
-    Start-Sleep -Seconds 5
-    $img = @(New-Images)
-    $now = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)generat|done|error|failed|cannot|no model' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+  for ($i = 0; $i -lt 80; $i++) {
+    Start-Sleep -Seconds 15
+    $img = @(New-Images) + @(New-ImagesWide)
+    $img = @($img | Sort-Object FullName -Unique)
+    if (($i % 4) -eq 0 -or $img.Count -gt 0) {
+      $pct = Bar-Pct $apid
+      $now = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)making|generat|done|error|failed|cannot|no model' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+      Beat ('    [' + (Get-Date -Format 'HH:mm:ss') + '] progress bar ' + $pct + ' %, image files ' + $img.Count + ' | ' + (($now | Select-Object -First 4) -join ' | '))
+    }
     if ($img.Count -gt 0) { break }
   }
   $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
@@ -499,6 +522,8 @@ if ($gen) {
   else { Beat 'RESULT Images: no image and no message, so this is NOT TESTED rather than passed' }
 } else { Beat 'RESULT Images: no generate control was found by name, so generation was NOT TESTED; the dump above is the record' }
 
+}
+if ($doCoding) {
 Beat 'F3: Coding - a model, then a short piece of code'
 $page = Nav 'Coding' $apid
 Show-Names 'the Coding page' $page 400
@@ -522,7 +547,7 @@ if ($install) {
 } else { Beat '  no install or download control was found by name on the Models page' }
 $page = @(Get-Els $apid)
 $act = $null
-foreach ($pat in @('(?i)^activate', '(?i)^use this model', '(?i)^load this model', '(?i)^activate it')) { $act = First-Name @($page | Where-Object { $_.Name.Length -lt 90 -and $_.Type -match 'Button|Control' }) $pat; if ($act) { break } }
+foreach ($pat in @('(?i)^use this engine', '(?i)^activate', '(?i)^use this model', '(?i)^load this model')) { $act = First-Name @($page | Where-Object { $_.Name.Length -lt 90 -and $_.Type -match 'Button|Control' }) $pat; if ($act) { break } }
 if ($act) {
   Beat ('  the activate control: [' + (Clean-Name $act.Name) + '] rect ' + $act.X + ',' + $act.Y + ' ' + $act.W + 'x' + $act.H)
   Beat ('  it was pressed: ' + (Try-Press $act))
@@ -548,6 +573,8 @@ if ($act) {
   if ($ans.Count -gt 0) { Beat 'RESULT Coding: the page returned text; read it above and judge it as the answer' } else { Beat 'RESULT Coding: no answer text appeared, so this is NOT TESTED rather than passed' }
 } else { Beat 'RESULT Coding: no Explain or Generate control was found by name, so this was NOT TESTED' }
 
+}
+if ($doVoice) {
 Beat 'F4: speech out'
 $page = Nav 'Voice' $apid
 Show-Names 'the Voice page' $page 400
@@ -572,6 +599,7 @@ if ($spk) {
   else { Beat 'RESULT Speech: the named control refused the press, so nothing was tested - read the lines above' }
 } else { Beat 'RESULT Speech: no speaker control was found by name, so this was NOT TESTED; the dump above is the record' }
 
+}
 Beat 'F5: the record'
 $rec = Join-Path $OutDir ('aifeatures-record-' + $Edition + '.txt')
 Set-Content -Path $rec -Value @(
