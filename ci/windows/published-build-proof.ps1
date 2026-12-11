@@ -21,6 +21,7 @@ param(
   [string]$Edition = 'lite',
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
   [string]$Screen = '1920x1080',
+  [string]$Mode = 'quiet',
   [switch]$Motw
 )
 $ErrorActionPreference = 'Continue'
@@ -406,7 +407,14 @@ if ($brec) {
 $io = Join-Path $OutDir ('published-install-' + $Edition + '-out.txt')
 $ie = Join-Path $OutDir ('published-install-' + $Edition + '-err.txt')
 $t0 = Get-Date
-$p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $root 'Setup.cmd') + '" /install ' + $Edition + ' /quiet < NUL')) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru
+$argTail = '/install ' + $Edition + ' /quiet < NUL'
+if ($Mode -eq 'minimal') {
+  $answerFile = Join-Path $env:RUNNER_TEMP 'answer-minimal.txt'
+  Set-Content -Path $answerFile -Value @('1')
+  $argTail = '/install ' + $Edition + ' < "' + $answerFile + '"'
+  Beat ('  the install is asked for Minimal by answering the menu, because /quiet always takes Complete: stdin is a file holding 1')
+}
+$p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $root 'Setup.cmd') + '" ' + $argTail)) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru
 $exitAt = $null
 $watchUntil = (Get-Date).AddSeconds(8)
 $seen = @()
@@ -555,6 +563,7 @@ Set-Content -Path $rec -Value @(
   ('sums file cross-check ' + $(if ($sumsChecked) { 'the asset line was found in the sums file and compared' } else { 'FAIL: the sums file carries no line for this asset' })),
   ('sums file agreed with the download ' + $(if ($null -ne $sumsAgree) { $sumsAgree } else { 'not compared' })),
   ('mark-of-the-web on the script download ' + $zone),
+  ('install mode requested ' + $Mode),
   ('install exit ' + $(if ($p) { $p.ExitCode } else { 'not run' })),
   ('install seconds ' + $(if ($secs) { $secs } else { 'not run' })),
   ('Setup.cmd /check exit ' + $checkExe.ExitCode + ' (' + $checkMeaning + '), printed the frozen commit ' + $(if ($frozenCommit) { [string]($checkText -match [regex]::Escape($frozenCommit)) } else { 'no frozen commit given' }) + ', named this edition ' + [string]($checkText -match [regex]::Escape($Edition))),
