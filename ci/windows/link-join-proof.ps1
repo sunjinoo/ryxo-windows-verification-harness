@@ -416,6 +416,21 @@ if ($hitsBefore.Count -eq 0) {
 $deskPid = Pid-For '(?i)ryxo - .*edition'
 Beat ('  the Desktop process id: ' + $deskPid)
 
+$outboxEarly = $null
+if ($hitsBefore.Count -gt 0) {
+  try { $lj0 = Get-Content $hitsBefore[0].FullName -Raw | ConvertFrom-Json; if ($lj0.shared.outbox) { $outboxEarly = [string]$lj0.shared.outbox } } catch { }
+}
+$probeName = 'linkprobe-' + (Get-Date -Format 'HHmmss') + '.txt'
+$probePlaced = $false
+if ($outboxEarly) {
+  New-Item -ItemType Directory -Force -Path $outboxEarly | Out-Null
+  $probePath = Join-Path $outboxEarly $probeName
+  Set-Content -Path $probePath -Value @('PLACED BY THE HARNESS, NOT BY RYXO DESKTOP.', 'This file stands in for a file Desktop would share.', 'Sentinel sentence: the harbour at Alexandria opens at six.')
+  $probePlaced = $true
+  Beat ('  PLACED BY THE HARNESS BEFORE AI STARTED: ' + $probePath + ', ' + (Get-Item $probePath).Length + ' bytes, sha256 ' + (Get-FileHash $probePath -Algorithm SHA256).Hash.ToLower())
+  Beat '  it is a harness stand-in for Desktop sharing a file, and this line is the record that the harness put it there'
+} else { Beat '  no outbox path was known before AI started, so the probe was not placed early' }
+
 Beat 'L3b: press Desktop own "Link to RYXO AI" button, then look for the file again'
 Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);' -Name Mouse -Namespace Harness -ErrorAction SilentlyContinue
 function Click-Inside($el, $win) {
@@ -587,6 +602,9 @@ if ($setBtn) {
     $els = @(Get-Elements $aiPid)
     $null = Shot 'linkjoin-ai-after-link.png'
     Show-Names 'after pressing the link button' $els 140
+    $listed0 = @($els | Where-Object { $_.Name -match ('(?i)' + [regex]::Escape($probeName)) })
+    Beat ('  elements naming the probe file ' + $probeName + ': ' + $listed0.Count)
+    foreach ($e in $listed0) { Beat ('    probe [' + $e.Type + '] ' + (Clean-Name $e.Name) + ' rect ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
     $said = @($els | Where-Object { $_.Name -match '(?i)not installed|not found|could not|found|linked|no desktop|desktop is|link' })
     Beat ('  what the section says now, ' + $said.Count + ' line(s):')
     foreach ($e in $said) { Beat ('    said [' + $e.Type + '] ' + (Clean-Name $e.Name)) }
@@ -602,8 +620,8 @@ if ($linkPath) {
     Beat ('  the outbox the link file names: [' + $outbox + ']')
   } catch { Beat ('  the link file could not be parsed: ' + $_.Exception.Message) }
 }
-$probeName = 'linkprobe-' + (Get-Date -Format 'HHmmss') + '.txt'
-if ($outbox) {
+if ($probePlaced) { Beat ('  the probe is already in the outbox from before AI started: ' + $probeName) }
+elseif ($outbox) {
   New-Item -ItemType Directory -Force -Path $outbox | Out-Null
   $probePath = Join-Path $outbox $probeName
   Set-Content -Path $probePath -Value @('PLACED BY THE HARNESS, NOT BY RYXO DESKTOP.', 'This file stands in for a file Desktop would share.', 'Sentinel sentence: the harbour at Alexandria opens at six.')
