@@ -489,6 +489,7 @@ if ($outboxEarly) {
 
 Beat 'L3b: press Desktop own "Link to RYXO AI" button, then look for the file again'
 Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);' -Name Mouse -Namespace Harness -ErrorAction SilentlyContinue
+function q3title([string]$t) { return ($t -replace '\|', '/') }
 function Click-Inside($el, $win) {
   # only a rectangle wholly inside the window is clicked, and the point is its own centre
   if (-not $el -or -not $win) { return $false }
@@ -747,8 +748,30 @@ if ($send.Count -gt 0) {
   $pick = $null
   if ($sendBtn.Count -gt 0) { $pick = $sendBtn[0] } else { $pick = $send[0] }
   Beat ('  the send element that was pressed: [' + (Clean-Name $pick.Name) + '] ' + $pick.Type)
-  Beat ('  it was pressed: ' + (Try-Invoke $pick))
-  Start-Sleep -Seconds 8
+  # the send control opens a native file picker, and InvokePattern blocks on a modal dialog for minutes,
+  # so it is clicked at its own centre and the dialog is driven by hand
+  $aiWin = $null
+  foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ([int]$q[1] -eq $aiPid -and $q[2] -ne '#32770') { $aiWin = $f } }
+  $clickedSend = Click-Inside $pick $aiWin
+  Beat ('  it was clicked at its own centre inside the AI window instead of invoked: ' + $clickedSend)
+  $dlg = $null
+  for ($i = 0; $i -lt 20 -and -not $dlg; $i++) {
+    foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ($q[2] -eq '#32770') { $dlg = $q } }
+    if (-not $dlg) { Start-Sleep -Seconds 1 }
+  }
+  if ($dlg) {
+    Beat ('  a file dialog appeared: [' + $q3title($dlg[3]) + '] class ' + $dlg[2] + ' pid ' + $dlg[1] + ' rect ' + $dlg[4])
+    $null = Shot 'linkjoin-ai-send-dialog.png'
+    $null = [DS]::SetForegroundWindow([int64]$dlg[0])
+    Start-Sleep -Milliseconds 800
+    $typed = $probePath
+    if (-not $typed) { $typed = $probeName }
+    [System.Windows.Forms.SendKeys]::SendWait($typed)
+    Start-Sleep -Milliseconds 800
+    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    Beat ('  the probe path was typed into it and Enter pressed: ' + $typed)
+    Start-Sleep -Seconds 8
+  } else { Beat '  no file dialog appeared within 20 s of the press, so the send could not be completed' }
   $null = Shot 'linkjoin-ai-after-send.png'
   $elsAfter = @(Get-Elements $aiPid)
   $sent = @($elsAfter | Where-Object { $_.Name -match '(?i)sent|shared|to ryxo desktop|inbox' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
