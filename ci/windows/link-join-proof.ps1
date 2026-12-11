@@ -303,6 +303,11 @@ function Fetch([string]$u, [string]$dst) {
   return [math]::Round($sw.Elapsed.TotalSeconds, 1)
 }
 function Find-Name($els, [string]$pattern) { return @($els | Where-Object { $_.Name -match $pattern }) }
+function First-Name($els, [string]$pattern) {
+  $hits = @(Find-Name $els $pattern)
+  if ($hits.Count -eq 0) { return $null }
+  return $hits[0]
+}
 function Try-Invoke($el) {
   if (-not $el) { return $false }
   try { $el.El.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return $true } catch { }
@@ -382,9 +387,17 @@ if (Test-Path $deskCmd) {
 
 Beat 'L4: the link file Desktop wrote, found on disk'
 $linkHits = @()
-foreach ($base in @($env:LOCALAPPDATA, $env:APPDATA, $env:USERPROFILE)) {
+$searchBases = @($env:LOCALAPPDATA, $env:APPDATA, $env:USERPROFILE, $env:ProgramData, $dRoot)
+Beat ('  searched for it under: ' + ($searchBases -join ' | '))
+foreach ($base in $searchBases) {
   $linkHits = $linkHits + @(Get-ChildItem -Path $base -Recurse -File -Filter 'ryxo-link.json' -ErrorAction SilentlyContinue)
 }
+$anyLinkJson = @()
+foreach ($base in @((Join-Path $env:LOCALAPPDATA 'Ryxo'), (Join-Path $env:APPDATA 'Ryxo'))) {
+  if (Test-Path $base) { $anyLinkJson = $anyLinkJson + @(Get-ChildItem -Path $base -Recurse -File -Include '*link*.json','*.json' -ErrorAction SilentlyContinue) }
+}
+Beat ('  any json file at all under the two Ryxo data folders: ' + $anyLinkJson.Count)
+foreach ($j in ($anyLinkJson | Select-Object -First 15)) { Beat ('    json ' + $j.FullName + ' ' + $j.Length + ' bytes') }
 $linkPath = $null
 if ($linkHits.Count -gt 0) {
   $linkPath = $linkHits[0].FullName
@@ -413,9 +426,26 @@ if ($aiBat.Count -gt 0) {
 
 Beat 'L6: Settings, and the RYXO Desktop section, read by name'
 $els = @(Get-Elements)
+# the sidebar list runs past the window bottom at 1920x1080 (Settings sat at y=1121 with the window ending
+# at 955), so the sidebar is scrolled and re-read before anything is clicked
+$sidebar = First-Name $els '(?i)^desktop$'
+$scrollAt = $null
+if ($sidebar) { $scrollAt = @([int]($sidebar.X + [math]::Max(10, [int]($sidebar.W / 2))), [int]($sidebar.Y + 10)) }
+if ($scrollAt) {
+  for ($k = 1; $k -le 6; $k++) {
+    [System.Windows.Forms.Cursor]::Position = (New-Object System.Drawing.Point($scrollAt[0], $scrollAt[1]))
+    Start-Sleep -Milliseconds 200
+    [System.Windows.Forms.SendKeys]::SendWait('{PGDN}')
+    Start-Sleep -Milliseconds 400
+  }
+  Start-Sleep -Seconds 1
+  $null = Shot 'linkjoin-ai-sidebar-scrolled.png'
+  $els = @(Get-Elements)
+  Beat ('  the sidebar was scrolled with PgDn over ' + $scrollAt[0] + ',' + $scrollAt[1] + ', and the tree read again: ' + $els.Count + ' named elements')
+} else { Beat '  there was no Desktop nav element to aim a scroll at, so the sidebar was not scrolled' }
 Show-Names 'before any click' $els 120
-$setBtn = (Find-Name $els '(?i)^settings$')[0]
-if (-not $setBtn) { $setBtn = (Find-Name $els '(?i)settings')[0] }
+$setBtn = First-Name $els '(?i)^settings$'
+if (-not $setBtn) { $setBtn = First-Name $els '(?i)settings' }
 if ($setBtn) {
   Beat ('  the Settings element: [' + (Clean-Name $setBtn.Name) + '] ' + $setBtn.Type + ' rect ' + $setBtn.X + ',' + $setBtn.Y + ' ' + $setBtn.W + 'x' + $setBtn.H)
   $ok = Try-Invoke $setBtn
@@ -427,7 +457,7 @@ if ($setBtn) {
   $desk = Find-Name $els '(?i)desktop'
   Beat ('  elements naming RYXO Desktop: ' + $desk.Count)
   foreach ($e in ($desk | Select-Object -First 25)) { Beat ('    desktop [' + $e.Type + '] ' + (Clean-Name $e.Name) + ' rect ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
-  $linkBtn = (Find-Name $els '(?i)link')[0]
+  $linkBtn = First-Name $els '(?i)link'
   if ($linkBtn) {
     Beat ('  the link element: [' + (Clean-Name $linkBtn.Name) + '] ' + $linkBtn.Type + ' rect ' + $linkBtn.X + ',' + $linkBtn.Y + ' ' + $linkBtn.W + 'x' + $linkBtn.H)
     $ok2 = Try-Invoke $linkBtn
@@ -462,7 +492,7 @@ if ($outbox) {
 
 Beat 'L8: refresh the section and read whether the file is listed'
 $els = @(Get-Elements)
-$ref = (Find-Name $els '(?i)refresh')[0]
+$ref = First-Name $els '(?i)refresh'
 if ($ref) {
   Beat ('  the refresh element: [' + (Clean-Name $ref.Name) + '] ' + $ref.Type)
   Beat ('  it was pressed: ' + (Try-Invoke $ref))
@@ -477,7 +507,7 @@ if ($ref) {
 
 Beat 'L9: press that file and look for it in AI Documents'
 $els = @(Get-Elements)
-$fileBtn = (Find-Name $els ('(?i)' + [regex]::Escape($probeName)))[0]
+$fileBtn = First-Name $els ('(?i)' + [regex]::Escape($probeName))
 if ($fileBtn) {
   Beat ('  the file element: [' + (Clean-Name $fileBtn.Name) + '] ' + $fileBtn.Type)
   Beat ('  it was pressed: ' + (Try-Invoke $fileBtn))
