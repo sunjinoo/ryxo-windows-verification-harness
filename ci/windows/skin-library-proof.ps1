@@ -291,6 +291,9 @@ $els = @(Get-Elements)
 foreach ($e in ($els | Where-Object { $_.Type -match 'ToggleButton|Button' } | Sort-Object Y, X)) {
   Beat ('  nav candidate: ' + $e.W + 'x' + $e.H + ' at ' + $e.X + ',' + $e.Y + ' #' + $e.AutoId + ' [' + (Clean-Name $e.Name) + ']')
 }
+# the rail's own labels, so its position can be measured before and after a skin change without relying on ids
+$script:navNames = @($els | Where-Object { $_.Type -match 'ToggleButton|Button' -and $_.Name.Trim() -ne '' -and $_.Name -notmatch '(?i)^\s*(apply|preview|keep this skin|revert|تطبيق|معاينة)\s*$' } | ForEach-Object { $_.Name.Trim() } | Select-Object -Unique)
+Beat ('  the labels taken for the rail measurement: ' + $script:navNames.Count + ' (' + (($script:navNames | Select-Object -First 8) -join ', ') + ' ...)')
 
 Beat 'K5: open the Application Skin Library page'
 $nav = @($els | Where-Object { $_.AutoId -eq 'nav-skins' }) | Select-Object -First 1
@@ -437,7 +440,8 @@ Beat ('  cards whose Preview was exercised: ' + $done.Count + ' (' + (($done.Key
 
 # ---- helpers for the behaviour record
 function Nav-Box([object[]]$els) {
-  $nav = @($els | Where-Object { $_.AutoId -match '^nav-' -and $_.W -gt 0 -and $_.H -gt 0 })
+  $names = @($script:navNames)
+  $nav = @($els | Where-Object { $names -contains $_.Name.Trim() -and $_.W -gt 0 -and $_.H -gt 0 })
   if ($nav.Count -eq 0) { return $null }
   $x1 = ($nav | Measure-Object X -Minimum).Minimum
   $y1 = ($nav | Measure-Object Y -Minimum).Minimum
@@ -548,6 +552,9 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     Beat ('  before [' + $n + ']: the most common colours on screen: ' + ($colB -join '; '))
     if ($digB) { Beat ('  before [' + $n + ']: digit advance mean ' + $digB.mean_advance + ' px, sd ' + $digB.sd + ' over ' + $digB.samples + ' strings') }
     # ---- the click, and where it is
+    # what the page says above this button, so the click can be attributed from evidence and not from the loop index
+    $above = @($elsB | Where-Object { $_.Type -match 'Text|Label' -and $_.Name.Trim() -ne '' -and [math]::Abs(($_.X + [int]($_.W / 2)) - ($btn.X + [int]($btn.W / 2))) -le 200 -and $_.Y -lt $btn.Y -and $_.Y -ge ($btn.Y - 620) } | Sort-Object Y -Descending | Select-Object -First 6)
+    Beat ('  card ' + $n + ': the lines above the button being clicked: ' + (($above | ForEach-Object { '[' + $_.Name + ']' }) -join ' '))
     $ax = $btn.X + [int]($btn.W / 2); $ay = $btn.Y + [int]($btn.H / 2)
     $inside = ($ax -ge $left -and $ax -le $right -and $ay -ge $top -and $ay -le $bottom)
     Beat ('  card ' + $n + ': clicking Apply at ' + $ax + ',' + $ay + ' (button ' + $btn.W + 'x' + $btn.H + ' at ' + $btn.X + ',' + $btn.Y + ', column ' + $colx + ', scroll ' + $pct + '%)')
