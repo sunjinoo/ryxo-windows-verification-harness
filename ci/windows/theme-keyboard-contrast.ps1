@@ -809,7 +809,31 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
       $null = Contrast-Report $pngA (Button-Rect $btnA) ('the Apply button frame, after, ' + $n)
       $null = Contrast-Report $pngA (Button-Label-Rect $btnA) ('the Apply button label, after, ' + $n)
     } else {
-      Beat ('  the Apply button is not on screen in the after dump for card ' + $n + ', so no after reading is given for it (NOT TESTED for that reading, and no ratio is invented from the old rectangle)')
+      # applying a skin can move the page. Scroll the card back on screen and read its button in the skin that was
+      # just applied, rather than reading a rectangle that now sits over something else or giving no number at all.
+      $q = 0
+      while ($q -le 100 -and -not $btnA) {
+        if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $q) } catch { } }
+        Start-Sleep -Seconds 2
+        $elsC = @(Get-Elements)
+        $cC = @($elsC | Where-Object { $_.Name -eq $n -and $_.W -le 24 -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 40 }) | Select-Object -First 1
+        if ($cC) {
+          $bC = @($elsC | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -gt $cC.Y -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Sort-Object Y | Select-Object -First 1
+          if ($bC -and $bC.Y -ge $top -and ($bC.Y + $bC.H) -le $bottom) {
+            $btnA = $bC
+            Beat ('  card ' + $n + ' was scrolled back to ' + $q + '% after the apply; its Apply button is at ' + $bC.X + ',' + $bC.Y + ' ' + $bC.W + 'x' + $bC.H)
+          }
+        }
+        $q = $q + 10
+      }
+      if ($btnA) {
+        Shot ('theme-' + $n + '-button.png')
+        $pngC = Join-Path $OutDir ('theme-' + $n + '-button.png')
+        $null = Contrast-Report $pngC (Button-Rect $btnA) ('the Apply button frame, in the applied skin, ' + $n)
+        $null = Contrast-Report $pngC (Button-Label-Rect $btnA) ('the Apply button label, in the applied skin, ' + $n)
+      } else {
+        Beat ('  the Apply button could not be brought back on screen after the apply for card ' + $n + ', so no reading is given for it in the applied skin (NOT TESTED for that reading)')
+      }
     }
     if ($digA) { Beat ('  after [' + $n + ']: digit advance mean ' + $digA.mean_advance + ' px, sd ' + $digA.sd + ' over ' + $digA.samples + ' strings') }
     # ---- the app's own line, and the skin's own stylesheet
