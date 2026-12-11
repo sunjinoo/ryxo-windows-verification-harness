@@ -840,7 +840,19 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
         $null = Contrast-Report $pngC (Button-Rect $btnA) ('the Apply button frame, in the applied skin, ' + $n)
         $null = Contrast-Report $pngC (Button-Label-Rect $btnA) ('the Apply button label, in the applied skin, ' + $n)
       } else {
-        Beat ('  the Apply button could not be brought back on screen after the apply for card ' + $n + ', so no reading is given for it in the applied skin (NOT TESTED for that reading)')
+        # after a skin is applied the Skin Library re-renders and the card number nodes are no longer exposed, so the
+        # card cannot be found by its number again. Any Apply button that is wholly on screen in the after dump is
+        # rendered in the skin that was just applied, so one of those is read instead and named as such.
+        $any = @($elsA | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -ge $top -and ($_.Y + $_.H) -le $bottom }) | Sort-Object Y, X | Select-Object -First 1
+        if ($any) {
+          Beat ('  card ' + $n + ' could not be found by its number after the apply, so the reading is taken from an Apply button that is on screen in the applied skin, at ' + $any.X + ',' + $any.Y + ' ' + $any.W + 'x' + $any.H + ' (not this card''s own button)')
+          Shot ('theme-' + $n + '-button.png')
+          $pngC = Join-Path $OutDir ('theme-' + $n + '-button.png')
+          $null = Contrast-Report $pngC (Button-Rect $any) ('the Apply button frame, in the applied skin, ' + $n)
+          $null = Contrast-Report $pngC (Button-Label-Rect $any) ('the Apply button label, in the applied skin, ' + $n)
+        } else {
+          Beat ('  no Apply button is on screen after the apply for card ' + $n + ', so no reading is given for it in the applied skin (NOT TESTED for that reading)')
+        }
       }
     }
     if ($digA) { Beat ('  after [' + $n + ']: digit advance mean ' + $digA.mean_advance + ' px, sd ' + $digA.sd + ' over ' + $digA.samples + ' strings') }
