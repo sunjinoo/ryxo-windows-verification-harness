@@ -20,8 +20,8 @@ log "L0: the published Linux package for $ED, on a clean hosted machine"
 log "  url: $URL"
 if [ -z "$SUMS" ]; then
   LEAF=$(basename "${URL%%\?*}")
-  VER=$(echo "$LEAF" | sed -nE 's/^ryxo-([0-9.]+)\.[0-9]+-.*/\1/p')
-  BUILD=$(echo "$LEAF" | sed -nE 's/^ryxo-[0-9.]+\.([0-9]+)-.*/\1/p')
+  VER=$(echo "$LEAF" | sed -nE 's/^ryxo-([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+-.*/\1/p')
+  BUILD=$(echo "$LEAF" | sed -nE 's/^ryxo-[0-9]+\.[0-9]+\.[0-9]+\.([0-9]+)-.*/\1/p')
   if [ -n "$VER" ] && [ -n "$BUILD" ]; then
     SUMS="$(dirname "$URL")/SHA256SUMS-$VER-$BUILD.txt"
     log "  no sums url was given, so it is taken from the asset name: $SUMS"
