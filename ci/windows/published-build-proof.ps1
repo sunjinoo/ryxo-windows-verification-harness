@@ -417,13 +417,16 @@ $argTail = '/install ' + $Edition + ' /quiet < NUL'
 $answerFile = $null
 if ($Mode -eq 'minimal') {
   $answerFile = Join-Path $env:RUNNER_TEMP 'answer-minimal.txt'
-  Set-Content -Path $answerFile -Value @('1')
-  # The answer goes in as the child's stdin stream, not as a < "path" redirect inside the
-  # cmd /c string: that string already carries the quoted script path, and the second pair of
-  # quotes made cmd reject the whole line (exit 1, no output, "The filename, directory name, or
-  # volume label syntax is incorrect.") before Setup.cmd ran at all.
-  $argTail = '/install ' + $Edition
-  Beat ('  the install is asked for Minimal by answering the menu, because /quiet always takes Complete: stdin is a file holding 1, given to the child as its stdin stream')
+  # Setup.cmd only shows its menu when it is given no switch at all ("a person double-clicked the
+  # file"), so /install would skip the question and take Complete. The answers, in order: 1 on the
+  # menu (install), 1 on the mode question (Minimal), n to "Start it now".
+  # They go in as the child's stdin stream, not as a < "path" redirect inside the cmd /c string:
+  # that string already carries the quoted script path, and a second pair of quotes made cmd
+  # reject the whole line (exit 1, no output, "The filename, directory name, or volume label
+  # syntax is incorrect.") before Setup.cmd ran at all.
+  Set-Content -Path $answerFile -Value @('1', '1', 'n')
+  $argTail = ''
+  Beat ('  the install is asked for Minimal the way a person does it: Setup.cmd with no switch, then 1 on the menu and 1 on the mode question, fed as the child stdin stream')
 }
 $spSplat = @{
   FilePath = 'cmd.exe'
