@@ -16,6 +16,7 @@ $expected = @{
   'replace'    = @('replace-record-*.txt', 'replace-manifest-old.txt', 'replace-manifest-new.txt', 'replace-userdata-before.txt', 'replace-userdata-after.txt', 'replace-old-running.png', 'replace-new-running.png', 'ryxo-replace-*.log', 'heartbeat-replace-*.txt')
   'signintray' = @('signintray-record-*.txt', 'st-settings-page.png', 'st-after-click-1.png', 'st-after-click-2.png', 'st-after-click-3.png', 'st-before-close.png', 'st-after-close.png', 'st-tray-after-close.png', 'heartbeat-signintray-*.txt')
   'themekeys'  = @('theme-*-after.png', 'heartbeat-*.txt')
+  'published'  = @('published-record-*.txt', 'published-*-running.png', 'published-*.log', 'published-install-*-out.txt', 'published-uninstall-*-out.txt', 'published-motw-install-*-out.txt', 'heartbeat-published-*.txt')
 }
 'job: ' + $Job + ', edition: ' + $Edition + ', evidence folder: ' + $Dir
 if (-not $Dir -or -not (Test-Path $Dir)) {

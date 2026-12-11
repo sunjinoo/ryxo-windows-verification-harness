@@ -262,7 +262,7 @@ function Prompts-Seen([int]$seconds, [string]$tag) {
     }
     Start-Sleep -Milliseconds 400
   }
-  if ($seen.Count -eq 0) { Beat ('    ' + $tag + ': no SmartScreen, Defender, UAC or publisher window appeared in ' + $seconds + ' s') }
+  if ($seen.Count -eq 0) { Beat ('    ' + $tag + ': 0 prompt windows observed in ' + $seconds + ' s; this image cannot raise a SmartScreen or Defender prompt at all, so this number is not evidence about warnings') }
   return $seen
 }
 
@@ -283,17 +283,27 @@ $uac = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policie
 Beat ('  UAC: EnableLUA ' + $uac.EnableLUA + ', ConsentPromptBehaviorAdmin ' + $uac.ConsentPromptBehaviorAdmin + ', PromptOnSecureDesktop ' + $uac.PromptOnSecureDesktop)
 $ss = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' -ErrorAction SilentlyContinue
 Beat ('  SmartScreen (Explorer): SmartScreenEnabled [' + $ss.SmartScreenEnabled + ']')
+$mpRtp = 'not read'
 try {
   $mp = Get-MpComputerStatus -ErrorAction Stop
+  $mpRtp = [string]$mp.RealTimeProtectionEnabled
   Beat ('  Defender: AntivirusEnabled ' + $mp.AntivirusEnabled + ', RealTimeProtectionEnabled ' + $mp.RealTimeProtectionEnabled + ', AMServiceEnabled ' + $mp.AMServiceEnabled + ', signature version ' + $mp.AntivirusSignatureVersion + ' ' + $mp.AntivirusSignatureLastUpdated)
 } catch { Beat ('  Defender: the status could not be read: ' + $_.Exception.Message) }
+$prefPaths = @()
 try {
   $pref = Get-MpPreference -ErrorAction Stop
+  $prefPaths = @($pref.ExclusionPath)
   Beat ('  Defender exclusions on this machine: paths [' + (@($pref.ExclusionPath) -join ' | ') + '], extensions [' + (@($pref.ExclusionExtension) -join ' | ') + ']')
 } catch { Beat ('  Defender preferences could not be read: ' + $_.Exception.Message) }
 $det0 = 0
 try { $det0 = @(Get-MpThreatDetection -ErrorAction Stop).Count } catch { }
 Beat ('  Defender threat detections before the download: ' + $det0)
+
+Beat 'P1b: what this machine cannot test, said before any result below is read'
+Beat ('  SmartScreen: SmartScreenEnabled reads [' + $ss.SmartScreenEnabled + ']; with no value set the SmartScreen decision never happens on this image')
+Beat ('  Defender: RealTimeProtectionEnabled reads ' + $mpRtp + ' and the exclusion paths are [' + (@($prefPaths) -join ' | ') + ']')
+Beat '  a script download leaves no Zone.Identifier stream, so the published-download path carries no mark-of-the-web on any machine'
+Beat '  so this run cannot observe a SmartScreen prompt or a Defender detection: the install and launch results below are about the package own behaviour only, and an absent prompt here is not a clean-file result'
 
 Beat 'P2: download the published asset by its public url and check it against the published sum'
 $zip = Join-Path $env:RUNNER_TEMP ('published-' + $Edition + '.zip')
@@ -302,6 +312,8 @@ $bytes = (Get-Item $zip).Length
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
 Beat ('  downloaded in ' + [int]$dl.TotalSeconds + ' s: ' + $bytes + ' bytes, sha256 ' + $hash)
 Beat ('  the sum this run was given: ' + $Sha256 + ', matches: ' + ($hash -eq ([string]$Sha256).Trim().ToLower()))
+$sumsChecked = $false
+$sumsAgree = $null
 if ($SumsUrl) {
   try {
     $sumsResp = Invoke-WebRequest -Uri $SumsUrl -UseBasicParsing
@@ -309,12 +321,19 @@ if ($SumsUrl) {
     if ($sumsResp.Content -is [byte[]]) { $sumsText = [System.Text.Encoding]::UTF8.GetString($sumsResp.Content) } else { $sumsText = [string]$sumsResp.Content }
     Beat ('  the published sums file [' + $SumsUrl + '], whole:')
     foreach ($l in ($sumsText -split "`n")) { if ($l.Trim()) { Beat ('    ' + $l.Trim()) } }
-    $line = @(($sumsText -split "`n") | Where-Object { $_ -match [regex]::Escape((Split-Path $zip -Leaf)) -or $_ -match ('\.' + $Edition + '\.') }) | Select-Object -First 1
+    $assetName = Split-Path ([uri]$Url).AbsolutePath -Leaf
+    Beat ('  the asset name looked for in the sums file: ' + $assetName)
+    $line = @(($sumsText -split "`n") | ForEach-Object { $_.Trim() } | Where-Object { ($_ -match '^[0-9a-fA-F]{64}\s') -and (($_ -split '\s+', 2)[1].TrimStart('*') -eq $assetName) } | Select-Object -First 1
     if ($line) {
-      $sumInFile = ($line.Trim() -split '\s+')[0].ToLower()
-      Beat ('  the sums file line for this edition: [' + $line.Trim() + ']')
+      $sumInFile = ($line -split '\s+')[0].ToLower()
+      Beat ('  the sums file line for this asset: [' + $line + ']')
       Beat ('  the sums file sum matches what was downloaded: ' + ($sumInFile -eq $hash))
-    } else { Beat '  the sums file has no line for this asset, so nothing there could be compared' }
+      $sumsChecked = $true
+      $sumsAgree = ($sumInFile -eq $hash)
+    } else {
+      Beat ('  FAIL: the sums file carries no line for ' + $assetName + ', so the published sum could not be cross-checked; that makes this record a failure, not a blank')
+      $sumsChecked = $false
+    }
   } catch { Beat ('  the sums file could not be fetched: ' + $_.Exception.Message) }
 }
 $zone = 'none'
@@ -339,7 +358,7 @@ $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
 Beat ('  the install exited: ' + $p.HasExited + ', exit code ' + $p.ExitCode + ', after ' + $secs + ' s')
 foreach ($l in @(Get-Content $io -ErrorAction SilentlyContinue | Select-Object -Last 10)) { Beat ('    out: ' + $l) }
 foreach ($l in @(Get-Content $ie -ErrorAction SilentlyContinue | Select-Object -Last 5)) { Beat ('    err: ' + $l) }
-Beat ('  prompts seen during the install: ' + $seen.Count + $(if ($seen.Count -gt 0) { ' [' + ($seen -join ' | ') + ']' } else { '' }))
+Beat ('  prompt windows observed during the install: ' + $seen.Count + ' (this image cannot raise SmartScreen or Defender prompts; see P1b)' + $(if ($seen.Count -gt 0) { ' [' + ($seen -join ' | ') + ']' } else { '' }))
 $cmd = Join-Path $appDir 'Ryxo.cmd'
 Beat ('  launcher present: ' + (Test-Path $cmd) + ', installed-edition.txt: [' + (@(Get-Content (Join-Path $appDir 'installed-edition.txt') -ErrorAction SilentlyContinue) -join ' ') + ']')
 $det2 = 0
@@ -394,7 +413,6 @@ if (Test-Path $uc) {
   }
   Beat ('  the uninstaller exited: ' + $up.HasExited + ', exit code ' + $up.ExitCode + ', after ' + [math]::Round(((Get-Date) - $t2).TotalSeconds, 1) + ' s, timed out: ' + $unTimedOut)
   if (Test-Path $uo) { foreach ($l in @(Get-Content $uo -ErrorAction SilentlyContinue | Select-Object -Last 12)) { Beat ('    out: ' + $l) } }
-  foreach ($l in @(Get-Content $uo -ErrorAction SilentlyContinue | Select-Object -Last 8)) { Beat ('    out: ' + $l) }
   Start-Sleep -Seconds 2
   $removed = -not (Test-Path $cmd)
   Beat ('  the launcher is gone after the uninstall: ' + $removed)
@@ -421,7 +439,7 @@ if ($Motw) {
   $mp2.WaitForExit(600000) | Out-Null
   Beat ('  the marked install exited: ' + $mp2.HasExited + ', exit code ' + $mp2.ExitCode)
   foreach ($l in @(Get-Content $mo -ErrorAction SilentlyContinue | Select-Object -Last 6)) { Beat ('    out: ' + $l) }
-  Beat ('  prompts seen with the mark-of-the-web: ' + $seen2.Count + $(if ($seen2.Count -gt 0) { ' [' + ($seen2 -join ' | ') + ']' } else { '' }))
+  Beat ('  prompt windows observed with the mark-of-the-web: ' + $seen2.Count + ' (this image cannot raise SmartScreen or Defender prompts; see P1b)' + $(if ($seen2.Count -gt 0) { ' [' + ($seen2 -join ' | ') + ']' } else { '' }))
   Beat '  this case exists because a script download leaves no mark-of-the-web; it is not the published download path, it is the browser one'
 }
 
@@ -434,10 +452,13 @@ Set-Content -Path $rec -Value @(
   ('sha256 ' + $hash),
   ('published sum given ' + $Sha256),
   ('sum matched ' + ($hash -eq ([string]$Sha256).Trim().ToLower())),
+  ('sums file cross-check ' + $(if ($sumsChecked) { 'the asset line was found in the sums file and compared' } else { 'FAIL: the sums file carries no line for this asset' })),
+  ('sums file agreed with the download ' + $(if ($null -ne $sumsAgree) { $sumsAgree } else { 'not compared' })),
   ('mark-of-the-web on the script download ' + $zone),
   ('install exit ' + $(if ($p) { $p.ExitCode } else { 'not run' })),
   ('install seconds ' + $(if ($secs) { $secs } else { 'not run' })),
-  ('prompts during install ' + $seen.Count),
+  ('prompt windows observed during install ' + $seen.Count + ' (this image cannot raise a SmartScreen or Defender prompt; an absent prompt is not a clean-file result)'),
+  ('what this machine cannot test SmartScreenEnabled [' + $ss.SmartScreenEnabled + '], Defender RealTimeProtectionEnabled ' + $mpRtp + ', exclusions [' + (@($prefPaths) -join ' | ') + '], no mark-of-the-web on a script download'),
   ('window up ' + [bool]$aw + ' after ' + $toWindow + ' s'),
   ('screenshot published-' + $Edition + '-running.png'),
   ('uninstall attempted ' + (Test-Path $uc)),
@@ -448,4 +469,6 @@ Set-Content -Path $rec -Value @(
 Beat ('  record written: ' + $rec)
 foreach ($l in @(Get-Content $rec)) { Beat ('    ' + $l) }
 Beat '  this run is evidence about the published build, not about any freeze candidate, and it is not a release gate'
+if ($SumsUrl -and -not $sumsChecked) { throw 'the published sums file carried no line for this asset, so the published sum was never cross-checked and this record does not count' }
+if ($SumsUrl -and $sumsAgree -eq $false) { throw 'the published sums file disagrees with the downloaded bytes, so this record does not count' }
 Beat 'done'
