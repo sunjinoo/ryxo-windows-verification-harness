@@ -15,11 +15,18 @@ param(
   [string]$OldRoot = '',
   [string]$NewRoot = '',
   [string]$Edition = 'lite',
-  [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots')
+  [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
+  [string]$Screen = '1920x1080'
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $Hb = Join-Path $OutDir ('heartbeat-replace-' + $Edition + '.txt')
+
+function Beat([string]$m) {
+  $line = '[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m
+  Add-Content -Path $Hb -Value $line
+  Write-Host $line
+}
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -158,12 +165,6 @@ $appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
 $cfg = Join-Path $env:APPDATA 'Ryxo'
 $appLog = Join-Path $cfg 'logs\ryxo.log'
 
-function Beat([string]$m) {
-  $line = '[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m
-  Add-Content -Path $Hb -Value $line
-  Write-Host $line
-}
-
 function Shot([string]$name) {
   $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
   $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
@@ -186,6 +187,19 @@ function App-Window {
     if (($ap -contains [int]$q[1]) -and $q[3] -match 'Ryxo') { return $f }
   }
   return ''
+}
+
+function Runner-Console-Windows {
+  $out = @()
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    if ($q[2] -eq 'CASCADIA_HOSTING_WINDOW_CLASS' -or $q[3] -match 'HostedComputeAgent') { $out = $out + ,$q }
+  }
+  return $out
+}
+
+function Show-RunnerConsole {
+  foreach ($q in @(Runner-Console-Windows)) { $null = [DS]::ShowWin([int64]$q[0], 5) }
 }
 
 function Hide-RunnerConsole {
@@ -266,6 +280,9 @@ function Jars-In([string]$dir) {
 }
 
 Beat ('R0: the two packages, before either is installed. edition: ' + $Edition)
+Beat ('  ' + [DS]::SetMode([int]($Screen -split 'x')[0], [int]($Screen -split 'x')[1]))
+Start-Sleep -Seconds 2
+Beat ('  screen now: ' + [DS]::Screen())
 Beat ('  old package root: ' + $OldRoot + ', files: ' + (@(Get-ChildItem $OldRoot -Recurse -File -ErrorAction SilentlyContinue).Count) + ', Setup.cmd present: ' + (Test-Path (Join-Path $OldRoot 'Setup.cmd')))
 Beat ('  new package root: ' + $NewRoot + ', files: ' + (@(Get-ChildItem $NewRoot -Recurse -File -ErrorAction SilentlyContinue).Count) + ', Setup.cmd present: ' + (Test-Path (Join-Path $NewRoot 'Setup.cmd')))
 if (-not (Test-Path (Join-Path $OldRoot 'Setup.cmd'))) { Beat '  the old package root has no Setup.cmd, so there is nothing to install first'; Beat 'done'; return }

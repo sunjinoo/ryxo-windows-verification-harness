@@ -25,6 +25,12 @@ $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $Hb = Join-Path $OutDir ('heartbeat-signintray-' + $Edition + '.txt')
 
+function Beat([string]$m) {
+  $line = '[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m
+  Add-Content -Path $Hb -Value $line
+  Write-Host $line
+}
+
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName UIAutomationClient
@@ -162,12 +168,6 @@ $appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
 $cfg = Join-Path $env:APPDATA 'Ryxo'
 $appLog = Join-Path $cfg 'logs\ryxo.log'
 
-function Beat([string]$m) {
-  $line = '[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m
-  Add-Content -Path $Hb -Value $line
-  Write-Host $line
-}
-
 function Shot([string]$name) {
   $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
   $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
@@ -267,6 +267,19 @@ function All-Windows-With-Process {
     try { $pn = (Get-Process -Id ([int]$q[1]) -ErrorAction Stop).ProcessName } catch { $pn = 'unknown' }
     Beat ('    hwnd ' + $q[0] + ' pid ' + $q[1] + ' [' + $pn + '] class [' + $q[2] + '] title [' + $q[3] + '] rect ' + $q[4] + ' style ' + $q[5])
   }
+}
+
+function Runner-Console-Windows {
+  $out = @()
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    if ($q[2] -eq 'CASCADIA_HOSTING_WINDOW_CLASS' -or $q[3] -match 'HostedComputeAgent') { $out = $out + ,$q }
+  }
+  return $out
+}
+
+function Show-RunnerConsole {
+  foreach ($q in @(Runner-Console-Windows)) { $null = [DS]::ShowWin([int64]$q[0], 5) }
 }
 
 function Hide-RunnerConsole {
