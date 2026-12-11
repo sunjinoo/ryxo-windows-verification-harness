@@ -847,19 +847,10 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
         $null = Contrast-Report $pngC (Button-Rect $btnA) ('the Apply button frame, in the applied skin, ' + $n)
         $null = Contrast-Report $pngC (Button-Label-Rect $btnA) ('the Apply button label, in the applied skin, ' + $n)
       } else {
-        # after a skin is applied the Skin Library re-renders and the card number nodes are no longer exposed, so the
-        # card cannot be found by its number again. Any Apply button that is wholly on screen in the after dump is
-        # rendered in the skin that was just applied, so one of those is read instead and named as such.
-        $any = @($elsA | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -ge $top -and ($_.Y + $_.H) -le $bottom }) | Sort-Object Y, X | Select-Object -First 1
-        if ($any) {
-          Beat ('  card ' + $n + ' could not be found by its number after the apply, so the reading is taken from an Apply button that is on screen in the applied skin, at ' + $any.X + ',' + $any.Y + ' ' + $any.W + 'x' + $any.H + ' (not this card''s own button)')
-          Shot ('theme-' + $n + '-button.png')
-          $pngC = Join-Path $OutDir ('theme-' + $n + '-button.png')
-          $null = Contrast-Report $pngC (Button-Rect $any) ('the Apply button frame, in the applied skin, ' + $n)
-          $null = Contrast-Report $pngC (Button-Label-Rect $any) ('the Apply button label, in the applied skin, ' + $n)
-        } else {
-          Beat ('  no Apply button is on screen after the apply for card ' + $n + ', so no reading is given for it in the applied skin (NOT TESTED for that reading)')
-        }
+        # after a skin is applied the Skin Library re-renders and the card number nodes stop being exposed, so the
+        # card cannot be found again. This is reported as what the page does: no other button is substituted for this
+        # card's own, because a reading of a button I cannot tie to the card would be a guess dressed as a measurement.
+        Beat ('  NOT TESTED: the card could not be found again after the apply - its number node is not exposed in any dump from 0% to 100% - so its Apply button is not read in the applied skin, and no other button is substituted for it')
       }
     }
     if ($digA) { Beat ('  after [' + $n + ']: digit advance mean ' + $digA.mean_advance + ' px, sd ' + $digA.sd + ' over ' + $digA.samples + ' strings') }
