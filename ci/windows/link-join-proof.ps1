@@ -359,6 +359,53 @@ $setup = @(Get-ChildItem $dRoot -Recurse -File -Filter 'Setup.cmd' -ErrorAction 
 Beat ('  the AI launcher: ' + $(if ($aiBat.Count -gt 0) { $aiBat[0].FullName } else { 'NOT FOUND' }))
 Beat ('  the Desktop installer: ' + $(if ($setup.Count -gt 0) { $setup[0].FullName } else { 'NOT FOUND' }))
 
+Beat 'L1b: the negative reading first - RYXO AI on a machine with no Desktop installed at all'
+function Start-AI {
+  if ($aiBat.Count -eq 0) { return $false }
+  $o = Join-Path $OutDir 'linkjoin-ai-run-out.txt'
+  $e = Join-Path $OutDir 'linkjoin-ai-run-err.txt'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $aiBat[0].FullName + '"')) -WorkingDirectory $aiBat[0].DirectoryName -RedirectStandardOutput $o -RedirectStandardError $e -PassThru | Out-Null
+  $t = 0
+  $up2 = $false
+  while ($t -lt 180 -and -not $up2) { Start-Sleep -Seconds 1; $t++; $w2 = App-Window; if ($w2 -and $w2.Split('|')[3] -match '(?i)ryxo ai') { $up2 = $true } }
+  Beat ('  a RYXO AI window was up after ' + $t + ' s: ' + $up2)
+  if ($up2) { Hide-RunnerConsole; Dismiss-OSDialogs; Start-Sleep -Seconds 6 }
+  return $up2
+}
+function Open-AI-LinkSection([string]$tag) {
+  $apid = Pid-For '(?i)ryxo ai'
+  Beat ('  the AI process id: ' + $apid)
+  $e0 = @(Get-Elements $apid)
+  $mx = First-Name $e0 '(?i)^maximize$'
+  if ($mx) { Beat ('  the AI window is maximised, the way a person would: ' + (Try-Invoke $mx)); Start-Sleep -Seconds 3 }
+  $e1 = @(Get-Elements $apid)
+  $st = First-Name $e1 '(?i)^settings$'
+  if (-not $st) { Beat '  no Settings element in the AI window, so the section was NOT TESTED'; return $null }
+  Beat ('  the Settings element: [' + (Clean-Name $st.Name) + '] rect ' + $st.X + ',' + $st.Y)
+  Beat ('  it was opened: ' + (Try-Invoke $st))
+  Start-Sleep -Seconds 4
+  $e2 = @(Get-Elements $apid)
+  $null = Shot ('linkjoin-ai-settings-' + $tag + '.png')
+  $lb = First-Name $e2 '(?i)link to ryxo desktop'
+  if (-not $lb) { Beat '  no Link to RYXO Desktop element, so the press was NOT TESTED'; Show-Names 'the section' $e2 140; return $null }
+  Beat ('  the link element: [' + (Clean-Name $lb.Name) + '] rect ' + $lb.X + ',' + $lb.Y)
+  Beat ('  it was pressed with nothing chosen: ' + (Try-Invoke $lb))
+  Start-Sleep -Seconds 5
+  $e3 = @(Get-Elements $apid)
+  $null = Shot ('linkjoin-ai-after-link-' + $tag + '.png')
+  $lines = @($e3 | Where-Object { $_.Name -match '(?i)linked to|not installed|no ryxo|link file|nothing yet|found' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+  Beat ('  what the section says after the press (' + $tag + '), ' + $lines.Count + ' distinct line(s):')
+  foreach ($l in $lines) { Beat ('    says: ' + $l) }
+  return $e3
+}
+$aiUp0 = Start-AI
+if ($aiUp0) {
+  $null = Open-AI-LinkSection 'no-desktop'
+  Beat '  the negative reading is taken; the AI app is now closed so the machine has no AI running when Desktop installs'
+  foreach ($q in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle -match '(?i)ryxo ai' })) { & taskkill /f /t /pid $q.Id 2>&1 | Out-Null }
+  Start-Sleep -Seconds 4
+}
+
 Beat 'L2: install RYXO Desktop Lite with its own Setup.cmd'
 $appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
 if ($setup.Count -gt 0) {
@@ -684,6 +731,21 @@ if ($inbox -and (Test-Path $inbox)) {
 } elseif ($inbox) { Beat ('  the inbox folder does not exist at ' + $inbox + ', so nothing could land there') }
 else { Beat '  no inbox path is known, so the landing could not be checked' }
 $null = Shot 'linkjoin-desk-after-send.png'
+Beat 'L10b: Desktop own page again, now that AI has been running and has written its file'
+$dpid2 = Pid-For '(?i)ryxo - .*edition'
+if ($dpid2 -gt 0) {
+  $de = @(Get-Elements $dpid2)
+  $im2 = First-Name $de '(?i)integration manager'
+  if ($im2) { Beat ('  Integration Manager opened again: ' + (Try-Invoke $im2)); Start-Sleep -Seconds 3 }
+  $de2 = @(Get-Elements $dpid2)
+  $lk = First-Name $de2 '(?i)link to ryxo ai'
+  if ($lk) { Beat ('  its Link to RYXO AI pressed again: ' + (Try-Invoke $lk)); Start-Sleep -Seconds 5 }
+  $de3 = @(Get-Elements $dpid2)
+  $null = Shot 'linkjoin-desk-after-ai-running.png'
+  $dlines = @($de3 | Where-Object { $_.Name -match '(?i)from ryxo ai|linked|not installed|no linked app|link file' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+  Beat ('  what Desktop says now, ' + $dlines.Count + ' distinct line(s):')
+  foreach ($l in $dlines) { Beat ('    desk says: ' + $l) }
+} else { Beat '  the Desktop window is gone, so its page could not be read again' }
 $dw = App-Window
 Beat ('  the Desktop window now: [' + $(if ($dw) { $dw.Split('|')[3] + '] rect ' + $dw.Split('|')[4] } else { 'no Ryxo window' }) + ']')
 Show-Names 'what Desktop shows' @(Get-Elements $deskPid) 120
