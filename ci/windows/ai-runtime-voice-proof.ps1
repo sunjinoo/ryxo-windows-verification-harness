@@ -1,0 +1,279 @@
+<#
+RYXO AI 11.8, two things nobody has run on Windows: the llama.cpp runtime card, and the voices.
+
+Part A (runtime): open Models, find the card that names the llama.cpp runtime, press its install control, watch the
+download, then open Coding and ask a real question. The proof is Coding answering, never a button that returned.
+
+Part B (voice): open Voice, install the voice runtime when the page asks, choose a voice that is not the default
+(Salma is the default), and make it speak an Arabic sentence and an English sentence. The proof is a WAV file on disk
+from the chosen voice; this machine has no audio endpoint, so nothing can be heard here and the record says so.
+
+Every line is a reading. A control is only pressed by its own name, found in a dump taken at that moment, and the page
+header is read back after every navigation so one page is never mistaken for another.
+#>
+param(
+  [string]$Url = '',
+  [string]$Sha256 = '',
+  [string]$Edition = 'infinity',
+  [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
+  [string]$Screen = '1920x1080',
+  [string]$Only = 'all'
+)
+$ErrorActionPreference = 'Continue'
+$doRuntime = ($Only -ne 'voice')
+$doVoice = ($Only -ne 'runtime')
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$Hb = Join-Path $OutDir ('heartbeat-airv-' + $Edition + '.txt')
+$Rec = Join-Path $OutDir ('airv-record-' + $Edition + '.txt')
+
+function Beat([string]$m) {
+  $line = '[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m
+  Add-Content -Path $Hb -Value $line
+  Write-Host $line
+}
+function Rec([string]$m) { Add-Content -Path $Rec -Value $m }
+function Clean-Name([string]$s) { if (-not $s) { return '' }; $t = ($s -replace '\s+', ' ').Trim(); if ($t.Length -gt 160) { return $t.Substring(0, 160) + '...' }; return $t }
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$code = @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class AV {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, IntPtr e);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+  public static void Click(int x, int y) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(250);
+    mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(90);
+    mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+  }
+  public static string Screen() { return GetSystemMetrics(0) + "x" + GetSystemMetrics(1); }
+}
+'@
+Add-Type -TypeDefinition $code -ErrorAction SilentlyContinue
+
+function Shot([string]$name) {
+  $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size)
+  $p = Join-Path $OutDir $name
+  $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose(); $bmp.Dispose()
+  Beat ('  captured ' + $p + ' (' + $b.Width + 'x' + $b.Height + ')')
+}
+function App-Pids {
+  return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ($_.Name -eq 'java.exe' -or $_.Name -eq 'javaw.exe') -and ($_.CommandLine -notmatch 'TaskbarWatchdog') } | ForEach-Object { [int]$_.ProcessId })
+}
+function App-Window {
+  foreach ($p in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle -match '(?i)ryxo ai' })) { return $_.MainWindowTitle }
+  return ''
+}
+function Get-Els([int]$OnlyPid = 0) {
+  $out = @()
+  $script:Inf = 0
+  try {
+    $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+    $pids = @(App-Pids); if ($OnlyPid -gt 0) { $pids = @($OnlyPid) }
+    foreach ($q in $pids) {
+      $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$q)
+      foreach ($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
+        foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+          $nm = ''; try { $nm = $el.Current.Name } catch { }
+          $ct = ''; try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
+          $x = 0; $y = 0; $wd = 0; $ht = 0
+          try {
+            $r = $el.Current.BoundingRectangle
+            if ([double]::IsInfinity($r.X) -or [double]::IsInfinity($r.Width) -or [double]::IsNaN($r.Width)) { $script:Inf++ }
+            else { $x = [int][math]::Round($r.X); $y = [int][math]::Round($r.Y); $wd = [int][math]::Round($r.Width); $ht = [int][math]::Round($r.Height) }
+          } catch { }
+          $out = $out + [pscustomobject]@{ El = $el; Name = [string]$nm; Type = [string]$ct; X = $x; Y = $y; W = $wd; H = $ht }
+        }
+      }
+    }
+  } catch { Beat ('  the accessibility tree could not be read: ' + $_.Exception.Message) }
+  return $out
+}
+function Show-Names([string]$label, $els, [int]$take) {
+  $named = @($els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' })
+  Beat ('  ' + $label + ': ' + $els.Count + ' element(s), ' + $named.Count + ' with a name, ' + [int]$script:Inf + ' with an unbounded rectangle')
+  foreach ($e in ($named | Sort-Object Y, X | Select-Object -First $take)) { Beat ('    [' + ($e.Type -replace 'ControlType\.', '') + '] ' + (Clean-Name $e.Name) + ' rect ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
+}
+function First-Named($els, [string]$pattern, [string]$typePattern) {
+  $h = @($els | Where-Object { $_.Name -and ($_.Name -match $pattern) -and ((-not $typePattern) -or ($_.Type -match $typePattern)) })
+  if ($h.Count -eq 0) { return $null }
+  return ($h | Sort-Object Y, X)[0]
+}
+function Try-Press($el) {
+  if (-not $el) { return $false }
+  try { $el.El.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return $true } catch { }
+  try { $el.El.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); return $true } catch { }
+  return $false
+}
+function Set-Text($el, [string]$text) {
+  if (-not $el) { return $false }
+  try { $el.El.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($text); return $true } catch { }
+  return $false
+}
+function Nav([string]$label, [int]$apid) {
+  $els = @(Get-Els $apid)
+  $n = First-Named $els ('^\s*' + [regex]::Escape($label) + '\s*$') 'Button|ToggleButton'
+  if (-not $n) { Beat ('  no button named [' + $label + '] on this window, so that page was NOT TESTED'); return @() }
+  Beat ('  the [' + $label + '] button: rect ' + $n.X + ',' + $n.Y + ' ' + $n.W + 'x' + $n.H + ', pressed: ' + (Try-Press $n))
+  Start-Sleep -Seconds 4
+  $page = @(Get-Els $apid)
+  $hdr = @($page | Where-Object { $_.Y -eq 40 -and $_.X -eq 285 } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+  Beat ('  the page header now reads: [' + ($hdr -join ' | ') + ']')
+  return $page
+}
+function Wavs {
+  $dirs = @((Join-Path $env:APPDATA 'RYXO AI'), (Join-Path $env:LOCALAPPDATA 'Ryxo-AI'), (Join-Path $env:USERPROFILE 'Music'), (Join-Path $env:USERPROFILE 'Documents'))
+  $found = @()
+  foreach ($d in $dirs) { if (Test-Path $d) { $found = $found + @(Get-ChildItem $d -Recurse -File -Include '*.wav','*.mp3','*.ogg' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-40) }) } }
+  return $found
+}
+
+Beat ('A0: RYXO AI ' + $Edition + ' on ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
+$cs = Get-CimInstance Win32_ComputerSystem
+Beat ('  ' + $cs.Manufacturer + ' ' + $cs.Model + ', hypervisor ' + $cs.HypervisorPresent + ', memory ' + [math]::Round($cs.TotalPhysicalMemory / 1GB, 2) + ' GB, screen ' + [AV]::Screen())
+$audio = @(Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue)
+Beat ('  audio devices on this machine: ' + $audio.Count + ' (' + (($audio | ForEach-Object { $_.Name }) -join ' | ') + ')')
+Rec ('edition ' + $Edition + ' audio devices ' + $audio.Count)
+
+Beat 'A1: download, hash, unpack, start'
+$sw = [Diagnostics.Stopwatch]::StartNew()
+Invoke-WebRequest -Uri $Url -OutFile (Join-Path $env:RUNNER_TEMP 'ai.zip') -UseBasicParsing -TimeoutSec 900
+$sw.Stop()
+$zip = Join-Path $env:RUNNER_TEMP 'ai.zip'
+$hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+Beat ('  downloaded in ' + [math]::Round($sw.Elapsed.TotalSeconds, 1) + ' s: ' + (Get-Item $zip).Length + ' bytes, sha256 ' + $hash + ', matches the sum given: ' + ($hash -eq ([string]$Sha256).Trim().ToLower()))
+$root = Join-Path $env:RUNNER_TEMP 'ai'
+if (Test-Path $root) { Remove-Item $root -Recurse -Force }
+Expand-Archive -Path $zip -DestinationPath $root -Force
+$bat = @(Get-ChildItem $root -Recurse -File -Filter 'ryxo.bat' | Select-Object -First 1)
+if ($bat.Count -eq 0) { Beat 'FAILED: the package has no launcher bat, so nothing was started'; exit 0 }
+$o = Join-Path $OutDir 'ai-out.txt'; $e = Join-Path $OutDir 'ai-err.txt'
+Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $bat[0].FullName + '"')) -WorkingDirectory $bat[0].DirectoryName -RedirectStandardOutput $o -RedirectStandardError $e -PassThru | Out-Null
+$t = 0; $up = $false
+while ($t -lt 180 -and -not $up) { Start-Sleep -Seconds 1; $t++; if (App-Window) { $up = $true } }
+Beat ('  a window was up after ' + $t + ' s: ' + $up)
+if (-not $up) { Beat 'FAILED: no window, so nothing in this job was tested'; exit 0 }
+$apid = 0
+foreach ($p in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle -match '(?i)ryxo ai' })) { $apid = [int]$p.Id }
+Beat ('  the AI process id: ' + $apid)
+$page = @(Get-Els $apid)
+$mx = First-Named $page '^maximize$' 'Button'
+if ($mx) { Beat ('  maximised: ' + (Try-Press $mx)); Start-Sleep -Seconds 3 }
+$null = Shot 'airv-0-start.png'
+
+if ($doRuntime) {
+  Beat 'A2: the runtime card on Models, then a real question on Coding'
+  $page = Nav 'Models' $apid
+  Show-Names 'the Models page' $page 400
+  $rtCard = @($page | Where-Object { $_.Name -match '(?i)llama\.cpp runtime' } | ForEach-Object { '[' + ($_.Type -replace 'ControlType\.', '') + '] ' + (Clean-Name $_.Name) + ' rect ' + $_.X + ',' + $_.Y + ' ' + $_.W + 'x' + $_.H })
+  Beat ('  lines on Models naming the llama.cpp runtime: ' + $rtCard.Count)
+  foreach ($l in $rtCard) { Beat ('    runtime says: ' + $l) }
+  $rt = First-Named $page '(?i)^install the llama\.cpp runtime' 'Button'
+  if (-not $rt) { $rt = First-Named $page '(?i)install.*runtime' 'Button' }
+  if ($rt) {
+    Beat ('  the runtime install control: [' + (Clean-Name $rt.Name) + '] rect ' + $rt.X + ',' + $rt.Y + ' ' + $rt.W + 'x' + $rt.H)
+    Beat ('  it was pressed: ' + (Try-Press $rt))
+    for ($i = 0; $i -lt 60; $i++) {
+      Start-Sleep -Seconds 10
+      $st = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)runtime|MB|GB|%|install|ready|fail|error' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+      if (($i % 3) -eq 0) { Beat ('    [' + (Get-Date -Format 'HH:mm:ss') + '] ' + (($st | Select-Object -First 6) -join ' | ')) }
+      if (@($st | Where-Object { $_ -match '(?i)installed|ready' }).Count -gt 0 -and @($st | Where-Object { $_ -match '\d+ %' }).Count -eq 0) { break }
+    }
+    $null = Shot 'airv-1-runtime-after.png'
+    $after = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)runtime' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+    Beat ('  what Models says about the runtime after the press, ' + $after.Count + ' line(s):')
+    foreach ($l in $after) { Beat ('    models says: ' + $l); Rec ('models ' + $l) }
+  } else { Beat '  no control whose name installs the llama.cpp runtime was found on Models, so it was NOT TESTED' }
+
+  $page = Nav 'Coding' $apid
+  Show-Names 'the Coding page' $page 400
+  $q = $null
+  foreach ($cand in @($page | Where-Object { $_.Type -match 'Edit|Document' })) { if (Set-Text $cand "Write a Python function that returns the sum of two numbers.") { $q = $cand; break } }
+  Beat ('  a question field took the text: ' + [bool]$q)
+  $ask = First-Named $page '(?i)^explain$|^ask$|^send$|^run$' 'Button'
+  if ($ask) {
+    Beat ('  the action control: [' + (Clean-Name $ask.Name) + '] rect ' + $ask.X + ',' + $ask.Y)
+    Beat ('  it was pressed: ' + (Try-Press $ask))
+    Start-Sleep -Seconds 20
+    for ($i = 0; $i -lt 24; $i++) {
+      Start-Sleep -Seconds 10
+      $ans = @(Get-Els $apid | Where-Object { $_.Name -and $_.Name.Length -gt 30 -and $_.Name -match '(?i)def |return|python|runtime|model|error|cannot' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+      if ($ans.Count -gt 0) { Beat ('    [' + (Get-Date -Format 'HH:mm:ss') + '] answer-shaped lines: ' + $ans.Count) ; foreach ($a in $ans) { Beat ('      answer: ' + $a) } }
+      if (@($ans | Where-Object { $_ -match '(?i)def |return' }).Count -gt 0) { break }
+    }
+    $null = Shot 'airv-2-coding-answer.png'
+    $final = @(Get-Els $apid | Where-Object { $_.Name -and $_.Name.Length -gt 25 } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+    Beat ('  the Coding page lines at the end, ' + $final.Count + ' distinct:')
+    foreach ($l in $final) { Beat ('    coding says: ' + $l); Rec ('coding ' + $l) }
+  } else { Beat '  no action button (Explain/Ask/Send) was found by name, so the question was NOT TESTED' }
+}
+
+if ($doVoice) {
+  Beat 'B1: the voice page, the voice runtime, and two sentences'
+  $page = Nav 'Voice' $apid
+  Show-Names 'the Voice page' $page 400
+  $vi = First-Named $page '(?i)^install .*voice|^download the voice|^install the voice' 'Button'
+  if ($vi) {
+    Beat ('  the voice install control: [' + (Clean-Name $vi.Name) + '] rect ' + $vi.X + ',' + $vi.Y + ' ' + $vi.W + 'x' + $vi.H)
+    Beat ('  it was pressed: ' + (Try-Press $vi))
+    for ($i = 0; $i -lt 90; $i++) {
+      Start-Sleep -Seconds 10
+      $st = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)voice|MB|GB|%|install|ready|fail|error' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+      if (($i % 3) -eq 0) { Beat ('    [' + (Get-Date -Format 'HH:mm:ss') + '] ' + (($st | Select-Object -First 6) -join ' | ')) }
+      if (@($st | Where-Object { $_ -match '(?i)installed|ready' }).Count -gt 0 -and @($st | Where-Object { $_ -match '\d+ %' }).Count -eq 0) { break }
+    }
+    $null = Shot 'airv-3-voice-installed.png'
+  } else { Beat '  no control whose name installs the voice was found, so the install was NOT TESTED' }
+  $page = @(Get-Els $apid)
+  Show-Names 'the Voice page after the install' $page 400
+  # a voice that is not the default: Salma is the default, so Kareem or Lessac
+  $picked = $null
+  foreach ($want in @('kareem', 'lessac')) {
+    $v = First-Named $page ('(?i)' + $want) 'Button|RadioButton|ListItem|Control|Text'
+    if ($v) { Beat ('  the voice named ' + $want + ': [' + (Clean-Name $v.Name) + '] rect ' + $v.X + ',' + $v.Y + ' ' + $v.W + 'x' + $v.H + ', pressed: ' + (Try-Press $v)); $picked = $want; Start-Sleep -Seconds 4; break }
+  }
+  if (-not $picked) { Beat '  neither Kareem nor Lessac was found by name, so the default voice would be the only option; the sentences were NOT TESTED' }
+  $null = Shot 'airv-4-voice-picked.png'
+  $ar = 'مرحبا، هذا اختبار للصوت العربي.'
+  $en = 'Hello, this is a test of the English voice.'
+  $n = 0
+  foreach ($pair in @(@('arabic', $ar), @('english', $en))) {
+    $lang = $pair[0]; $text = $pair[1]
+    $page = @(Get-Els $apid)
+    $field = $null
+    foreach ($cand in @($page | Where-Object { $_.Type -match 'Edit|Document' })) { if (Set-Text $cand $text) { $field = $cand; break } }
+    Beat ('  ' + $lang + ': a text field took the sentence: ' + [bool]$field)
+    $say = First-Named $page '(?i)^speak$|^say$|^play$|^read aloud$|^record a voice note$' 'Button'
+    if ($say) { Beat ('  ' + $lang + ': the speak control [' + (Clean-Name $say.Name) + '], pressed: ' + (Try-Press $say)) }
+    else { Beat ('  ' + $lang + ': no speak control was found by name') }
+    Start-Sleep -Seconds 20
+    $n++
+    $null = Shot ('airv-5-' + $lang + '.png')
+    $w = @(Wavs)
+    Beat ('  ' + $lang + ': audio files written in the last 40 minutes: ' + $w.Count)
+    foreach ($f in $w) { Beat ('    audio ' + $f.FullName + ' ' + $f.Length + ' bytes, sha256 ' + (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()); Rec ('audio ' + $lang + ' ' + $f.FullName + ' ' + $f.Length) }
+  }
+  $log = Join-Path $env:APPDATA 'RYXO AI'
+  $lines = @()
+  if (Test-Path $log) { $lines = @(Get-ChildItem $log -Recurse -File -Include '*.log' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 300 } | Where-Object { $_ -match '(?i)voice|speak|audio|tts|wav|arabic' }) }
+  Beat ('  app log lines naming voice, speech or audio: ' + $lines.Count)
+  foreach ($l in ($lines | Select-Object -Last 20)) { Beat ('    log: ' + $l) }
+}
+
+Beat 'A9: the record'
+foreach ($l in @(Get-Content $Rec -ErrorAction SilentlyContinue)) { Beat ('    ' + $l) }
+Beat 'done'
