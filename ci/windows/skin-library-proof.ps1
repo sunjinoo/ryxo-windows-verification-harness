@@ -227,6 +227,12 @@ Beat 'K1: install the edition from the package, as it ships'
 $io = Join-Path $OutDir 'install-out.txt'; $ie = Join-Path $OutDir 'install-err.txt'
 $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $Root 'Setup.cmd') + '" /install ' + $Edition + ' /quiet')) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru -Wait
 Beat ('  the install exited: ' + $p.HasExited + ', exit code ' + $p.ExitCode)
+$script:installFailed = ($p.ExitCode -ne 0 -or -not (Test-Path (Join-Path $appDir 'lib\ryxo.jar')))
+if ($script:installFailed) {
+  $jarThere = 'is not there'
+  if (Test-Path (Join-Path $appDir 'lib\ryxo.jar')) { $jarThere = 'is there' }
+  Beat ('  INSTALL FAILED: exit code ' + $p.ExitCode + ', and the installed jar ' + $jarThere + '. Nothing after this point in this job is a pass; the job ends as a failure.')
+}
 foreach ($l in @(Get-Content $io -ErrorAction SilentlyContinue | Select-Object -Last 4)) { Beat ('    out: ' + $l) }
 Beat ('  installed edition file says: ' + (@(Get-Content (Join-Path $appDir 'installed-edition.txt') -ErrorAction SilentlyContinue) -join ' '))
 
@@ -264,7 +270,11 @@ $t0 = Get-Date
 $sp = Start-Process -FilePath $lnk -PassThru
 $aw = ''; $t = 0
 while ($t -lt 90) { Start-Sleep -Seconds 1; $t = $t + 1; $aw = App-Window; if ($aw -ne '') { break } }
-if ($aw -eq '') { Beat '  no app window appeared within 90 s'; Beat 'done'; return }
+if ($aw -eq '') { Beat '  no app window appeared within 90 s'; if ($script:installFailed) {
+  Beat 'FAILED: the package did not install, so nothing in this job was tested'
+  exit 1
+}
+Beat 'done'; return }
 Beat ('  the window handle exists after ' + $t + ' s')
 $tw = 0; $shown = $false
 while ($tw -lt 120) {
