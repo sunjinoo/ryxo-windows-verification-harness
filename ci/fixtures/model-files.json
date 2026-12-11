@@ -68,6 +68,24 @@
           "sha256": ""
         }
       ]
+    },
+    {
+      "key": "q6",
+      "bytes": 6254198880,
+      "base": "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/bb5d59e06d9551d752d08b292a50eb208b07ab1f/",
+      "note": "7B Q6_K, the middle rung the owner is deciding on: two shards, first shard passed to -m.",
+      "files": [
+        {
+          "name": "qwen2.5-7b-instruct-q6_k-00001-of-00002.gguf",
+          "bytes": 3950642464,
+          "sha256": "156c51f478e073210d2fd3923d0f5840e31b51745cc05f93a65cc416f1191e4f"
+        },
+        {
+          "name": "qwen2.5-7b-instruct-q6_k-00002-of-00002.gguf",
+          "bytes": 2303556416,
+          "sha256": "8d1d3fbbe7a4238744d2cbf64fc54bae2ecd65017871de34bca47cb8598b6275"
+        }
+      ]
     }
   ],
   "note": "one entry per model under test: key, bytes, base, files[]. The 7B files are sharded, so -m takes the first shard and llama.cpp loads the set from the same folder."
