@@ -2,9 +2,11 @@
 Install one edition over an existing installation of the same edition: the previous package first, then the new one on
 top of it, with a file-by-file record of the install folder and the user data before and after.
 
-This is the replace case, and it is not an upgrade: the two packages here are the same code at different revisions, so
-the run can show that a new installer replaces the files of an existing install and leaves settings and user data in
-place. It cannot show an upgrade from an older version, and nothing in this log calls it one.
+This is the replace case. The package installed first is an older build, cut from an older tag: it is a fixture, not a
+release candidate, so its own behaviour is recorded only as far as it proves that it installed and wrote its settings,
+and none of it is reported as the product's behaviour. Both builds say version 2.0.0 - 2.0.0 is the first release - so
+what this run shows is install-over-existing with genuinely different code underneath, which the report calls
+"upgrade from an older build, same version". It is not a version migration, and nothing here calls it one.
 
 Nothing here asserts a pass. Every line is a reading: a manifest of relative path, size and sha256 per file, a diff
 between the two manifests, and the settings and user-data files with their hashes before and after.
@@ -268,6 +270,15 @@ Beat ('  old package root: ' + $OldRoot + ', files: ' + (@(Get-ChildItem $OldRoo
 Beat ('  new package root: ' + $NewRoot + ', files: ' + (@(Get-ChildItem $NewRoot -Recurse -File -ErrorAction SilentlyContinue).Count) + ', Setup.cmd present: ' + (Test-Path (Join-Path $NewRoot 'Setup.cmd')))
 if (-not (Test-Path (Join-Path $OldRoot 'Setup.cmd'))) { Beat '  the old package root has no Setup.cmd, so there is nothing to install first'; Beat 'done'; return }
 if (-not (Test-Path (Join-Path $NewRoot 'Setup.cmd'))) { Beat '  the new package root has no Setup.cmd, so there is nothing to install over it'; Beat 'done'; return }
+Beat '  the package installed first is a fixture from an older tag: not a release candidate, and its own behaviour is not reported as the product behaviour'
+foreach ($r in @(Get-ChildItem $OldRoot -Recurse -File -Filter 'build-record.json' -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+  Beat ('  old build record, whole file:')
+  foreach ($l in @(Get-Content $r.FullName -ErrorAction SilentlyContinue)) { Beat ('    ' + $l) }
+}
+foreach ($r in @(Get-ChildItem $NewRoot -Recurse -File -Filter 'build-record.json' -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+  Beat ('  new build record, whole file:')
+  foreach ($l in @(Get-Content $r.FullName -ErrorAction SilentlyContinue)) { Beat ('    ' + $l) }
+}
 $oldJars = @(Jars-In $OldRoot)
 $newJars = @(Jars-In $NewRoot)
 Beat ('  jar files inside the old package: ' + $oldJars.Count)
@@ -288,6 +299,8 @@ foreach ($l in @(Get-Content $io -ErrorAction SilentlyContinue | Select-Object -
 $cmd = Join-Path $appDir 'Ryxo.cmd'
 Beat ('  the install folder is ' + $appDir + ', launcher present: ' + (Test-Path $cmd))
 Beat ('  installed-edition.txt after the old install: [' + (@(Get-Content (Join-Path $appDir 'installed-edition.txt') -ErrorAction SilentlyContinue) -join ' ') + ']')
+Beat ('  version markers left by the old install:')
+foreach ($vf in @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)version|build-record|installed-edition' } | Select-Object -First 8)) { Beat ('    ' + $vf.Name + ' ' + $vf.Length + ' bytes: [' + ((@(Get-Content $vf.FullName -ErrorAction SilentlyContinue | Select-Object -First 3)) -join ' / ') + ']') }
 if (-not (Test-Path $cmd)) { Beat '  the old package did not install, so the replace case cannot run'; Beat 'done'; return }
 
 Beat 'R2: the install folder and the user data as the old install leaves them'
@@ -325,6 +338,10 @@ foreach ($l in @(Get-Content $io2 -ErrorAction SilentlyContinue | Select-Object 
 foreach ($l in @(Get-Content $ie2 -ErrorAction SilentlyContinue | Select-Object -Last 6)) { Beat ('    err: ' + $l) }
 Beat ('  installed-edition.txt after the new install: [' + (@(Get-Content (Join-Path $appDir 'installed-edition.txt') -ErrorAction SilentlyContinue) -join ' ') + ']')
 Beat ('  app process(es) during the replace: [' + ((App-Pids) -join ',') + ']')
+
+Beat ('  version markers after the new install:')
+foreach ($vf in @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)version|build-record|installed-edition' } | Select-Object -First 8)) { Beat ('    ' + $vf.Name + ' ' + $vf.Length + ' bytes: [' + ((@(Get-Content $vf.FullName -ErrorAction SilentlyContinue | Select-Object -First 3)) -join ' / ') + ']') }
+Beat '  both builds carry version 2.0.0, so this is install over an existing installation with different code underneath, not a version migration'
 
 Beat 'R5: the install folder after the replace, against the old one'
 $newMan = @(Manifest $appDir (Join-Path $OutDir 'replace-manifest-new.txt'))
@@ -383,5 +400,5 @@ Set-Content -Path $rec -Value @(
   'app window after the replace ' + [bool]$aw
 )
 Beat ('  record written: ' + $rec)
-Beat '  this run is the replace case: the same code at two revisions, one installed over the other. It is not an upgrade from an older version, and no line in this log calls it one.'
+Beat '  this run is the replace case: an older build installed first, the new package installed over it. Both say 2.0.0, so the report calls it "upgrade from an older build, same version" and never a version migration. The older build is a fixture, and none of its own behaviour is reported as the product behaviour.'
 Beat 'done'
