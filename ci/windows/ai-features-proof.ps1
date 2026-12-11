@@ -416,7 +416,23 @@ $prompt = $null
 foreach ($cand in @($page | Where-Object { $_.Type -match 'Edit|Document' })) { if (Set-Text $cand 'a red apple on a wooden table') { $prompt = $cand; break } }
 Beat ('  a text field took the prompt: ' + [bool]$prompt)
 $imgInstall = $null
-foreach ($pat in @('(?i)download', '(?i)install', '(?i)get the model', '(?i)add the model')) { $imgInstall = First-Name $page $pat; if ($imgInstall) { break } }
+foreach ($pat in @('(?i)^install the image component', '(?i)install the image', '(?i)^install', '(?i)^download', '(?i)^get ')) { $imgInstall = First-Name $page $pat; if ($imgInstall) { break } }
+if (-not $imgInstall) {
+  # the button is on screen but exposes no name and no pattern: it was measured from the capture
+  # (its rectangle is x 285..544, y 165..179 in the maximised window) and is clicked at its centre
+  Beat '  no named install control, so the measured point is clicked instead: 410,172 (the install button seen in the capture)'
+  [DS]::Click(410, 172)
+  Start-Sleep -Seconds 3
+  $null = Shot 'aifeatures-1-images-install-clicked.png'
+  for ($i = 0; $i -lt 72; $i++) {
+    Start-Sleep -Seconds 10
+    $prog = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)%|MB|GB|download|install|ready|failed|error|generat' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+    if ($prog.Count -gt 0) { Beat ('    [' + (Get-Date -Format 'HH:mm:ss') + '] ' + ($prog -join ' | ')) }
+    if (@(Get-Els $apid | Where-Object { $_.Name -match '(?i)generate|prompt' }).Count -gt 0) { break }
+  }
+  $null = Shot 'aifeatures-1-images-after-install.png'
+  $page = @(Get-Els $apid)
+}
 if ($imgInstall) {
   Beat ('  the Images page offers an install control: [' + (Clean-Name $imgInstall.Name) + '] rect ' + $imgInstall.X + ',' + $imgInstall.Y + ' ' + $imgInstall.W + 'x' + $imgInstall.H)
   Beat ('  it was pressed: ' + (Try-Press $imgInstall))
