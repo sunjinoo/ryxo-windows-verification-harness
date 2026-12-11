@@ -352,9 +352,29 @@ $io = Join-Path $OutDir ('published-install-' + $Edition + '-out.txt')
 $ie = Join-Path $OutDir ('published-install-' + $Edition + '-err.txt')
 $t0 = Get-Date
 $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $root 'Setup.cmd') + '" /install ' + $Edition + ' /quiet < NUL')) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru
-$seen = @(Prompts-Seen 8 ('install-' + $Edition))
+$exitAt = $null
+$watchUntil = (Get-Date).AddSeconds(8)
+$seen = @()
+while ((Get-Date) -lt $watchUntil) {
+  if (-not $exitAt -and $p.HasExited) { $exitAt = Get-Date }
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    $title = $q[3]
+    if ($title -and ($title -match '(?i)smartscreen|windows protected|user account control|security warning|defender|unknown publisher')) {
+      if (@($seen | Where-Object { $_ -eq $title }).Count -eq 0) {
+        $seen = $seen + $title
+        Beat ('    install-' + $Edition + ': a window appeared: [' + $title + '] class [' + $q[2] + '] pid ' + $q[1] + ' rect ' + $q[4])
+        $null = Shot ('install-' + $Edition + '-prompt-' + $seen.Count + '.png')
+      }
+    }
+  }
+  Start-Sleep -Milliseconds 400
+}
+if (-not $exitAt -and $p.HasExited) { $exitAt = Get-Date }
 $p.WaitForExit(600000) | Out-Null
-$secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
+if (-not $exitAt) { $exitAt = Get-Date }
+$secs = [math]::Round(($exitAt - $t0).TotalSeconds, 1)
+Beat ('  the prompt watch ran for 8 s; the install itself took ' + $secs + ' s from start to exit, which is the number the record keeps')
 Beat ('  the install exited: ' + $p.HasExited + ', exit code ' + $p.ExitCode + ', after ' + $secs + ' s')
 foreach ($l in @(Get-Content $io -ErrorAction SilentlyContinue | Select-Object -Last 10)) { Beat ('    out: ' + $l) }
 foreach ($l in @(Get-Content $ie -ErrorAction SilentlyContinue | Select-Object -Last 5)) { Beat ('    err: ' + $l) }
