@@ -242,6 +242,24 @@ if ($doRuntime) {
     foreach ($l in $after) { Beat ('    models says: ' + $l); Rec ('models ' + $l) }
   } else { Beat '  no control whose name installs the llama.cpp runtime was found on Models, so it was NOT TESTED' }
 
+  Beat 'A2b: a runtime is not a model, so the Compact engine is installed and activated as well'
+  $page = @(Get-Els $apid)
+  $inst = First-Named $page '(?i)^install qwen2\.5-0\.5b' 'Button'
+  if ($inst) {
+    Beat ('  the model install control: [' + (Clean-Name $inst.Name) + '] rect ' + $inst.X + ',' + $inst.Y)
+    Beat ('  it was pressed: ' + (Try-Press $inst))
+    for ($i = 0; $i -lt 30; $i++) {
+      Start-Sleep -Seconds 10
+      $st = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)installed|%|MB' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+      if (($i % 3) -eq 0) { Beat ('    [' + (Get-Date -Format 'HH:mm:ss') + '] ' + (($st | Select-Object -First 4) -join ' | ')) }
+      if (@($st | Where-Object { $_ -match '(?i)installed' }).Count -gt 0) { break }
+    }
+  } else { Beat '  no button named Install Qwen2.5-0.5B... was found, so no model was installed' }
+  $page = @(Get-Els $apid)
+  $use = First-Named $page '(?i)^use this engine' 'Button'
+  if ($use) { Beat ('  the activate control: [' + (Clean-Name $use.Name) + '], pressed: ' + (Try-Press $use)); Start-Sleep -Seconds 10 }
+  else { Beat '  no Use this engine control was found' }
+  $null = Shot 'airv-1b-model-active.png'
   $page = Nav 'Coding' $apid
   Show-Names 'the Coding page' $page 400
   $q = $null
@@ -300,7 +318,12 @@ if ($doVoice) {
     $field = $null
     foreach ($cand in @($page | Where-Object { $_.Type -match 'Edit|Document' })) { if (Set-Text $cand $text) { $field = $cand; break } }
     Beat ('  ' + $lang + ': a text field took the sentence: ' + [bool]$field)
-    $say = First-Named $page '(?i)^speak$|^say$|^play$|^read aloud$|^record a voice note$' 'Button'
+    $say = First-Named $page '(?i)^speak$|^say it$|^say$|^play$|^play it$|^read aloud$|^synthesi|^generate the voice|^speak it' 'Button'
+    if (-not $say) {
+      $cands = @($page | Where-Object { $_.Type -match 'Button' } | ForEach-Object { '[' + (Clean-Name $_.Name) + '] rect ' + $_.X + ',' + $_.Y })
+      Beat ('  ' + $lang + ': no speak control matched; every button on the page, ' + $cands.Count + ':')
+      foreach ($c in $cands) { Beat ('    button: ' + $c) }
+    }
     if ($say) { Beat ('  ' + $lang + ': the speak control [' + (Clean-Name $say.Name) + '], pressed: ' + (Try-Press $say)) }
     else { Beat ('  ' + $lang + ': no speak control was found by name') }
     Start-Sleep -Seconds 20
