@@ -18,6 +18,17 @@ log() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$HB"; }
 
 log "L0: the published Linux package for $ED, on a clean hosted machine"
 log "  url: $URL"
+if [ -z "$SUMS" ]; then
+  LEAF=$(basename "${URL%%\?*}")
+  VER=$(echo "$LEAF" | sed -nE 's/^ryxo-([0-9.]+)\.[0-9]+-.*/\1/p')
+  BUILD=$(echo "$LEAF" | sed -nE 's/^ryxo-[0-9.]+\.([0-9]+)-.*/\1/p')
+  if [ -n "$VER" ] && [ -n "$BUILD" ]; then
+    SUMS="$(dirname "$URL")/SHA256SUMS-$VER-$BUILD.txt"
+    log "  no sums url was given, so it is taken from the asset name: $SUMS"
+  else
+    log "  no sums url was given and the asset name [$LEAF] carries no build number"
+  fi
+fi
 log "  the published sum given to this run: $SHA"
 log "  $(uname -a)"
 if [ -f /etc/os-release ]; then log "  $(grep PRETTY_NAME /etc/os-release | head -1)"; fi

@@ -280,7 +280,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 40
         run: |
-          ./ci/windows/published-build-proof.ps1 -Url '${{ inputs.package_url }}' -Sha256 '${{ inputs.package_sha256 }}' -SumsUrl 'https://github.com/sunjinoo/ryxo-downloads/releases/download/v2.0.0/SHA256SUMS-2.0.0-69.txt' -Edition '${{ inputs.edition }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Motw
+          ./ci/windows/published-build-proof.ps1 -Url '${{ inputs.package_url }}' -Sha256 '${{ inputs.package_sha256 }}' -SumsUrl '' -Edition '${{ inputs.edition }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Motw
 
       - name: 'The published installers over each other: Lite then Max, and Infinity then Lite'
         if: ${{ inputs.job == 'publishedreplace' }}
@@ -863,7 +863,7 @@ jobs:
       - name: 'The published Linux package: download, check, install, start, screenshot'
         run: |
           bash -n ci/linux/published-build-proof.sh
-          bash ci/linux/published-build-proof.sh "${{ inputs.package_url }}" "${{ inputs.package_sha256 }}" "https://github.com/sunjinoo/ryxo-downloads/releases/download/v2.0.0/SHA256SUMS-2.0.0-69.txt" "$RUNNER_TEMP/shots" "infinity"
+          bash ci/linux/published-build-proof.sh "${{ inputs.package_url }}" "${{ inputs.package_sha256 }}" "" "$RUNNER_TEMP/shots" "infinity"
       - name: 'The three lines the download page gives, typed verbatim, twice from empty folders'
         if: ${{ inputs.job == 'doclines' }}
         run: |

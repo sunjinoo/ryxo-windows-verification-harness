@@ -299,6 +299,18 @@ $det0 = 0
 try { $det0 = @(Get-MpThreatDetection -ErrorAction Stop).Count } catch { }
 Beat ('  Defender threat detections before the download: ' + $det0)
 
+if (-not $SumsUrl) {
+  $u = [uri]$Url
+  $leaf = $u.AbsolutePath.Split('/')[-1]
+  if ($leaf -match '^ryxo-([0-9.]+)\.([0-9]+)-') {
+    $sumsLeaf = 'SHA256SUMS-' + $Matches[1] + '-' + $Matches[2] + '.txt'
+    $SumsUrl = $u.GetLeftPart([System.UriPartial]::Path).Replace($leaf, $sumsLeaf)
+    Beat ('  no sums url was given, so it is taken from the asset name: ' + $SumsUrl)
+  } else {
+    Beat ('  no sums url was given and the asset name [' + $leaf + '] carries no build number, so the release sums file cannot be found by name')
+  }
+}
+
 Beat 'P1b: what this machine cannot test, said before any result below is read'
 Beat ('  SmartScreen: SmartScreenEnabled reads [' + $ss.SmartScreenEnabled + ']; with no value set the SmartScreen decision never happens on this image')
 Beat ('  Defender: RealTimeProtectionEnabled reads ' + $mpRtp + ' and the exclusion paths are [' + (@($prefPaths) -join ' | ') + ']')
