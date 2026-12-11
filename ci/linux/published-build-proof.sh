@@ -33,12 +33,24 @@ GOT=$(sha256sum "$ZIP" | awk '{print $1}')
 log "  bytes: $BYTES"
 log "  sha256: $GOT"
 if [ "$(echo "$SHA" | tr 'A-Z' 'a-z')" = "$GOT" ]; then log "  matches the published sum given to this run: True"; else log "  matches the published sum given to this run: False"; fi
+SUMS_AGREE="not compared"
 if [ -n "$SUMS" ]; then
   SUMFILE="$RUNNER_TEMP/published-sums.txt"
   if curl -sSL -o "$SUMFILE" "$SUMS"; then
     log "  the published sums file [$SUMS], whole:"
     sed 's/^/    /' "$SUMFILE" | tee -a "$HB"
-    if grep -q "$GOT" "$SUMFILE"; then log "  the downloaded file's own sha256 appears in the published sums file: True"; else log "  the downloaded file's own sha256 appears in the published sums file: False"; fi
+    ASSET=$(basename "${URL%%\?*}")
+    log "  the asset name looked for in the sums file: $ASSET"
+    LINE=$(awk -v a="$ASSET" '{n=$2; sub(/^\*/,"",n); if (n==a) {print; exit}}' "$SUMFILE")
+    if [ -n "$LINE" ]; then
+      SUMINFILE=$(echo "$LINE" | awk '{print tolower($1)}')
+      log "  the sums file line for this asset: [$LINE]"
+      if [ "$SUMINFILE" = "$GOT" ]; then SUMS_AGREE="True"; else SUMS_AGREE="False"; fi
+      log "  the sums file sum matches what was downloaded: $SUMS_AGREE"
+    else
+      SUMS_AGREE="no line for this asset"
+      log "  the sums file carries no line for $ASSET, so the published sum could not be cross-checked"
+    fi
   else log "  the sums file could not be fetched"; fi
 fi
 
@@ -128,6 +140,8 @@ REC="$OUT/published-record-linux.txt"
   echo "bytes $BYTES"
   echo "sha256 $GOT"
   echo "published sum given $SHA"
+  echo "sums file cross-check $SUMS_AGREE"
+  echo "what this machine cannot test there is no SmartScreen, Defender or UAC on Linux at all, so no Windows warning surface is observable here; the app is photographed on a virtual X display (Xvfb 1920x1080), not on a real desktop session, and the desktop environment a person would run it in is not this one"
   echo "install method $INSTALLED"
   echo "started $STARTED"
   echo "process alive after 25 s $ALIVE"
@@ -135,4 +149,9 @@ REC="$OUT/published-record-linux.txt"
 } > "$REC"
 sed 's/^/    /' "$REC" | tee -a "$HB"
 log "  this run is evidence about the published build, not about any freeze candidate, and it is not a release gate"
+if [ -n "$SUMS" ] && [ "$SUMS_AGREE" != "True" ]; then
+  log "  FAIL: the published sums file did not confirm this download ($SUMS_AGREE), so this record does not count"
+  log "done"
+  exit 1
+fi
 log "done"

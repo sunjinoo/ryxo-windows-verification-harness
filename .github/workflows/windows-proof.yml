@@ -858,6 +858,18 @@ jobs:
         run: |
           bash -n ci/linux/published-build-proof.sh
           bash ci/linux/published-build-proof.sh "${{ inputs.package_url }}" "${{ inputs.package_sha256 }}" "https://github.com/sunjinoo/ryxo-downloads/releases/download/v2.0.0/SHA256SUMS-2.0.0-69.txt" "$RUNNER_TEMP/shots" "infinity"
+      - name: What this job was supposed to produce, against what it actually produced
+        if: always()
+        run: |
+          D="$RUNNER_TEMP/shots"
+          echo "job: publishedlinux, evidence folder: $D"
+          ls -la "$D" 2>/dev/null || echo "  the evidence folder does not exist"
+          miss=0
+          for f in published-record-linux.txt published-linux-running.png heartbeat-published-linux.txt; do
+            if [ -s "$D/$f" ]; then echo "  $f present, $(stat -c %s "$D/$f") bytes"; else echo "  MISSING $f"; miss=1; fi
+          done
+          if [ $miss -ne 0 ]; then echo "::error::the publishedlinux job did not produce every piece of its own evidence"; exit 1; fi
+          echo "the publishedlinux job produced every piece of evidence it declares"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
