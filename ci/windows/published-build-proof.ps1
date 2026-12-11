@@ -302,7 +302,7 @@ Beat ('  Defender threat detections before the download: ' + $det0)
 if (-not $SumsUrl) {
   $u = [uri]$Url
   $leaf = $u.AbsolutePath.Split('/')[-1]
-  if ($leaf -match '^ryxo-([0-9.]+)\.([0-9]+)-') {
+  if ($leaf -match '^ryxo-(\d+\.\d+\.\d+)\.(\d+)-') {
     $sumsLeaf = 'SHA256SUMS-' + $Matches[1] + '-' + $Matches[2] + '.txt'
     $SumsUrl = $u.GetLeftPart([System.UriPartial]::Path).Replace($leaf, $sumsLeaf)
     Beat ('  no sums url was given, so it is taken from the asset name: ' + $SumsUrl)
@@ -397,8 +397,11 @@ if ($frozenCommit) {
   Beat '  no frozen commit is recorded in ci/fixtures/frozen-commit.json, so the /check output above is a reading and not a comparison'
 }
 $brec = Get-ChildItem $root -Recurse -File -Filter 'build-record*' -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($brec) { Beat ('  the record file in the package: ' + $brec.Name + ' ' + $brec.Length + ' bytes, sha256 ' + (Get-FileHash $brec.FullName -Algorithm SHA256).Hash.ToLower()) }
-else { Beat '  the package carries no build-record file' }
+if ($brec) {
+  Beat ('  the record file in the package: ' + $brec.Name + ' ' + $brec.Length + ' bytes, sha256 ' + (Get-FileHash $brec.FullName -Algorithm SHA256).Hash.ToLower())
+  Beat '  its content, verbatim, so the commit it names is a reading and not a guess:'
+  foreach ($l in @(Get-Content $brec.FullName -ErrorAction SilentlyContinue | Select-Object -First 40)) { Beat ('    record: ' + $l) }
+} else { Beat '  the package carries no build-record file' }
 
 $io = Join-Path $OutDir ('published-install-' + $Edition + '-out.txt')
 $ie = Join-Path $OutDir ('published-install-' + $Edition + '-err.txt')
