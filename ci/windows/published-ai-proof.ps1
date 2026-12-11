@@ -305,9 +305,12 @@ if (-not $SumsUrl) {
     $sumsLeaf = 'SHA256SUMS-' + $Matches[1] + '-' + $Matches[3] + '.txt'
     $SumsUrl = $u.GetLeftPart([System.UriPartial]::Path).Replace($leaf, $sumsLeaf)
     Beat ('  no sums url was given, so it is taken from the asset name: ' + $SumsUrl)
-  } else {
-    Beat ('  no sums url was given and the asset name [' + $leaf + '] carries no build number, so the release sums file cannot be found by name')
   }
+}
+if (-not $SumsUrl) {
+  $u = [uri]$Url
+  $SumsUrl = $u.GetLeftPart([System.UriPartial]::Path).Replace($u.AbsolutePath.Split('/')[-1], 'SHA256SUMS')
+  Beat ('  no sums url was given or derived, so the release own SHA256SUMS beside the asset is used: ' + $SumsUrl)
 }
 
 
