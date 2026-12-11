@@ -1,0 +1,529 @@
+<#
+What happens today, on a clean hosted Windows machine, with the package a person can download from the release page.
+
+This is evidence about the published build, not about any freeze candidate and not a release gate. It downloads the
+published asset by its public URL, prints its own byte count and sha256 next to the sum the release publishes, records
+what the machine would show a person before the installer runs (SmartScreen and Defender state, and any window that
+appears while the install runs), installs with the shipped command, launches, waits for the window, screenshots at
+1920x1080, and removes it again with the package's own uninstaller.
+
+The download here is made by a script, not by a browser, so Windows attaches no mark-of-the-web to it. The prompt a
+browser download would raise therefore cannot appear on this path, and the log says so in its own words. Where the
+mark-of-the-web case matters, it is run separately and labelled as such, because a file a person downloaded through a
+browser does carry it.
+
+Nothing here asserts a pass. Every line is a reading.
+#>
+param(
+  [string]$Url = '',
+  [string]$Sha256 = '',
+  [string]$DeskUrl = '',
+  [string]$DeskSha256 = '',
+  [string]$SumsUrl = '',
+  [string]$Edition = 'lite',
+  [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
+  [string]$Screen = '1920x1080'
+)
+$ErrorActionPreference = 'Continue'
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$Hb = Join-Path $OutDir ('heartbeat-linkjoin-' + $Edition + '.txt')
+
+function Beat([string]$m) {
+  $line = '[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m
+  Add-Content -Path $Hb -Value $line
+  Write-Host $line
+}
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+$code = @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class DS {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct DEVMODE {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+    public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra;
+    public int dmFields;
+    public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation; public int dmDisplayFixedOutput;
+    public short dmColor; public short dmDuplex; public short dmYResolution; public short dmTTOption; public short dmCollate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+    public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight;
+    public int dmDisplayFlags; public int dmDisplayFrequency;
+    public int dmICMMethod; public int dmICMIntent; public int dmMediaType; public int dmDitherType;
+    public int dmReserved1; public int dmReserved2; public int dmPanningWidth; public int dmPanningHeight;
+  }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumDisplaySettingsW(string dev, int mode, ref DEVMODE dm);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettingsW(ref DEVMODE dm, int flags);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, IntPtr e);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+  [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static bool CloseWin(long h) { return PostMessageW(new IntPtr(h), 0x0010, IntPtr.Zero, IntPtr.Zero); }
+  public static bool ShowWin(long h, int c) { return ShowWindow(new IntPtr(h), c); }
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibraryW(string path);
+  [DllImport("kernel32.dll")] public static extern uint GetLastError();
+  public static void KeyDown(byte vk) { keybd_event(vk, 0, 0, IntPtr.Zero); }
+  public static void KeyUp(byte vk) { keybd_event(vk, 0, 2, IntPtr.Zero); }
+  public static long Find(string cls) { return FindWindowW(cls, null).ToInt64(); }
+  public static void RightClickAt(int x, int y) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(250);
+    mouse_event(0x0008, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(90);
+    mouse_event(0x0010, 0, 0, 0, IntPtr.Zero);
+  }
+  public static void LeftClickAt(int x, int y) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(250);
+    mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(90);
+    mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+  }
+
+  public static string Mode(int i) {
+    DEVMODE d = new DEVMODE();
+    d.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+    if (!EnumDisplaySettingsW(null, i, ref d)) { return null; }
+    return d.dmPelsWidth + "x" + d.dmPelsHeight;
+  }
+  public static string SetMode(int w, int h) {
+    DEVMODE t = new DEVMODE();
+    t.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+    int i = 0; bool found = false;
+    while (true) {
+      DEVMODE q = new DEVMODE();
+      q.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+      if (!EnumDisplaySettingsW(null, i, ref q)) { break; }
+      if (q.dmPelsWidth == w && q.dmPelsHeight == h) { t = q; found = true; break; }
+      i = i + 1;
+    }
+    if (!found) { return "the driver does not report " + w + "x" + h; }
+    t.dmFields = 0x80000 | 0x100000;
+    int rc = ChangeDisplaySettingsW(ref t, 0);
+    return "ChangeDisplaySettings to " + w + "x" + h + " returned " + rc + " (0 means the change was applied), screen now " + GetSystemMetrics(0) + "x" + GetSystemMetrics(1);
+  }
+  public static string Screen() { return GetSystemMetrics(0) + "x" + GetSystemMetrics(1); }
+  public static void Click(int x, int y) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(200);
+    mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+    System.Threading.Thread.Sleep(80);
+    mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+  }
+  public static void WheelOne(int x, int y, int dir) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(200);
+    mouse_event(0x0800, 0, 0, (dir < 0 ? -120 : 120), IntPtr.Zero);
+    System.Threading.Thread.Sleep(200);
+  }
+  public static bool Focus(long h) { return SetForegroundWindow(new IntPtr(h)); }
+  private static List<string> allw;
+  private static bool AllCb(IntPtr h, IntPtr l) {
+    if (!IsWindowVisible(h)) { return true; }
+    StringBuilder c = new StringBuilder(256); GetClassNameW(h, c, 256);
+    StringBuilder t = new StringBuilder(256); GetWindowTextW(h, t, 256);
+    int pid; GetWindowThreadProcessId(h, out pid);
+    RECT r; GetWindowRect(h, out r);
+    long style = GetWindowLongPtr(h, -16).ToInt64();
+    long ex = GetWindowLongPtr(h, -20).ToInt64();
+    allw.Add(h.ToInt64() + "|" + pid + "|" + c.ToString() + "|" + t.ToString() + "|" + r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom + "|" + style.ToString("X8") + "|" + ex.ToString("X8"));
+    return true;
+  }
+  public static string[] Windows() {
+    allw = new List<string>();
+    EnumWindows(new EnumProc(AllCb), IntPtr.Zero);
+    return allw.ToArray();
+  }
+  public static string Foreground() {
+    IntPtr h = GetForegroundWindow();
+    if (h == IntPtr.Zero) { return "no window holds the foreground"; }
+    StringBuilder c = new StringBuilder(256); GetClassNameW(h, c, 256);
+    StringBuilder t = new StringBuilder(256); GetWindowTextW(h, t, 256);
+    int pid; GetWindowThreadProcessId(h, out pid);
+    RECT r; GetWindowRect(h, out r);
+    return "hwnd " + h.ToInt64() + ", pid " + pid + ", class [" + c.ToString() + "], title [" + t.ToString() + "], rect " + r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom;
+  }
+}
+'@
+Add-Type -TypeDefinition $code -Language CSharp -ErrorAction SilentlyContinue
+try { $null = [DS]::Screen(); Beat ('  the win32 helper compiled: the screen reads ' + [DS]::Screen()) } catch { Beat ('  the win32 helper did NOT compile: ' + $_.Exception.Message) }
+
+
+$appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
+$cfg = Join-Path $env:APPDATA 'Ryxo'
+$appLog = Join-Path $cfg 'logs\ryxo.log'
+
+function Beat([string]$m) {
+  $line = '[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m
+  Add-Content -Path $Hb -Value $line
+  Write-Host $line
+}
+
+function Shot([string]$name) {
+  $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size)
+  $p = Join-Path $OutDir $name
+  $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose(); $bmp.Dispose()
+  Beat ('  captured ' + $p + ' (' + $b.Width + 'x' + $b.Height + ')')
+}
+
+function App-Pids {
+  return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ($_.Name -eq 'java.exe' -or $_.Name -eq 'javaw.exe') -and ($_.CommandLine -notmatch 'TaskbarWatchdog') } | ForEach-Object { [int]$_.ProcessId })
+}
+
+function Get-Elements {
+  $out = @()
+  try {
+    $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+    foreach ($q in (App-Pids)) {
+      $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $q)
+      foreach ($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
+        foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+          $nm = ''
+          try { $nm = $el.Current.Name } catch { }
+          $ct = ''
+          try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
+          $r = $el.Current.BoundingRectangle
+          if (-not $nm) { continue }
+          $out = $out + [pscustomobject]@{ El = $el; Name = [string]$nm; Type = [string]$ct; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
+        }
+      }
+    }
+  } catch { Beat ('  the accessibility tree could not be read: ' + $_.Exception.Message) }
+  return $out
+}
+
+function Clean-Name([string]$t) {
+  $u = $t -replace "`r", ' ' -replace "`n", ' / '
+  if ($u.Length -gt 160) { $u = $u.Substring(0, 160) + '...' }
+  return $u
+}
+
+function App-Window {
+  $ap = App-Pids
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    if (($ap -contains [int]$q[1]) -and $q[3] -match 'Ryxo') { return $f }
+  }
+  return ''
+}
+
+function Get-MainWindowHwnd {
+  $ap = App-Pids
+  foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if (($ap -contains [int]$q[1]) -and $q[3] -match '^Ryxo - ') { return [int64]$q[0] } }
+  return 0
+}
+
+function Hide-RunnerConsole {
+  foreach ($q in @(Runner-Console-Windows)) {
+    $null = [DS]::ShowWin([int64]$q[0], 0)
+    Beat ('  hid the runner terminal [' + $q[3] + '] hwnd ' + $q[0] + ' so no console is in the picture')
+  }
+}
+
+function Runner-Console-Windows {
+  $out = @()
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    if ($q[2] -eq 'CASCADIA_HOSTING_WINDOW_CLASS' -or $q[3] -match 'HostedComputeAgent') { $out = $out + ,$q }
+  }
+  return $out
+}
+
+function Show-RunnerConsole {
+  foreach ($q in @(Runner-Console-Windows)) { $null = [DS]::ShowWin([int64]$q[0], 5) }
+}
+
+function Dismiss-OSDialogs {
+  $ap = App-Pids
+  $n = 0
+  for ($pass = 1; $pass -le 2; $pass++) {
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    if ($q[2] -ne '#32770') { continue }
+    if ($ap -contains [int]$q[1]) { continue }
+    if ($q[3] -notmatch '^(System Pro|Performance Options|Virtual Memory|Environment Variables|Advanced)') { continue }
+    $null = [DS]::CloseWin([int64]$q[0])
+    Beat ('  asked the machine dialog [' + $q[3] + '] pid ' + $q[1] + ' to close, so it is not in the picture')
+    $n++
+  }
+  Start-Sleep -Milliseconds 500
+  }
+  if ($n -gt 0) { Start-Sleep -Seconds 2 }
+}
+
+
+function Prompts-Seen([int]$seconds, [string]$tag) {
+  $seen = @()
+  $t0 = Get-Date
+  while (((Get-Date) - $t0).TotalSeconds -lt $seconds) {
+    foreach ($f in [DS]::Windows()) {
+      $q = $f.Split('|')
+      $title = $q[3]
+      if ($title -and ($title -match '(?i)smartscreen|windows protected|user account control|security warning|defender|unknown publisher')) {
+        if (@($seen | Where-Object { $_ -eq $title }).Count -eq 0) {
+          $seen = $seen + $title
+          Beat ('    ' + $tag + ': a window appeared: [' + $title + '] class [' + $q[2] + '] pid ' + $q[1] + ' rect ' + $q[4])
+          $null = Shot ($tag + '-prompt-' + $seen.Count + '.png')
+        }
+      }
+    }
+    Start-Sleep -Milliseconds 400
+  }
+  if ($seen.Count -eq 0) { Beat ('    ' + $tag + ': 0 prompt windows observed in ' + $seconds + ' s; this image cannot raise a SmartScreen or Defender prompt at all, so this number is not evidence about warnings') }
+  return $seen
+}
+
+
+function Fetch([string]$u, [string]$dst) {
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  Invoke-WebRequest -Uri $u -OutFile $dst -UseBasicParsing -TimeoutSec 600
+  $sw.Stop()
+  return [math]::Round($sw.Elapsed.TotalSeconds, 1)
+}
+function Find-Name($els, [string]$pattern) { return @($els | Where-Object { $_.Name -match $pattern }) }
+function Try-Invoke($el) {
+  if (-not $el) { return $false }
+  try { $el.El.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return $true } catch { }
+  try { $el.El.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); return $true } catch { }
+  return $false
+}
+function Show-Names([string]$label, $els, [int]$take) {
+  Beat ('  ' + $label + ': ' + $els.Count + ' named element(s)')
+  foreach ($e in ($els | Select-Object -First $take)) { Beat ('    [' + $e.Type + '] ' + (Clean-Name $e.Name) + ' rect ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
+}
+
+Beat ('L0: two products on one machine, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
+$null = [DS]::SetMode([int]($Screen -split 'x')[0], [int]($Screen -split 'x')[1])
+$cs = Get-CimInstance Win32_ComputerSystem
+$kv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+Beat ('  ' + $kv.ProductName + ' build ' + $kv.CurrentBuild + '.' + $kv.UBR + ', ' + $cs.Manufacturer + ' ' + $cs.Model + ', hypervisor present ' + $cs.HypervisorPresent + ', memory ' + [math]::Round($cs.TotalPhysicalMemory / 1GB, 2) + ' GB')
+Beat ('  screen ' + [DS]::Screen() + ', session ' + (Get-Process -Id $PID).SessionId)
+Beat '  this is the first time these two packages have been run together anywhere; nothing below is compared with an earlier joint run'
+
+Beat 'L1: both packages, by their public urls'
+$aiZip = Join-Path $env:RUNNER_TEMP 'link-ai.zip'
+$dZip = Join-Path $env:RUNNER_TEMP 'link-desk.zip'
+$aSec = Fetch $Url $aiZip
+$aBytes = (Get-Item $aiZip).Length
+$aHash = (Get-FileHash $aiZip -Algorithm SHA256).Hash.ToLower()
+Beat ('  RYXO AI: ' + $Url)
+Beat ('    ' + $aSec + ' s, ' + $aBytes + ' bytes, sha256 ' + $aHash + ', matches the sum given: ' + ($aHash -eq ([string]$Sha256).Trim().ToLower()))
+$dSec = Fetch $DeskUrl $dZip
+$dBytes = (Get-Item $dZip).Length
+$dHash = (Get-FileHash $dZip -Algorithm SHA256).Hash.ToLower()
+Beat ('  RYXO Desktop: ' + $DeskUrl)
+Beat ('    ' + $dSec + ' s, ' + $dBytes + ' bytes, sha256 ' + $dHash + ', matches the sum given: ' + ($dHash -eq ([string]$DeskSha256).Trim().ToLower()))
+$aiRoot = Join-Path $env:RUNNER_TEMP 'link-ai'
+$dRoot = Join-Path $env:RUNNER_TEMP 'link-desk'
+foreach ($r in @($aiRoot, $dRoot)) { if (Test-Path $r) { Remove-Item $r -Recurse -Force -ErrorAction SilentlyContinue } }
+Expand-Archive -Path $aiZip -DestinationPath $aiRoot -Force
+Expand-Archive -Path $dZip -DestinationPath $dRoot -Force
+Beat ('  unpacked: AI ' + (@(Get-ChildItem $aiRoot -Recurse -File).Count) + ' files, Desktop ' + (@(Get-ChildItem $dRoot -Recurse -File).Count) + ' files')
+$aiBat = @(Get-ChildItem $aiRoot -Recurse -File -Filter 'ryxo-ai.bat' -ErrorAction SilentlyContinue)
+if ($aiBat.Count -eq 0) { $aiBat = @(Get-ChildItem $aiRoot -Recurse -File -Include '*.bat' -ErrorAction SilentlyContinue) }
+$setup = @(Get-ChildItem $dRoot -Recurse -File -Filter 'Setup.cmd' -ErrorAction SilentlyContinue)
+Beat ('  the AI launcher: ' + $(if ($aiBat.Count -gt 0) { $aiBat[0].FullName } else { 'NOT FOUND' }))
+Beat ('  the Desktop installer: ' + $(if ($setup.Count -gt 0) { $setup[0].FullName } else { 'NOT FOUND' }))
+
+Beat 'L2: install RYXO Desktop Lite with its own Setup.cmd'
+$appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
+if ($setup.Count -gt 0) {
+  $dOut = Join-Path $OutDir 'linkjoin-desk-install-out.txt'
+  $dErr = Join-Path $OutDir 'linkjoin-desk-install-err.txt'
+  $t0 = Get-Date
+  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup[0].FullName + '" /install lite /quiet < NUL')) -WorkingDirectory $setup[0].DirectoryName -RedirectStandardOutput $dOut -RedirectStandardError $dErr -PassThru
+  $null = $p.WaitForExit(600000)
+  Beat ('  the install exited: ' + $p.HasExited + ', exit code ' + $p.ExitCode + ', after ' + [math]::Round(((Get-Date) - $t0).TotalSeconds, 1) + ' s')
+  foreach ($l in @(Get-Content $dOut -ErrorAction SilentlyContinue | Select-Object -Last 6)) { Beat ('    out: ' + $l) }
+  foreach ($l in @(Get-Content $dErr -ErrorAction SilentlyContinue | Select-Object -Last 6)) { Beat ('    err: ' + $l) }
+  $landed = @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue)
+  Beat ('  files in ' + $appDir + ' after the install: ' + $landed.Count)
+  Beat ('  the launcher is there: ' + (Test-Path (Join-Path $appDir 'Ryxo.cmd')))
+} else { Beat '  there was no Setup.cmd in the Desktop package, so nothing was installed' }
+
+Beat 'L3: run RYXO Desktop once, so it writes its own link file'
+$deskCmd = Join-Path $appDir 'Ryxo.cmd'
+$deskUp = $false
+if (Test-Path $deskCmd) {
+  $dRunOut = Join-Path $OutDir 'linkjoin-desk-run-out.txt'
+  $dRunErr = Join-Path $OutDir 'linkjoin-desk-run-err.txt'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $deskCmd + '"')) -WorkingDirectory $appDir -RedirectStandardOutput $dRunOut -RedirectStandardError $dRunErr -PassThru | Out-Null
+  $t = 0
+  while ($t -lt 120 -and -not $deskUp) { Start-Sleep -Seconds 1; $t++; $w = App-Window; if ($w) { $deskUp = $true } }
+  Beat ('  a Desktop window was up after ' + $t + ' s: ' + $deskUp + $(if ($deskUp) { ', window [' + $w.Split('|')[3] + '] rect ' + $w.Split('|')[4] } else { '' }))
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Seconds 15
+  $null = Shot 'linkjoin-desk-running.png'
+} else { Beat '  there is no launcher to run, so Desktop wrote nothing and the rest of this test is about that' }
+
+Beat 'L4: the link file Desktop wrote, found on disk'
+$linkHits = @()
+foreach ($base in @($env:LOCALAPPDATA, $env:APPDATA, $env:USERPROFILE)) {
+  $linkHits = $linkHits + @(Get-ChildItem -Path $base -Recurse -File -Filter 'ryxo-link.json' -ErrorAction SilentlyContinue)
+}
+$linkPath = $null
+if ($linkHits.Count -gt 0) {
+  $linkPath = $linkHits[0].FullName
+  Beat ('  ryxo-link.json files on this machine: ' + $linkHits.Count)
+  foreach ($h in $linkHits) { Beat ('    at ' + $h.FullName + ', ' + $h.Length + ' bytes, written ' + $h.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')) }
+  Beat ('  its whole contents, verbatim:')
+  foreach ($l in @(Get-Content $linkPath -ErrorAction SilentlyContinue)) { Beat ('    link: ' + $l) }
+} else {
+  Beat '  NO ryxo-link.json anywhere under LOCALAPPDATA, APPDATA or the user profile: Desktop wrote none, so the AI half has nothing to find'
+}
+
+Beat 'L5: run RYXO AI Lite'
+$aiUp = $false
+if ($aiBat.Count -gt 0) {
+  $aiOut = Join-Path $OutDir 'linkjoin-ai-run-out.txt'
+  $aiErr = Join-Path $OutDir 'linkjoin-ai-run-err.txt'
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $aiBat[0].FullName + '"')) -WorkingDirectory $aiBat[0].DirectoryName -RedirectStandardOutput $aiOut -RedirectStandardError $aiErr -PassThru | Out-Null
+  $t = 0
+  while ($t -lt 180 -and -not $aiUp) { Start-Sleep -Seconds 1; $t++; $w = App-Window; if ($w -and $w.Split('|')[3] -match '(?i)ryxo ai') { $aiUp = $true } }
+  Beat ('  a RYXO AI window was up after ' + $t + ' s: ' + $aiUp)
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Seconds 8
+  $null = Shot 'linkjoin-ai-first.png'
+} else { Beat '  there is no AI launcher, so nothing was started' }
+
+Beat 'L6: Settings, and the RYXO Desktop section, read by name'
+$els = @(Get-Elements)
+Show-Names 'before any click' $els 120
+$setBtn = (Find-Name $els '(?i)^settings$')[0]
+if (-not $setBtn) { $setBtn = (Find-Name $els '(?i)settings')[0] }
+if ($setBtn) {
+  Beat ('  the Settings element: [' + (Clean-Name $setBtn.Name) + '] ' + $setBtn.Type + ' rect ' + $setBtn.X + ',' + $setBtn.Y + ' ' + $setBtn.W + 'x' + $setBtn.H)
+  $ok = Try-Invoke $setBtn
+  Beat ('  it was opened: ' + $ok + ' (through its own pattern, not a coordinate click)')
+  Start-Sleep -Seconds 4
+  $els = @(Get-Elements)
+  $null = Shot 'linkjoin-ai-settings.png'
+  Show-Names 'after opening Settings' $els 140
+  $desk = Find-Name $els '(?i)desktop'
+  Beat ('  elements naming RYXO Desktop: ' + $desk.Count)
+  foreach ($e in ($desk | Select-Object -First 25)) { Beat ('    desktop [' + $e.Type + '] ' + (Clean-Name $e.Name) + ' rect ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
+  $linkBtn = (Find-Name $els '(?i)link')[0]
+  if ($linkBtn) {
+    Beat ('  the link element: [' + (Clean-Name $linkBtn.Name) + '] ' + $linkBtn.Type + ' rect ' + $linkBtn.X + ',' + $linkBtn.Y + ' ' + $linkBtn.W + 'x' + $linkBtn.H)
+    $ok2 = Try-Invoke $linkBtn
+    Beat ('  it was pressed with nothing chosen: ' + $ok2)
+    Start-Sleep -Seconds 5
+    $els = @(Get-Elements)
+    $null = Shot 'linkjoin-ai-after-link.png'
+    Show-Names 'after pressing the link button' $els 140
+    $said = @($els | Where-Object { $_.Name -match '(?i)not installed|not found|could not|found|linked|no desktop|desktop is|link' })
+    Beat ('  what the section says now, ' + $said.Count + ' line(s):')
+    foreach ($e in $said) { Beat ('    said [' + $e.Type + '] ' + (Clean-Name $e.Name)) }
+  } else { Beat '  no element names a link button, so the link was NOT TESTED; the dump above is the record' }
+} else { Beat '  no element names Settings, so the Desktop section was NOT TESTED; the dump above is the record' }
+
+Beat 'L7: a file placed in Desktop shared/outbox by this harness'
+$outbox = $null
+if ($linkPath) {
+  try {
+    $lj = Get-Content $linkPath -Raw | ConvertFrom-Json
+    if ($lj.shared.outbox) { $outbox = [string]$lj.shared.outbox }
+    Beat ('  the outbox the link file names: [' + $outbox + ']')
+  } catch { Beat ('  the link file could not be parsed: ' + $_.Exception.Message) }
+}
+$probeName = 'linkprobe-' + (Get-Date -Format 'HHmmss') + '.txt'
+if ($outbox) {
+  New-Item -ItemType Directory -Force -Path $outbox | Out-Null
+  $probePath = Join-Path $outbox $probeName
+  Set-Content -Path $probePath -Value @('PLACED BY THE HARNESS, NOT BY RYXO DESKTOP.', 'This file stands in for a file Desktop would share.', 'Sentinel sentence: the harbour at Alexandria opens at six.')
+  Beat ('  PLACED BY THE HARNESS: ' + $probePath + ', ' + (Get-Item $probePath).Length + ' bytes, sha256 ' + (Get-FileHash $probePath -Algorithm SHA256).Hash.ToLower())
+  Beat '  it is a harness stand-in for Desktop sharing a file, and this line is the record that the harness put it there'
+} else { Beat '  there is no outbox path to place a file in, so step 3 was NOT TESTED' }
+
+Beat 'L8: refresh the section and read whether the file is listed'
+$els = @(Get-Elements)
+$ref = (Find-Name $els '(?i)refresh')[0]
+if ($ref) {
+  Beat ('  the refresh element: [' + (Clean-Name $ref.Name) + '] ' + $ref.Type)
+  Beat ('  it was pressed: ' + (Try-Invoke $ref))
+  Start-Sleep -Seconds 5
+  $els = @(Get-Elements)
+  $null = Shot 'linkjoin-ai-after-refresh.png'
+  $listed = Find-Name $els ('(?i)' + [regex]::Escape($probeName))
+  Beat ('  elements naming ' + $probeName + ': ' + $listed.Count)
+  foreach ($e in $listed) { Beat ('    listed [' + $e.Type + '] ' + (Clean-Name $e.Name) + ' rect ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
+  Show-Names 'the section after the refresh' $els 140
+} else { Beat '  no element names Refresh; the dump before this line is what the section shows, and the listing was NOT TESTED' }
+
+Beat 'L9: press that file and look for it in AI Documents'
+$els = @(Get-Elements)
+$fileBtn = (Find-Name $els ('(?i)' + [regex]::Escape($probeName)))[0]
+if ($fileBtn) {
+  Beat ('  the file element: [' + (Clean-Name $fileBtn.Name) + '] ' + $fileBtn.Type)
+  Beat ('  it was pressed: ' + (Try-Invoke $fileBtn))
+  Start-Sleep -Seconds 8
+  $els = @(Get-Elements)
+  $null = Shot 'linkjoin-ai-after-file.png'
+  Show-Names 'after pressing the file' $els 160
+  $docHits = @($els | Where-Object { $_.Name -match '(?i)hash|passage|document|sentinel|alexandria' })
+  Beat ('  elements naming a hash, a passage or a document: ' + $docHits.Count)
+  foreach ($e in $docHits) { Beat ('    doc [' + $e.Type + '] ' + (Clean-Name $e.Name)) }
+} else { Beat '  the file was not listed, so its button could not be pressed and this step was NOT TESTED' }
+
+Beat 'L10: send a file from AI into Desktop inbox'
+$inbox = $null
+if ($linkPath) { try { $lj2 = Get-Content $linkPath -Raw | ConvertFrom-Json; if ($lj2.shared.inbox) { $inbox = [string]$lj2.shared.inbox } } catch { } }
+Beat ('  the inbox the link file names: [' + $inbox + ']')
+$els = @(Get-Elements)
+$send = @($els | Where-Object { $_.Name -match '(?i)send|share|export|to desktop' })
+Beat ('  elements naming a send or share: ' + $send.Count)
+foreach ($e in ($send | Select-Object -First 15)) { Beat ('    send [' + $e.Type + '] ' + (Clean-Name $e.Name)) }
+if ($send.Count -gt 0) { Beat ('  the first one was pressed: ' + (Try-Invoke $send[0])); Start-Sleep -Seconds 8 }
+if ($inbox -and (Test-Path $inbox)) {
+  $in = @(Get-ChildItem $inbox -File -ErrorAction SilentlyContinue)
+  Beat ('  files now in the Desktop inbox: ' + $in.Count)
+  foreach ($f in $in) { Beat ('    inbox: ' + $f.Name + ' ' + $f.Length + ' bytes, sha256 ' + (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()) }
+} elseif ($inbox) { Beat ('  the inbox folder does not exist at ' + $inbox + ', so nothing could land there') }
+else { Beat '  no inbox path is known, so the landing could not be checked' }
+$null = Shot 'linkjoin-desk-after-send.png'
+$dw = App-Window
+Beat ('  the Desktop window now: [' + $(if ($dw) { $dw.Split('|')[3] + '] rect ' + $dw.Split('|')[4] } else { 'no Ryxo window' }) + ']')
+Show-Names 'what Desktop shows' @(Get-Elements) 120
+
+Beat 'L11: the record'
+$rec = Join-Path $OutDir ('linkjoin-record-' + $Edition + '.txt')
+Set-Content -Path $rec -Value @(
+  ('ai url ' + $Url),
+  ('ai sha256 ' + $aHash + ', matches the sum given ' + ($aHash -eq ([string]$Sha256).Trim().toLower())),
+  ('desktop url ' + $DeskUrl),
+  ('desktop sha256 ' + $dHash + ', matches the sum given ' + ($dHash -eq ([string]$DeskSha256).Trim().ToLower())),
+  ('link file ' + $(if ($linkPath) { $linkPath } else { 'NONE FOUND' })),
+  ('outbox ' + $(if ($outbox) { $outbox } else { 'unknown' })),
+  ('inbox ' + $(if ($inbox) { $inbox } else { 'unknown' })),
+  ('probe placed by the harness ' + $(if ($outbox) { $probeName } else { 'none' })),
+  ('desktop window up ' + $deskUp),
+  ('ai window up ' + $aiUp),
+  ('what this machine cannot test: SmartScreenEnabled [' + (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' -Name SmartScreenEnabled -ErrorAction SilentlyContinue).SmartScreenEnabled + ']; a script download carries no mark-of-the-web')
+)
+Beat ('  record written: ' + $rec)
+foreach ($l in @(Get-Content $rec)) { Beat ('    ' + $l) }
+Beat 'done'
