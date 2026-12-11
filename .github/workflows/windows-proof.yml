@@ -702,6 +702,28 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/signin-tray-proof.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen 1920x1080 -TraySeconds 20
 
+      - name: 'Twenty screen layouts, one capture each, from the manifest own command lines'
+        if: ${{ inputs.job == 'layouts' }}
+        shell: pwsh
+        timeout-minutes: 60
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          ./ci/windows/layout-proof.ps1 -Root $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Manifest 'ci/fixtures/layouts-manifest.csv'
+
+      - name: 'The layout job must leave twenty captures and its own record, or this run is red'
+        if: ${{ always() && inputs.job == 'layouts' }}
+        shell: pwsh
+        run: |
+          $rec = Join-Path $env:RUNNER_TEMP 'shots/layouts-record-${{ inputs.edition }}.txt'
+          if (-not (Test-Path $rec)) { throw 'the layout job left no record, so nothing ran and this run proves nothing' }
+          'the record:'
+          Get-Content $rec
+          $rows = @(Import-Csv $rec -Header id,bytes,dim,sha,code,secs)
+          "rows: $($rows.Count)"
+          $none = @($rows | Where-Object { $_.bytes -eq '0' })
+          "layouts with no picture: $($none.Count)"
+          foreach ($n in $none) { "  no picture: $($n.id) exit $($n.code)" }
+
       - name: 'The real Windows desktop for each desktop theme, with a record line per theme'
         if: ${{ inputs.job == 'deskcap' }}
         shell: pwsh
