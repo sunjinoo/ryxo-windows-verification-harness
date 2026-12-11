@@ -345,7 +345,7 @@ function Save-AppLog([string]$tag, [int]$from) {
   Beat ('  the app log now has ' + $all.Count + ' lines, ' + ($all.Count - $from) + ' of them new')
   Copy-Item $appLog (Join-Path $OutDir ('replace-pub-' + $tag + '.log')) -Force
   $new = @($all | Select-Object -Skip $from)
-  $bad = @($new | Where-Object { $_ -match '(?i)error|exception|not found|missing|failed|cannot|no such' })
+  $bad = @($new | Where-Object { ($_ -match '(?i)error|exception|not found|missing|failed|cannot|no such') -and ($_ -notmatch 'GetLastError') })
   Beat ('  new log lines that report a problem: ' + $bad.Count)
   foreach ($l in ($bad | Select-Object -First 20)) { Beat ('    ' + $l) }
   $rail = @($new | Where-Object { $_ -match 'RAILGEOM settled' } | Select-Object -Last 1)
@@ -403,18 +403,21 @@ $edFile = Join-Path $appDir 'installed-edition.txt'
 Beat ('  installed-edition.txt: [' + (@(Get-Content $edFile -ErrorAction SilentlyContinue) -join ' ') + ']')
 $fSet = Join-Path $cfg ('settings-' + $first + '.json')
 $markerWritten = ''
-if (Test-Path $fSet) {
-  $j = Get-Content $fSet -Raw | ConvertFrom-Json
-  $markerWritten = 'written before the second install at ' + (Get-Date -Format 'HH:mm:ss')
-  $j | Add-Member -NotePropertyName '_harness_marker' -NotePropertyValue $markerWritten -Force
-  $j | ConvertTo-Json -Depth 20 | Set-Content -Path $fSet -Encoding utf8
-  Beat ('  a marker was written into ' + $fSet + ': [' + $markerWritten + '], sha256 now ' + (Get-FileHash $fSet -Algorithm SHA256).Hash.ToLower())
-} else { Beat ('  there is no ' + $fSet + ', so no marker could be written') }
+if (Test-Path $fSet) { Beat ('  the ' + $first + ' settings file exists before the first launch: ' + $fSet) }
+else { Beat ('  the installer writes no settings file; the app creates it on its first run, so the marker is written after that launch, not before it') }
 $n0 = 0
 if (Test-Path $appLog) { $n0 = @(Get-Content $appLog).Count }
 $launchA = Start-App ('first-' + $first)
 Save-AppLog ('first-' + $first) $n0
 Kill-App
+if (Test-Path $fSet) {
+  $j = Get-Content $fSet -Raw | ConvertFrom-Json
+  $markerWritten = 'written after the first launch at ' + (Get-Date -Format 'HH:mm:ss')
+  $j | Add-Member -NotePropertyName '_harness_marker' -NotePropertyValue $markerWritten -Force
+  $j | ConvertTo-Json -Depth 20 | Set-Content -Path $fSet -Encoding utf8
+  Beat ('  a marker was written into ' + $fSet + ': [' + $markerWritten + '], sha256 now ' + (Get-FileHash $fSet -Algorithm SHA256).Hash.ToLower())
+} else { Beat ('  the app wrote no ' + $fSet + ' on its first run either, so no marker could be written') }
+Beat ('  settings files in ' + $cfg + ' now: [' + (@(Get-ChildItem $cfg -Filter 'settings-*.json' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ' | ') + ']')
 
 Beat ('P3: the ' + $second + ' edition installed on top, with no uninstall in between')
 $secsB = Install-Package $B.root $second 'second'
@@ -456,6 +459,7 @@ Set-Content -Path $rec -Value @(
   ('files of the first edition left behind ' + $left.Count + ' of ' + $firstOnly.Count),
   ('first edition settings marker before [' + $markerWritten + '] after [' + $markerAfter + ']'),
   ('second edition settings file exists ' + (Test-Path $sSet)),
+  ('settings files at the end [' + (@(Get-ChildItem $cfg -Filter 'settings-*.json' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ' | ') + ']'),
   ('second launch window [' + $launchB.title + '] after ' + $launchB.secs + ' s'),
   ('what this machine cannot test SmartScreenEnabled [' + $ss.SmartScreenEnabled + '], Defender RealTimeProtectionEnabled ' + $mpRtp + ', exclusions [' + (@($prefPaths) -join ' | ') + ']')
 )
