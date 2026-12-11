@@ -273,6 +273,27 @@ if ($doRuntime) {
   if ($use) { Beat ('  the activate control: [' + (Clean-Name $use.Name) + '], pressed: ' + (Try-Press $use)); Start-Sleep -Seconds 10 }
   else { Beat '  no Use this engine control was found' }
   $null = Shot 'airv-1b-model-active.png'
+  # the three readings that decide whether activation recorded anything, or only looked like it did
+  Beat 'A2c: what activation actually recorded'
+  $state = Join-Path $env:APPDATA 'RYXO AI\models\.state.json'
+  Beat ('  ' + $state + ' exists: ' + (Test-Path $state))
+  if (Test-Path $state) {
+    $raw = ''
+    try { $raw = Get-Content $state -Raw } catch { $raw = 'could not be read: ' + $_.Exception.Message }
+    Beat ('  the whole file, ' + $raw.Length + ' characters:')
+    foreach ($l in ($raw -split "`n")) { Beat ('    state: ' + $l.TrimEnd()) }
+  }
+  $cardState = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)installed|active|error|missing|size|bytes|refus' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+  Beat ('  the card state lines right after the activate press, ' + $cardState.Count + ' distinct:')
+  foreach ($l in $cardState) { Beat ('    card: ' + $l) }
+  $mdir = Join-Path $env:APPDATA 'RYXO AI\models'
+  Beat ('  the models folder: ' + $mdir + ', exists: ' + (Test-Path $mdir))
+  if (Test-Path $mdir) {
+    foreach ($d in @(Get-ChildItem $mdir -Directory -ErrorAction SilentlyContinue)) {
+      Beat ('    model folder: ' + $d.Name)
+      foreach ($f in @(Get-ChildItem $d.FullName -File -Recurse -ErrorAction SilentlyContinue)) { Beat ('      file: ' + $f.Name + ' ' + $f.Length + ' bytes') }
+    }
+  }
   $page = Nav 'Coding' $apid
   Show-Names 'the Coding page' $page 400
   $q = $null
