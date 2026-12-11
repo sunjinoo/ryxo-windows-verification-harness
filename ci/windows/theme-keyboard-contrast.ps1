@@ -611,10 +611,11 @@ function Contrast-Report([string]$png, $rect, [string]$what) {
   $bgL = 0
   $bp = $bgKey -split ','
   $bgL = Lum ([int]$bp[0]) ([int]$bp[1]) ([int]$bp[2])
-  # the text colour: the most common colour with at least 1% of the pixels that is furthest in luminance from the background
+  # the text colour: among colours covering at least 30 pixels (0.05% of a large region), the one furthest in luminance
+  # from the background. A one-pixel antialias edge must not decide the number, and a glyph core is never 1% of a region.
   $bestKey = ''; $bestDelta = -1; $bestCount = 0
   foreach ($e in $counts.GetEnumerator()) {
-    if ($e.Value -lt [math]::Max(3, [int]($total * 0.01))) { continue }
+    if ($e.Value -lt [math]::Max(30, [int]($total * 0.0005))) { continue }
     $p = $e.Key -split ','
     $l = Lum ([int]$p[0]) ([int]$p[1]) ([int]$p[2])
     $d = [math]::Abs($l - $bgL)
@@ -624,7 +625,7 @@ function Contrast-Report([string]$png, $rect, [string]$what) {
   $fgL = Lum ([int](($bestKey -split ',')[0])) ([int](($bestKey -split ',')[1])) ([int](($bestKey -split ',')[2]))
   $hi = [math]::Max($fgL, $bgL); $lo = [math]::Min($fgL, $bgL)
   $ratio = [math]::Round((($hi + 0.05) / ($lo + 0.05)), 2)
-  Beat ('  contrast [' + $what + ']: background rgb(' + $bgKey + ') at ' + [math]::Round(($counts[$bgKey] * 100.0 / $total), 1) + '%, text rgb(' + $bestKey + ') at ' + [math]::Round(($bestCount * 100.0 / $total), 1) + '%, ratio ' + $ratio + ':1')
+  Beat ('  contrast [' + $what + ']: region ' + $x + ',' + $y + ' ' + $w + 'x' + $h + ', background rgb(' + $bgKey + ') at ' + [math]::Round(($counts[$bgKey] * 100.0 / $total), 1) + '%, text rgb(' + $bestKey + ') at ' + [math]::Round(($bestCount * 100.0 / $total), 2) + '%, ratio ' + $ratio + ':1 (WCAG, from the rendered pixels)')
   return [ordered]@{ background = $bgKey; text = $bestKey; ratio = $ratio }
 }
 
