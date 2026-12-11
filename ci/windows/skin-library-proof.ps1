@@ -450,15 +450,30 @@ Beat ('  cards whose Preview was exercised: ' + $done.Count + ' (' + (($done.Key
 
 # ---- helpers for the behaviour record
 function Nav-Box([object[]]$els) {
-  $names = @($script:navNames)
-  $nav = @($els | Where-Object { $names -contains $_.Name.Trim() -and $_.W -gt 0 -and $_.H -gt 0 })
-  if ($nav.Count -eq 0) { return $null }
-  $x1 = ($nav | Measure-Object X -Minimum).Minimum
-  $y1 = ($nav | Measure-Object Y -Minimum).Minimum
-  $x2 = ($nav | ForEach-Object { $_.X + $_.W } | Measure-Object -Maximum).Maximum
-  $y2 = ($nav | ForEach-Object { $_.Y + $_.H } | Measure-Object -Maximum).Maximum
-  $vertical = (($x2 - $x1) -lt ($y2 - $y1))
-  return [ordered]@{ count = $nav.Count; box = ("" + $x1 + "," + $y1 + " to " + $x2 + "," + $y2); width = ($x2 - $x1); height = ($y2 - $y1); layout = $(if ($vertical) { 'a column' } else { 'a row' }) }
+  # The rail is a column of same-width items at one x, stacked down the window. The earlier version took every
+  # button label in the window and measured their bounding box, which included the minimise, maximise and close
+  # buttons at the top and a button that was not even on screen, so the box covered the whole window and the
+  # classification was an artefact of that box. Only a stack of at least six items at one x is a rail now.
+  $cand = @($els | Where-Object { $_.Type -match 'ToggleButton|Button' -and $_.W -gt 0 -and $_.H -gt 0 -and $_.Name.Trim() -ne '' -and $_.Name -notmatch '(?i)^\s*(apply|preview|keep this skin|revert|تطبيق|معاينة)\s*$' })
+  if ($cand.Count -eq 0) { return $null }
+  $best = @()
+  foreach ($g in @($cand | Group-Object { [int]$_.X })) {
+    $items = @($g.Group | Sort-Object Y)
+    if ($items.Count -lt 6) { continue }
+    $xs = @($items | ForEach-Object { $_.X + [int]($_.W / 2) })
+    $ws = @($items | ForEach-Object { $_.W })
+    $ys = @($items | ForEach-Object { $_.Y })
+    if ((($xs | Measure-Object -Maximum).Maximum - ($xs | Measure-Object -Minimum).Minimum) -gt 12) { continue }
+    if ((($ws | Measure-Object -Maximum).Maximum - ($ws | Measure-Object -Minimum).Minimum) -gt 40) { continue }
+    if ((@($ys | Select-Object -Unique)).Count -lt $items.Count) { continue }
+    if ($items.Count -gt $best.Count) { $best = $items }
+  }
+  if ($best.Count -eq 0) { return $null }
+  $x1 = ($best | Measure-Object X -Minimum).Minimum
+  $y1 = ($best | Measure-Object Y -Minimum).Minimum
+  $x2 = ($best | ForEach-Object { $_.X + $_.W } | Measure-Object -Maximum).Maximum
+  $y2 = ($best | ForEach-Object { $_.Y + $_.H } | Measure-Object -Maximum).Maximum
+  return [ordered]@{ count = $best.Count; box = ("" + $x1 + "," + $y1 + " to " + $x2 + "," + $y2); width = ($x2 - $x1); height = ($y2 - $y1); layout = ('a column of ' + $best.Count + ' items at one x'); labels = (($best | Select-Object -First 6 | ForEach-Object { $_.Name.Trim() }) -join ', ') }
 }
 
 function Nav-Side($box, [int]$l, [int]$t, [int]$r, [int]$b) {
@@ -533,6 +548,7 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
   $want = @($ApplyCards -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
   Beat ('  the cards asked for: ' + ($want -join ', '))
   $applied = @{}
+  $script:notTested = @()
   foreach ($n in $want) {
     $colx = $null; $btn = $null; $pct0 = $null; $cardLines = @()
     for ($pct = 0; $pct -le 100 -and -not $colx; $pct = $pct + 10) {
@@ -579,7 +595,7 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     $digB = Digits $elsB
     Shot ('theme-' + $n + '-before.png')
     $colB = Colours (Join-Path $OutDir ('theme-' + $n + '-before.png')) $left $top ($right - $left) ($bottom - $top)
-    Beat ('  before [' + $n + ']: rail/nav box ' + $navB.box + ' (' + $navB.count + ' items, ' + $navB.layout + ')')
+    Beat ('  before [' + $n + ']: rail/nav box ' + $navB.box + ' (' + $navB.count + ' items, ' + $navB.layout + ') first labels: ' + $navB.labels)
     Beat ('  before [' + $n + ']: the most common colours on screen: ' + ($colB -join '; '))
     Beat ('  before [' + $n + ']: navigation on screen: ' + (Nav-Side $navB $left $top $right $bottom))
     if ($digB) { Beat ('  before [' + $n + ']: digit advance mean ' + $digB.mean_advance + ' px, sd ' + $digB.sd + ' over ' + $digB.samples + ' strings') }
@@ -591,6 +607,11 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     $inside = ($ax -ge $left -and $ax -le $right -and $ay -ge $top -and $ay -le $bottom)
     Beat ('  card ' + $n + ': clicking Apply at ' + $ax + ',' + $ay + ' (button ' + $btn.W + 'x' + $btn.H + ' at ' + $btn.X + ',' + $btn.Y + ', column ' + $colx + ', scroll ' + $pct + '%)')
     Beat ('  card ' + $n + ': the click point is inside the app window (' + $left + ',' + $top + ' to ' + $right + ',' + $bottom + '): ' + $inside + '; inside the button rectangle: ' + ($ax -ge $btn.X -and $ax -le ($btn.X + $btn.W) -and $ay -ge $btn.Y -and $ay -le ($btn.Y + $btn.H)))
+    if (-not $inside) {
+      Beat ('  card ' + $n + ': the click point is outside the app window, so nothing was clicked for it; this card is NOT TESTED')
+      $script:notTested += @($n)
+      continue
+    }
     [DS]::Click($ax, $ay)
     Start-Sleep -Seconds 4
     Shot ('theme-' + $n + '-after.png')
@@ -599,7 +620,7 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     if (-not $navA) { $navA = [ordered]@{ count = 0; box = 'none exposed'; width = 0; height = 0; layout = 'unknown' } }
     $digA = Digits $elsA
     $colA = Colours (Join-Path $OutDir ('theme-' + $n + '-after.png')) $left $top ($right - $left) ($bottom - $top)
-    Beat ('  after [' + $n + ']: rail/nav box ' + $navA.box + ' (' + $navA.count + ' items, ' + $navA.layout + ')')
+    Beat ('  after [' + $n + ']: rail/nav box ' + $navA.box + ' (' + $navA.count + ' items, ' + $navA.layout + ') first labels: ' + $navA.labels)
     Beat ('  after [' + $n + ']: the most common colours on screen: ' + ($colA -join '; '))
     Beat ('  after [' + $n + ']: navigation on screen: ' + (Nav-Side $navA $left $top $right $bottom))
     if ($digA) { Beat ('  after [' + $n + ']: digit advance mean ' + $digA.mean_advance + ' px, sd ' + $digA.sd + ' over ' + $digA.samples + ' strings') }
@@ -646,7 +667,7 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
       Beat ('  ATTRIBUTION: card ' + $n + ' no card title could be read from its column, so the applied id [' + $skinId + '] cannot be matched to it')
     }
     if ($skinId) { foreach ($l in (Skin-Css $jar $skinId $OutDir)) { Beat $l } }
-    $applied[$n] = 1
+    if ($skinId -ne '') { $applied[$n] = 1 } else { $script:notTested += @($n) }
     $rec = [ordered]@{
       card = $n; skin_id = $skinId; card_title = $title; card_titles_read = $cands; attribution = $(if ($skinId -eq '') { 'nothing applied' } elseif ($hit.Count -gt 0) { 'match' } elseif ($slugs.Count -gt 0) { 'mismatch' } else { 'title not read' }); applied_line = $idLine
       click = [ordered]@{ x = $ax; y = $ay; inside_window = $inside; button = ("" + $btn.X + "," + $btn.Y + " " + $btn.W + "x" + $btn.H); scroll_percent = $pct }
@@ -657,7 +678,8 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     }
     $rec | ConvertTo-Json -Depth 8 | Set-Content -Path (Join-Path $OutDir ('theme-behaviour-' + $n + '.json')) -Encoding utf8
   }
-  Beat ('  cards applied: ' + $applied.Count + ' of ' + $want.Count + ' (' + (($applied.Keys | Sort-Object) -join ', ') + ')')
+  Beat ('  cards applied: ' + $applied.Count + ' of ' + $want.Count + ' (' + (($applied.Keys | Sort-Object) -join ', ') + '); this counts the applied lines the app wrote, not the clicks')
+  if ($script:notTested.Count -gt 0) { Beat ('  cards NOT TESTED, nothing was applied for them: ' + ((@($script:notTested | Select-Object -Unique) | Sort-Object) -join ', ')) }
   if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 0) } catch { }; Start-Sleep -Seconds 1 }
 } else { Beat '  no cards were named, so nothing was applied in this run' }
 
