@@ -149,16 +149,22 @@ $audio = @(Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue)
 Beat ('  audio devices on this machine: ' + $audio.Count + ' (' + (($audio | ForEach-Object { $_.Name }) -join ' | ') + ')')
 Rec ('edition ' + $Edition + ' audio devices ' + $audio.Count)
 
-Beat 'A1: download, hash, unpack, start'
+Beat 'A1: the package, and the start'
+$pre = Join-Path $env:RUNNER_TEMP 'pkg'
+$preLaunch = @(Get-ChildItem $pre -Recurse -File -Include 'ryxo-ai.bat','ryxo.bat' -ErrorAction SilentlyContinue)
+$root = ''
+if ((Test-Path $pre) -and $preLaunch.Count -gt 0) { $root = $pre; Beat ('  the download step already unpacked the package: ' + $pre + ', launcher ' + $preLaunch[0].FullName) }
 $sw = [Diagnostics.Stopwatch]::StartNew()
-Invoke-WebRequest -Uri $Url -OutFile (Join-Path $env:RUNNER_TEMP 'ai.zip') -UseBasicParsing -TimeoutSec 900
-$sw.Stop()
-$zip = Join-Path $env:RUNNER_TEMP 'ai.zip'
-$hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-Beat ('  downloaded in ' + [math]::Round($sw.Elapsed.TotalSeconds, 1) + ' s: ' + (Get-Item $zip).Length + ' bytes, sha256 ' + $hash + ', matches the sum given: ' + ($hash -eq ([string]$Sha256).Trim().ToLower()))
-$root = Join-Path $env:RUNNER_TEMP 'ai'
-if (Test-Path $root) { Remove-Item $root -Recurse -Force }
-Expand-Archive -Path $zip -DestinationPath $root -Force
+if (-not $root) {
+  Invoke-WebRequest -Uri $Url -OutFile (Join-Path $env:RUNNER_TEMP 'ai.zip') -UseBasicParsing -TimeoutSec 900
+  $sw.Stop()
+  $zip = Join-Path $env:RUNNER_TEMP 'ai.zip'
+  $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+  Beat ('  downloaded in ' + [math]::Round($sw.Elapsed.TotalSeconds, 1) + ' s: ' + (Get-Item $zip).Length + ' bytes, sha256 ' + $hash + ', matches the sum given: ' + ($hash -eq ([string]$Sha256).Trim().ToLower()))
+  $root = Join-Path $env:RUNNER_TEMP 'ai'
+  if (Test-Path $root) { Remove-Item $root -Recurse -Force }
+  Expand-Archive -Path $zip -DestinationPath $root -Force
+} else { Beat '  the hash of the package was checked by the download step of this job' }
 # 11.8 ships its own folder with ryxo-ai.bat and a bundled runtime, so the launcher is looked for by pattern
 $bat = @(Get-ChildItem $root -Recurse -File -Include 'ryxo-ai.bat','ryxo.bat' -ErrorAction SilentlyContinue | Sort-Object FullName)
 if ($bat.Count -eq 0) { $bat = @(Get-ChildItem $root -Recurse -File -Filter '*.bat' -ErrorAction SilentlyContinue | Sort-Object FullName) }
