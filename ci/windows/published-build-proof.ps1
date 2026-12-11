@@ -434,6 +434,12 @@ Beat ('  the install exited: ' + $p.HasExited + ', exit code ' + $p.ExitCode + '
 foreach ($l in @(Get-Content $io -ErrorAction SilentlyContinue | Select-Object -Last 10)) { Beat ('    out: ' + $l) }
 foreach ($l in @(Get-Content $ie -ErrorAction SilentlyContinue | Select-Object -Last 5)) { Beat ('    err: ' + $l) }
 Beat ('  prompt windows observed during the install: ' + $seen.Count + ' (this image cannot raise SmartScreen or Defender prompts; see P1b)' + $(if ($seen.Count -gt 0) { ' [' + ($seen -join ' | ') + ']' } else { '' }))
+$landed = @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue)
+Beat ('  files in ' + $appDir + ' after the install: ' + $landed.Count + ', bytes ' + (($landed | Measure-Object -Property Length -Sum).Sum))
+Beat '  what is at the top of it:'
+foreach ($e in @(Get-ChildItem $appDir -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 15)) {
+  if ($e.PSIsContainer) { Beat ('    dir  ' + $e.Name) } else { Beat ('    file ' + $e.Name + ' ' + $e.Length + ' bytes') }
+}
 $cmd = Join-Path $appDir 'Ryxo.cmd'
 Beat ('  launcher present: ' + (Test-Path $cmd) + ', installed-edition.txt: [' + (@(Get-Content (Join-Path $appDir 'installed-edition.txt') -ErrorAction SilentlyContinue) -join ' ') + ']')
 $det2 = 0
