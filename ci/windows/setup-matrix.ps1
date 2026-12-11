@@ -105,7 +105,7 @@ function Reset-State {
   }
 }
 
-function Run-Case([string]$name, [string]$tamper, [string]$expect) {
+function Run-Case([string]$name, [string]$tamper, [string]$expect, $expectExit) {
   Beat ('================================================================ case ' + $name + ' (' + $expect + ')')
   $work = Join-Path $env:RUNNER_TEMP ('case-' + $name)
   if (Test-Path $work) { Remove-Item $work -Recurse -Force }
@@ -199,6 +199,9 @@ function Run-Case([string]$name, [string]$tamper, [string]$expect) {
   } else {
     Beat '  Setup wrote no log'
   }
+  foreach ($l in @(Get-Content $io -ErrorAction SilentlyContinue) + @(Get-Content $setupLog -ErrorAction SilentlyContinue)) {
+    if ($l -match 'partial copy') { Beat ('  the line about the partial copy, verbatim: ' + $l) }
+  }
   $afterState = Show-State 'after the install'
   Staging-Report $name
   $reached8 = $false
@@ -220,6 +223,14 @@ function Run-Case([string]$name, [string]$tamper, [string]$expect) {
       Beat ('  RESULT ' + $name + ': refused, and nothing was installed')
     }
   }
+  if ($null -ne $expectExit) {
+    if ($p.ExitCode -eq $expectExit) {
+      Beat ('  the exit code is the one sent for this case: ' + $expectExit)
+    } else {
+      Beat ('  THE EXIT CODE IS NOT THE ONE SENT FOR THIS CASE: expected ' + $expectExit + ', got ' + $p.ExitCode + ' - the lines above say what it did instead')
+      $script:bad = $true
+    }
+  }
   if ($name -ne 'clean') { Reset-State }
   if (Test-Path $work) { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
 }
@@ -230,11 +241,11 @@ Beat ('  Setup.cmd present: ' + (Test-Path (Join-Path $Root 'Setup.cmd')))
 Beat ('  the machine: ' + [System.Environment]::OSVersion.VersionString + '; user ' + $env:USERNAME)
 $null = Show-State 'at the start'
 
-Run-Case 'flipped'  'flipped'  'must be refused on the jar checksum and must install nothing'
-Run-Case 'otherjar' 'otherjar' 'a different jar under the same name, with a record naming it, must be refused on the jar checksum and must install nothing'
-Run-Case 'recordnames' 'recordnames' 'a different jar under the same name, with a record that satisfies the record check, must be refused on the jar checksum and must install nothing'
-Run-Case 'removed'  'removed'  'must be refused and must install nothing'
-Run-Case 'clean'    ''         'must install and reach step 8/8'
+Run-Case 'flipped'  'flipped'  'must be refused on the jar checksum at step 2 and must install nothing' 3
+Run-Case 'otherjar' 'otherjar' 'a different jar under the same name, with a record naming it, must be refused on the jar checksum and must install nothing' 3
+Run-Case 'recordnames' 'recordnames' 'a different jar under the same name, with a record that satisfies the record check, must be refused on the jar checksum and must install nothing' 3
+Run-Case 'removed'  'removed'  'must be refused at step 1 and must install nothing' 2
+Run-Case 'clean'    ''         'must install and reach step 8/8' 0
 
 if ($script:bad) {
   Beat 'MATRIX FAILED: at least one case behaved against what it must be; the job ends as a failure'
