@@ -1,0 +1,9 @@
+{
+  "engine": {
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13068/llama-b13068-bin-win-cpu-x64.zip",
+    "sha256": "62ae4261a81cf36a2c156ab3054fa60bbb737b145d1df30ba832d5cd991b4766",
+    "note": "the build the product pins, llama.cpp b13068, cpu x64"
+  },
+  "candidates": [],
+  "note": "one entry per model file to test: key, file, url, bytes, sha256. Filled in when main sends a file. Nothing is tested that is not listed here."
+}
