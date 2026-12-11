@@ -819,12 +819,15 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     $expect = ''
     if ($slugs.Count -gt 0) { $expect = $slugs[0] }
     $hit = @($slugs | Where-Object { $_ -eq $skinId })
+    # say which path applied it: a click and a keypress are different tests and the line must not claim a click that never happened
+    $by = 'the keyboard'
+    if ($keyState -notlike 'APPLIED*') { $by = 'the click' }
     if ($skinId -ne '' -and $slugs.Count -gt 0) {
-      $verdict = 'MISMATCH - the click applied a skin that is not one of the names in this card''s column'
+      $verdict = 'MISMATCH - ' + $by + ' applied a skin that is not one of the names in this card''s column'
       if ($hit.Count -gt 0) { $verdict = 'MATCH' }
       Beat ('  ATTRIBUTION: card ' + $n + ' titles read from its column [' + ($cands -join ' | ') + '], the app applied ' + $skinId + ': ' + $verdict)
     } elseif ($skinId -eq '') {
-      Beat ('  ATTRIBUTION: card ' + $n + ' [' + $title + '] no applied line after the click, so nothing was applied')
+      Beat ('  ATTRIBUTION: card ' + $n + ' [' + $title + '] no applied line after the keyboard and no applied line after any click, so nothing was applied')
     } else {
       Beat ('  ATTRIBUTION: card ' + $n + ' no card title could be read from its column, so the applied id [' + $skinId + '] cannot be matched to it')
     }
