@@ -365,6 +365,12 @@ $checkErr = Join-Path $OutDir ('published-check-' + $Edition + '-err.txt')
 $checkExe = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $root 'Setup.cmd') + '" /check < NUL')) -WorkingDirectory $root -RedirectStandardOutput $checkOut -RedirectStandardError $checkErr -PassThru
 $checkExe.WaitForExit(120000) | Out-Null
 Beat ('  Setup.cmd /check exited: ' + $checkExe.HasExited + ', exit code ' + $checkExe.ExitCode)
+$checkMeaning = 'not one of the documented codes (0 ok, 2 not a complete package, 3 the jar does not match the value Setup was cut with, 4 certutil did not run)'
+if ($checkExe.ExitCode -eq 0) { $checkMeaning = 'ok' }
+elseif ($checkExe.ExitCode -eq 2) { $checkMeaning = 'FINDING: not a complete package' }
+elseif ($checkExe.ExitCode -eq 3) { $checkMeaning = 'FINDING: the jar does not match the value Setup was cut with, so the package record and its own jar disagree' }
+elseif ($checkExe.ExitCode -eq 4) { $checkMeaning = 'FINDING: certutil did not run' }
+Beat ('  that exit code means: ' + $checkMeaning)
 foreach ($l in @(Get-Content $checkOut -ErrorAction SilentlyContinue)) { Beat ('    check: ' + $l) }
 foreach ($l in @(Get-Content $checkErr -ErrorAction SilentlyContinue)) { Beat ('    check err: ' + $l) }
 $checkText = (@(Get-Content $checkOut -ErrorAction SilentlyContinue) -join "`n")
@@ -520,7 +526,7 @@ Set-Content -Path $rec -Value @(
   ('mark-of-the-web on the script download ' + $zone),
   ('install exit ' + $(if ($p) { $p.ExitCode } else { 'not run' })),
   ('install seconds ' + $(if ($secs) { $secs } else { 'not run' })),
-  ('Setup.cmd /check exit ' + $checkExe.ExitCode + ', printed the frozen commit ' + $(if ($frozenCommit) { [string]($checkText -match [regex]::Escape($frozenCommit)) } else { 'no frozen commit given' }) + ', named this edition ' + [string]($checkText -match [regex]::Escape($Edition))),
+  ('Setup.cmd /check exit ' + $checkExe.ExitCode + ' (' + $checkMeaning + '), printed the frozen commit ' + $(if ($frozenCommit) { [string]($checkText -match [regex]::Escape($frozenCommit)) } else { 'no frozen commit given' }) + ', named this edition ' + [string]($checkText -match [regex]::Escape($Edition))),
   ('prompt windows observed during install ' + $seen.Count + ' (this image cannot raise a SmartScreen or Defender prompt; an absent prompt is not a clean-file result)'),
   ('what this machine cannot test SmartScreenEnabled [' + $ss.SmartScreenEnabled + '], Defender RealTimeProtectionEnabled ' + $mpRtp + ', exclusions [' + (@($prefPaths) -join ' | ') + '], no mark-of-the-web on a script download'),
   ('window up ' + [bool]$aw + ' after ' + $toWindow + ' s'),
