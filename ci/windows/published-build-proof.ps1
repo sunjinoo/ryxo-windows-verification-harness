@@ -382,6 +382,9 @@ else {
     $null = Shot ('published-' + $Edition + '-running.png')
     $pids = @(App-Pids)
     Beat ('  app process(es): [' + ($pids -join ',') + ']')
+    Start-Sleep -Seconds 20
+    $null = Shot ('published-' + $Edition + '-running-late.png')
+    Beat ('  a second capture 20 s later: published-' + $Edition + '-running-late.png, so a counter that fills slowly is not read as one that never fills')
   }
   if (Test-Path $appLog) {
     Beat '  the app log, first 20 lines of this start and the last 10:'
@@ -461,6 +464,7 @@ Set-Content -Path $rec -Value @(
   ('what this machine cannot test SmartScreenEnabled [' + $ss.SmartScreenEnabled + '], Defender RealTimeProtectionEnabled ' + $mpRtp + ', exclusions [' + (@($prefPaths) -join ' | ') + '], no mark-of-the-web on a script download'),
   ('window up ' + [bool]$aw + ' after ' + $toWindow + ' s'),
   ('screenshot published-' + $Edition + '-running.png'),
+  ('screenshot 20 s later published-' + $Edition + '-running-late.png'),
   ('uninstall attempted ' + (Test-Path $uc)),
   ('uninstall timed out after 180 s ' + $(if ($null -ne $unTimedOut) { $unTimedOut } else { 'not run' })),
   ('launcher gone after uninstall ' + $removed),
