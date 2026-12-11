@@ -318,7 +318,7 @@ function Show-Names([string]$label, $els, [int]$take) {
 function Name-Census([string]$label, $els) {
   $named = @($els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' })
   $unnamed = @($els | Where-Object { -not $_.Name -or $_.Name.Trim() -eq '' })
-  Beat ('  CENSUS ' + $label + ': ' + $els.Count + ' element(s) in the accessibility tree, ' + $named.Count + ' with a name, ' + $unnamed.Count + ' with no name')
+  Beat ('  CENSUS ' + $label + ': ' + $els.Count + ' element(s) in the accessibility tree, ' + $named.Count + ' with a name, ' + $unnamed.Count + ' with no name, ' + [int]$script:InfRects + ' with an unbounded rectangle (clamped to 0,0 0x0)')
   if ($unnamed.Count -gt 0) {
     foreach ($g in ($unnamed | Group-Object Type | Sort-Object Count -Descending | Select-Object -First 8)) { Beat ('    unnamed: ' + $g.Count + ' x ' + $g.Name) }
   }
@@ -328,6 +328,7 @@ function Name-Census([string]$label, $els) {
 }
 function Get-Els([int]$OnlyPid = 0) {
   $out = @()
+  $script:InfRects = 0
   try {
     $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
     $pidsToRead = @(App-Pids)
@@ -340,8 +341,16 @@ function Get-Els([int]$OnlyPid = 0) {
           try { $nm = $el.Current.Name } catch { }
           $ct = ''
           try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
-          $r = $el.Current.BoundingRectangle
-          $out = $out + [pscustomobject]@{ El = $el; Name = [string]$nm; Type = [string]$ct; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
+          # a scroll pane reports an infinite rectangle, and casting that to Int32 threw and aborted the whole walk,
+          # which silently truncated every dump below the point of failure. Clamp instead, and count what was clamped.
+          $x = 0; $y = 0; $w = 0; $h = 0; $inf = $false
+          try {
+            $r = $el.Current.BoundingRectangle
+            if ([double]::IsInfinity($r.X) -or [double]::IsInfinity($r.Y) -or [double]::IsInfinity($r.Width) -or [double]::IsInfinity($r.Height) -or [double]::IsNaN($r.Width)) { $inf = $true }
+            else { $x = [int][math]::Round($r.X); $y = [int][math]::Round($r.Y); $w = [int][math]::Round($r.Width); $h = [int][math]::Round($r.Height) }
+          } catch { }
+          if ($inf) { $script:InfRects++ }
+          $out = $out + [pscustomobject]@{ El = $el; Name = [string]$nm; Type = [string]$ct; X = $x; Y = $y; W = $w; H = $h; Inf = $inf }
         }
       }
     }
