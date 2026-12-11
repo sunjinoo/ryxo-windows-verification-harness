@@ -465,9 +465,13 @@ if ($imgInstall) {
   }
   $null = Shot 'aifeatures-1-images-model.png'
   $page = @(Get-Els $apid)
+  Show-Names 'the Images page after the install' $page 400
+  # the prompt field exists only once the runtime is ready
+  foreach ($cand in @($page | Where-Object { $_.Type -match 'Edit|Document' })) { if (Set-Text $cand 'a red apple on a wooden table') { $prompt = $cand; break } }
+  Beat ('  a prompt field took the text after the install: ' + [bool]$prompt)
 }
 $gen = $null
-foreach ($pat in @('(?i)generate', '(?i)create', '(?i)make (an )?image', '(?i)draw')) { $gen = First-Name $page $pat; if ($gen) { break } }
+foreach ($pat in @('(?i)make the image', '(?i)^make image', '(?i)generate', '(?i)create', '(?i)draw')) { $gen = First-Name @($page | Where-Object { $_.Type -match 'Button' }) $pat; if ($gen) { break } }
 if ($gen) {
   Beat ('  the generate control: [' + (Clean-Name $gen.Name) + '] rect ' + $gen.X + ',' + $gen.Y + ' ' + $gen.W + 'x' + $gen.H)
   $t0 = Get-Date
@@ -516,6 +520,17 @@ if ($install) {
     if ($st.Count -gt 0) { Beat ('    [' + (Get-Date -Format 'HH:mm:ss') + '] ' + ($st -join ' | ')) }
   }
 } else { Beat '  no install or download control was found by name on the Models page' }
+$page = @(Get-Els $apid)
+$act = $null
+foreach ($pat in @('(?i)^activate', '(?i)^use this model', '(?i)^load this model', '(?i)^activate it')) { $act = First-Name @($page | Where-Object { $_.Name.Length -lt 90 -and $_.Type -match 'Button|Control' }) $pat; if ($act) { break } }
+if ($act) {
+  Beat ('  the activate control: [' + (Clean-Name $act.Name) + '] rect ' + $act.X + ',' + $act.Y + ' ' + $act.W + 'x' + $act.H)
+  Beat ('  it was pressed: ' + (Try-Press $act))
+  Start-Sleep -Seconds 10
+  $after = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)active|installed|ready|loaded' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+  Beat ('  what the Models page says after the activate press, ' + $after.Count + ' line(s):')
+  foreach ($l in $after) { Beat ('    models says: ' + $l) }
+} else { Beat '  no activate control was found by name after the install, so activation was NOT TESTED' }
 $page = Nav 'Coding' $apid
 $code = $null
 foreach ($cand in @($page | Where-Object { $_.Type -match 'Edit|Document' })) { if (Set-Text $cand "def add(a, b):`n    return a + b") { $code = $cand; break } }
@@ -537,10 +552,12 @@ Beat 'F4: speech out'
 $page = Nav 'Voice' $apid
 Show-Names 'the Voice page' $page 400
 $spk = $null
-foreach ($pat in @('(?i)speak', '(?i)play', '(?i)listen', '(?i)voice', '(?i)audio')) { $spk = First-Name $page $pat; if ($spk) { break } }
+foreach ($pat in @('(?i)^try this device', '(?i)^speak', '(?i)^play', '(?i)^record a voice note', '(?i)speak|play')) { $spk = First-Name @($page | Where-Object { $_.Type -match 'Button' }) $pat; if ($spk) { break } }
+$spkPressed = $false
 if ($spk) {
   Beat ('  the speech control: [' + (Clean-Name $spk.Name) + '] rect ' + $spk.X + ',' + $spk.Y + ' type ' + $spk.Type)
-  Beat ('  it was pressed: ' + (Try-Press $spk))
+  $spkPressed = Try-Press $spk
+  Beat ('  it was pressed: ' + $spkPressed)
   Start-Sleep -Seconds 12
   $null = Shot 'aifeatures-3-speech.png'
   $said = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)speak|voice|audio|device|sound|download|error|fail' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
@@ -551,7 +568,8 @@ if ($spk) {
   if (Test-Path $log) { $logLines = @(Get-ChildItem $log -Recurse -File -Include '*.log' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 200 } | Where-Object { $_ -match '(?i)speak|voice|audio|tts|sound' }) }
   Beat ('  app log lines naming speech or audio: ' + $logLines.Count)
   foreach ($l in ($logLines | Select-Object -Last 10)) { Beat ('    log: ' + $l) }
-  Beat 'RESULT Speech: the control was pressed; whether audio left the machine cannot be read here because this image has no audio endpoint - read the lines above and the log'
+  if ($spkPressed) { Beat 'RESULT Speech: the control was pressed; whether audio left the machine cannot be read here because this image has no audio endpoint - read the lines above and the log' }
+  else { Beat 'RESULT Speech: the named control refused the press, so nothing was tested - read the lines above' }
 } else { Beat 'RESULT Speech: no speaker control was found by name, so this was NOT TESTED; the dump above is the record' }
 
 Beat 'F5: the record'
