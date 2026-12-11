@@ -70,6 +70,9 @@ APPIMG=$(find "$ROOT" -maxdepth 3 -name '*.AppImage' -type f | head -1)
 JAR=$(find "$ROOT" -maxdepth 3 -name 'ryxo*.jar' -type f | head -1)
 SH=$(find "$ROOT" -maxdepth 3 \( -name 'install.sh' -o -name 'ryxo.sh' -o -name 'run.sh' \) -type f | head -1)
 log "  a .deb: [${DEB:-none}], an AppImage: [${APPIMG:-none}], a jar: [${JAR:-none}], a script: [${SH:-none}]"
+LAUNCHER=$(find "$ROOT" -maxdepth 3 -path '*/bin/ryxo' -type f | head -1)
+log "  the package own launcher: [${LAUNCHER:-none}]"
+if [ -z "$LAUNCHER" ]; then log "  the package carries no bin/ryxo launcher, so its own instructions cannot be followed by name"; fi
 
 log "L3: a virtual display and the tools to photograph it"
 export DEBIAN_FRONTEND=noninteractive
@@ -106,7 +109,12 @@ log "  install method: $INSTALLED"
 
 log "L5: start it and photograph it"
 STARTED="not attempted"
-if [ "$INSTALLED" = "AppImage" ]; then
+if [ -n "$LAUNCHER" ]; then
+  chmod +x "$LAUNCHER"
+  log "  starting the package own launcher from its own folder: ${LAUNCHER#$ROOT/}"
+  ( cd "$ROOT/ryxo" 2>/dev/null || cd "$(dirname "$LAUNCHER")/.."; "$LAUNCHER" >"$OUT/published-linux-app.txt" 2>&1 & echo $! > "$OUT/app.pid" )
+  STARTED="the package own launcher ${LAUNCHER#$ROOT/}"
+elif [ "$INSTALLED" = "AppImage" ]; then
   ( "$APPIMG" >"$OUT/published-linux-app.txt" 2>&1 & echo $! > "$OUT/app.pid" )
   STARTED="AppImage"
 elif [ "$INSTALLED" = "jar" ]; then
@@ -120,14 +128,21 @@ elif [ "$INSTALLED" = "deb" ] || [ "$INSTALLED" = "script" ]; then
   if [ -n "$LAUNCH" ]; then ( "$LAUNCH" >"$OUT/published-linux-app.txt" 2>&1 & echo $! > "$OUT/app.pid" ); STARTED="$LAUNCH"; fi
 fi
 log "  started: $STARTED"
-sleep 25
+sleep 40
 ALIVE="no"
 if [ -f "$OUT/app.pid" ] && kill -0 "$(cat "$OUT/app.pid")" 2>/dev/null; then ALIVE="yes"; fi
-log "  the process is still running after 25 s: $ALIVE"
+log "  the process is still running after 40 s: $ALIVE"
 import -window root "$OUT/published-linux-running.png" 2>/dev/null && log "  captured $OUT/published-linux-running.png" || log "  the screenshot failed"
 if [ -f "$OUT/published-linux-app.txt" ]; then
-  log "  what the app printed, first 25 lines:"
+  log "  what the app printed, $(wc -l < "$OUT/published-linux-app.txt") line(s), first 25:"
   head -25 "$OUT/published-linux-app.txt" | sed 's/^/    /' | tee -a "$HB"
+fi
+if [ "$ALIVE" = "no" ]; then
+  log "  the app was not running after 40 s, so what it left behind is read:"
+  for lf in $(find "$ROOT" "$HOME" -maxdepth 4 -name '*.log' -mmin -10 2>/dev/null | head -3); do
+    log "  a log file it wrote: $lf ($(wc -l < "$lf") lines), last 25:"
+    tail -25 "$lf" | sed 's/^/    /' | tee -a "$HB"
+  done
 fi
 if [ -f "$OUT/app.pid" ]; then kill "$(cat "$OUT/app.pid")" 2>/dev/null; fi
 kill $XVFB 2>/dev/null
@@ -144,7 +159,7 @@ REC="$OUT/published-record-linux.txt"
   echo "what this machine cannot test there is no SmartScreen, Defender or UAC on Linux at all, so no Windows warning surface is observable here; the app is photographed on a virtual X display (Xvfb 1920x1080), not on a real desktop session, and the desktop environment a person would run it in is not this one"
   echo "install method $INSTALLED"
   echo "started $STARTED"
-  echo "process alive after 25 s $ALIVE"
+  echo "process alive after 40 s $ALIVE"
   echo "screenshot published-linux-running.png"
 } > "$REC"
 sed 's/^/    /' "$REC" | tee -a "$HB"
