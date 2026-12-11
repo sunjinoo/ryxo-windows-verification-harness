@@ -1,0 +1,21 @@
+{
+  "sumsUrl": "https://github.com/sunjinoo/ryxo-downloads/releases/download/v2.0.0/SHA256SUMS-2.0.0-69.txt",
+  "cases": {
+    "lite-then-max": {
+      "first": "lite",
+      "firstUrl": "https://github.com/sunjinoo/ryxo-downloads/releases/download/v2.0.0/ryxo-2.0.0-lite.69-windows-x64.zip",
+      "firstSha": "9967b7b662dfe5487b2b9c55078741143207cae3117d2c5938bb15fb4684648c",
+      "second": "max",
+      "secondUrl": "https://github.com/sunjinoo/ryxo-downloads/releases/download/v2.0.0/ryxo-2.0.0-max.69-windows-x64.zip",
+      "secondSha": "3e228320f22c3a064cd3f240aa012c1fd8f2d5ced73dd2561ad2422d55f49279"
+    },
+    "infinity-then-lite": {
+      "first": "infinity",
+      "firstUrl": "https://github.com/sunjinoo/ryxo-downloads/releases/download/v2.0.0/ryxo-2.0.0-infinity.69-windows-x64.zip",
+      "firstSha": "32725ddfaa5e6daefc1f1a27ddfa5fceb58287b522211d6632e459e52e493e3c",
+      "second": "lite",
+      "secondUrl": "https://github.com/sunjinoo/ryxo-downloads/releases/download/v2.0.0/ryxo-2.0.0-lite.69-windows-x64.zip",
+      "secondSha": "9967b7b662dfe5487b2b9c55078741143207cae3117d2c5938bb15fb4684648c"
+    }
+  }
+}
