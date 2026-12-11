@@ -819,8 +819,14 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     $null = Contrast-Report $pngA (Body-Rect $n $btn) ('body text, after, ' + $n)
     if ($btnA) {
       Beat ('  the Apply button in the after dump is at ' + $btnA.X + ',' + $btnA.Y + ' ' + $btnA.W + 'x' + $btnA.H + ' (it was at ' + $btn.X + ',' + $btn.Y + ' ' + $btn.W + 'x' + $btn.H + ' before the apply)')
-      $null = Contrast-Report $pngA (Button-Rect $btnA) ('the Apply button frame, after, ' + $n)
-      $null = Contrast-Report $pngA (Button-Label-Rect $btnA) ('the Apply button label, after, ' + $n)
+      # a button has a label. If the label area holds no text colour at all, the rectangle is not a button and no
+      # ratio is quoted from it - that is how a white card surface once produced a 1.05:1 "button" reading.
+      $lab = Contrast-Report $pngA (Button-Label-Rect $btnA) ('the Apply button label, after, ' + $n)
+      if ($lab) {
+        $null = Contrast-Report $pngA (Button-Rect $btnA) ('the Apply button frame, after, ' + $n)
+      } else {
+        Beat ('  the rectangle at ' + $btnA.X + ',' + $btnA.Y + ' ' + $btnA.W + 'x' + $btnA.H + ' holds no text, so it is not the Apply button; no reading is given from it (NOT TESTED for that reading)')
+      }
     } else {
       # applying a skin can move the page. Scroll the card back on screen and read its button in the skin that was
       # just applied, rather than reading a rectangle that now sits over something else or giving no number at all.
