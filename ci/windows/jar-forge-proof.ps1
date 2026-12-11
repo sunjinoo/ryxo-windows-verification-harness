@@ -118,8 +118,24 @@ if (Test-Path $appDir) {
     if (-not $ctrlStarted) { Beat '  no window from the control install within 120 s' }
   }
   foreach ($p in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^java' })) { try { $p.Kill() } catch { } }
-  $un = Join-Path $env:APPDATA 'Ryxo\ryxo-uninstall.cmd'
-  if (Test-Path $un) { Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $un + '" /uninstall /quiet')) -Wait -PassThru | Out-Null }
+  Remove-Install
+}
+function Remove-Install {
+  $cands = @()
+  foreach ($base in @((Join-Path $env:APPDATA 'Ryxo'), (Join-Path $env:LOCALAPPDATA 'Ryxo'))) {
+    if (Test-Path $base) { $cands = $cands + @(Get-ChildItem $base -Recurse -File -Filter '*uninstall*' -ErrorAction SilentlyContinue | Sort-Object FullName) }
+  }
+  Beat ('  uninstallers found: ' + $cands.Count + $(if ($cands.Count -gt 0) { ' (' + (($cands | ForEach-Object { $_.FullName }) -join ', ') + ')' } else { '' }))
+  if ($cands.Count -eq 0) { Beat '  no uninstaller on disk, so the install folder is left as it is and the next install runs over it' }
+  foreach ($c in $cands) {
+    $p2 = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $c.FullName + '" /uninstall /quiet')) -Wait -PassThru
+    Beat ('  ran ' + $c.Name + ', exit code ' + $p2.ExitCode)
+    Rec ('uninstall ' + $c.Name + ' exit ' + $p2.ExitCode)
+  }
+  $left = 0
+  if (Test-Path $appDir) { $left = @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue).Count }
+  Beat ('  files left in the install folder after removal: ' + $left + $(if (Test-Path $appDir) { ' (folder still exists)' } else { ' (folder gone)' }))
+  Rec ('files left after removal ' + $left)
 }
 Beat ('RESULT control: the rebuilt jar installed with exit code ' + $codeCtrl + ' and ' + $(if ($ctrlStarted) { 'started a window' } else { 'did not start a window' }) + ', so the rebuild ' + $(if ($codeCtrl -eq 0 -and $ctrlStarted) { 'is proven harmless and the tampered run below means something' } else { 'is NOT proven harmless, and the tampered run below proves nothing about the gate' }))
 Rec ('control exit ' + $codeCtrl + ' window ' + $ctrlStarted)
