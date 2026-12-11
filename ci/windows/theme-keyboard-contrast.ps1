@@ -233,6 +233,27 @@ function Dump-Page([string]$label, [string]$tag) {
   return $els
 }
 
+
+function Machine-Inventory {
+  # the machine itself, measured, because the final report has to name the hardware it ran on
+  try {
+    $cs = Get-CimInstance Win32_ComputerSystem
+    Beat ('  machine: manufacturer [' + $cs.Manufacturer + '], model [' + $cs.Model + '], physical memory ' + [math]::Round($cs.TotalPhysicalMemory / 1GB, 2) + ' GB, hypervisor present: ' + $cs.HypervisorPresent)
+  } catch { Beat ('  machine: computer system could not be read: ' + $_.Exception.Message) }
+  try {
+    foreach ($c in (Get-CimInstance Win32_Processor)) { Beat ('  cpu: [' + $c.Name + '], cores ' + $c.NumberOfCores + ', logical processors ' + $c.NumberOfLogicalProcessors) }
+  } catch { Beat ('  cpu: could not be read: ' + $_.Exception.Message) }
+  try {
+    foreach ($g in (Get-CimInstance Win32_VideoController)) { Beat ('  gpu: [' + $g.Name + '], driver ' + $g.DriverVersion + ', adapter memory ' + $g.AdapterRAM + ' bytes') }
+  } catch { Beat ('  gpu: could not be read: ' + $_.Exception.Message) }
+  try {
+    foreach ($d in (Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3")) { Beat ('  disk ' + $d.DeviceID + ': ' + [math]::Round($d.Size / 1GB, 1) + ' GB, free ' + [math]::Round($d.FreeSpace / 1GB, 1) + ' GB') }
+  } catch { Beat ('  disk: could not be read: ' + $_.Exception.Message) }
+  try { $b = Get-CimInstance Win32_BIOS; Beat ('  bios: [' + $b.Manufacturer + '] ' + $b.SMBIOSBIOSVersion + ' ' + $b.ReleaseDate) } catch { }
+  try { $os = Get-CimInstance Win32_OperatingSystem; Beat ('  os: [' + $os.Caption + '] version ' + $os.Version + ' build ' + $os.BuildNumber + ', installed ' + $os.InstallDate) } catch { }
+  try { $t = Get-CimInstance Win32_ComputerSystem; Beat ('  virtualisation: hypervisor present ' + $t.HypervisorPresent + '; this is a virtual machine unless a physical chassis says otherwise') } catch { }
+}
+
 Beat ('K0: this machine and the package, edition asked for: ' + $Edition)
 $k = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 Beat ('  registry ProductName: ' + $k.ProductName + ', DisplayVersion ' + $k.DisplayVersion + ', CurrentBuild ' + $k.CurrentBuild + ', UBR ' + $k.UBR)
@@ -240,6 +261,7 @@ Beat ('  session: ' + (Get-Process -Id $PID).SessionId + ', UserInteractive ' + 
 Beat ('  ' + [DS]::SetMode([int]($Screen -split 'x')[0], [int]($Screen -split 'x')[1]))
 Start-Sleep -Seconds 3
 Beat ('  screen now: ' + [DS]::Screen() + '; package root: ' + $Root + '; Setup.cmd present: ' + (Test-Path (Join-Path $Root 'Setup.cmd')))
+Machine-Inventory
 
 Beat 'K1: install the edition from the package, as it ships'
 $io = Join-Path $OutDir 'install-out.txt'; $ie = Join-Path $OutDir 'install-err.txt'
