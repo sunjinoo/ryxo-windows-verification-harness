@@ -414,13 +414,27 @@ $io = Join-Path $OutDir ('published-install-' + $Edition + '-out.txt')
 $ie = Join-Path $OutDir ('published-install-' + $Edition + '-err.txt')
 $t0 = Get-Date
 $argTail = '/install ' + $Edition + ' /quiet < NUL'
+$answerFile = $null
 if ($Mode -eq 'minimal') {
   $answerFile = Join-Path $env:RUNNER_TEMP 'answer-minimal.txt'
   Set-Content -Path $answerFile -Value @('1')
-  $argTail = '/install ' + $Edition + ' < "' + $answerFile + '"'
-  Beat ('  the install is asked for Minimal by answering the menu, because /quiet always takes Complete: stdin is a file holding 1')
+  # The answer goes in as the child's stdin stream, not as a < "path" redirect inside the
+  # cmd /c string: that string already carries the quoted script path, and the second pair of
+  # quotes made cmd reject the whole line (exit 1, no output, "The filename, directory name, or
+  # volume label syntax is incorrect.") before Setup.cmd ran at all.
+  $argTail = '/install ' + $Edition
+  Beat ('  the install is asked for Minimal by answering the menu, because /quiet always takes Complete: stdin is a file holding 1, given to the child as its stdin stream')
 }
-$p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $root 'Setup.cmd') + '" ' + $argTail)) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru
+$spSplat = @{
+  FilePath = 'cmd.exe'
+  ArgumentList = @('/c', ('"' + (Join-Path $root 'Setup.cmd') + '" ' + $argTail))
+  WorkingDirectory = $root
+  RedirectStandardOutput = $io
+  RedirectStandardError = $ie
+  PassThru = $true
+}
+if ($answerFile) { $spSplat['RedirectStandardInput'] = $answerFile }
+$p = Start-Process @spSplat
 $exitAt = $null
 $watchUntil = (Get-Date).AddSeconds(8)
 $seen = @()
@@ -458,11 +472,13 @@ $expectPath = Join-Path (Get-Location) 'ci/fixtures/expected-installs.json'
 $expectCount = 0
 if (Test-Path $expectPath) {
   $ex = Get-Content $expectPath -Raw | ConvertFrom-Json
-  $expectCount = [int]$ex.$Edition
+  if ($Mode -eq 'minimal') { $expectCount = [int]$ex.minimal } else { $expectCount = [int]$ex.$Edition }
 }
+$expectLabel = 'a Complete install'
+if ($Mode -eq 'minimal') { $expectLabel = 'a Minimal install' }
 if ($expectCount -gt 0) {
-  Beat ('  the install folder holds ' + $landed.Count + ' files against the ' + $expectCount + ' a Complete install should land for ' + $Edition + ': ' + ($landed.Count -eq $expectCount))
-} else { Beat ('  no expected count is recorded for ' + $Edition + ', so the count above is a reading and not a comparison') }
+  Beat ('  the install folder holds ' + $landed.Count + ' files against the ' + $expectCount + ' ' + $expectLabel + ' should land for ' + $Edition + ': ' + ($landed.Count -eq $expectCount))
+} else { Beat ('  no expected count is recorded for ' + $Edition + ' in this mode, so the count above is a reading and not a comparison') }
 $reqPaths = @('Ryxo.cmd', 'bin\ryxo.bat', 'runtime\bin\java.exe', 'runtime\bin\javaw.exe', 'runtime\bin\server\jvm.dll', 'lib\ryxo.jar', 'build-record.json', 'build-record.txt', 'install-modes.cmd', 'assets\renders\theme-1.jpg')
 $reqMissing = @()
 foreach ($r in $reqPaths) {

@@ -1,6 +1,7 @@
 {
-  "lite": 897,
-  "max": 931,
+  "lite": 898,
+  "max": 932,
   "infinity": 0,
-  "note": "files a Complete install must land, computed by packaging from the package itself; infinity has no number yet"
+  "minimal": 203,
+  "note": "files a Complete install must land, read off the package itself. The one file over packaging's payload count of 897 lite / 931 max is installed-edition.txt, which the installer writes. minimal is the file count for a Minimal-mode install of either edition, answered through the menu. infinity has no number yet."
 }
