@@ -38,4 +38,4 @@ for s in unparsed:
     print(f'warning, not a failure: {s} is called by an older job and is not in the parse list')
 if bad:
     sys.exit(1)
-print(f'workflow checks out: {len(jobs)} jobs offered, every one has a step; {len(called)} scripts called, every one is parsed')
+print(f'workflow checks out: {len(jobs)} jobs offered, every one has a step; {len(called) - len(unparsed)} of {len(called)} scripts called are in the parse list')
