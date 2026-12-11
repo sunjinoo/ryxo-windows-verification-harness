@@ -557,6 +557,26 @@ if ($act) {
   Beat ('  what the Models page says after the activate press, ' + $after.Count + ' line(s):')
   foreach ($l in $after) { Beat ('    models says: ' + $l) }
 } else { Beat '  no activate control was found by name after the install, so activation was NOT TESTED' }
+# a model is not enough: the app names a separate llama.cpp runtime, and says where it installs it from
+$page = @(Get-Els $apid)
+$rt = $null
+foreach ($pat in @('(?i)^install .*runtime', '(?i)^install llama', '(?i)runtime')) { $rt = First-Name @($page | Where-Object { $_.Name.Length -lt 90 -and $_.Type -match 'Button' }) $pat; if ($rt) { break } }
+if (-not $rt) {
+  Beat '  no runtime control on the Models page, so Settings is opened for it'
+  $page = Nav 'Settings' $apid
+  foreach ($pat in @('(?i)^install .*runtime', '(?i)^install llama', '(?i)runtime')) { $rt = First-Name @($page | Where-Object { $_.Name.Length -lt 90 -and $_.Type -match 'Button' }) $pat; if ($rt) { break } }
+}
+if ($rt) {
+  Beat ('  the runtime control: [' + (Clean-Name $rt.Name) + '] rect ' + $rt.X + ',' + $rt.Y + ' ' + $rt.W + 'x' + $rt.H)
+  Beat ('  it was pressed: ' + (Try-Press $rt))
+  for ($i = 0; $i -lt 40; $i++) {
+    Start-Sleep -Seconds 10
+    $st = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)%|runtime|MB|GB|install|ready|failed|error' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+    if (($i % 3) -eq 0) { Beat ('    [' + (Get-Date -Format 'HH:mm:ss') + '] ' + (($st | Select-Object -First 6) -join ' | ')) }
+    if (@($st | Where-Object { $_ -match '(?i)installed|ready' }).Count -gt 0 -and @($st | Where-Object { $_ -match '\d+ %' }).Count -eq 0) { break }
+  }
+  $null = Shot 'aifeatures-2-runtime.png'
+} else { Beat '  no runtime control was found by name on Models or Settings, so the runtime was NOT TESTED' }
 $page = Nav 'Coding' $apid
 $code = $null
 foreach ($cand in @($page | Where-Object { $_.Type -match 'Edit|Document' })) { if (Set-Text $cand "def add(a, b):`n    return a + b") { $code = $cand; break } }
