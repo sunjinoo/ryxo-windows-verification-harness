@@ -9,7 +9,7 @@
 set -u
 URL="${1:-}"
 SHA="${2:-}"
-SUMS="${3:-https://github.com/sunjinoo/ryxo-downloads/releases/download/v2.0.0/SHA256SUMS-2.0.0-69.txt}"
+SUMS="${3:-}"
 OUT="${4:-$RUNNER_TEMP/shots}"
 ED="${5:-infinity}"
 mkdir -p "$OUT"
