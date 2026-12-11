@@ -573,6 +573,17 @@ if (-not $rt) {
   $page = @(Get-Els $apid)
   $hdr = @($page | Where-Object { $_.Y -eq 40 -and $_.X -eq 285 } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
   Beat ('  the page header reads now: [' + ($hdr -join ' | ') + ']')
+  # the app's own sentence says Settings, but the rail also has a Setup page; try it too rather than assume
+  $setupBtn = First-Name @($page | Where-Object { $_.Type -match 'Button' }) '^\s*Setup\s*$'
+  if ($setupBtn -and -not ($hdr -match '(?i)setup')) {
+    Beat ('  the Setup rail item: rect ' + $setupBtn.X + ',' + $setupBtn.Y + ' ' + $setupBtn.W + 'x' + $setupBtn.H)
+    Beat ('  it was pressed: ' + (Try-Press $setupBtn))
+    Start-Sleep -Seconds 4
+    $page = @(Get-Els $apid)
+    $hdr2 = @($page | Where-Object { $_.Y -eq 40 -and $_.X -eq 285 } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+    Beat ('  the page header after Setup reads: [' + ($hdr2 -join ' | ') + ']')
+    Show-Names 'the Setup page' $page 400
+  }
   foreach ($w in @(Get-Els $apid | Where-Object { $_.Type -match 'Window|TitleBar' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)) { Beat ('    app window: ' + $w) }
   Show-Names 'the page after pressing Settings' $page 400
   foreach ($pat in @('(?i)^install .*runtime', '(?i)^install llama', '(?i)runtime')) { $rt = First-Name @($page | Where-Object { $_.Name.Length -lt 90 -and $_.Type -match 'Button' }) $pat; if ($rt) { break } }
