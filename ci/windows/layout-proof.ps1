@@ -59,6 +59,10 @@ foreach ($l in @(Get-Content $bat)) {
 }
 if (-not $main) { $main = 'com.dsx.ui.Main' }
 if (-not $cp) { $cp = 'lib\ryxo.jar' }
+# the launcher's own variable, expanded the way the bat expands it, so java is given a real path
+$cp = $cp -replace '%RUN%', $appDir
+$cp = $cp -replace '%APPDIR%', $appDir
+$cp = $cp -replace '%CD%', $appDir
 Beat ('  classpath read from the launcher: [' + $cp + ']')
 Beat ('  main class read from the launcher: [' + $main + ']')
 $java = 'java'
@@ -95,7 +99,9 @@ foreach ($r in $rows) {
   $argLine = (@('-cp', ('"' + $cp + '"'), $main) + $args) -join ' '
   Beat ('  ' + $id + ': ' + $argLine)
   $t0 = Get-Date
-  $p = Start-Process -FilePath $java -ArgumentList $argLine -WorkingDirectory $shots -PassThru -WindowStyle Hidden
+  $so = Join-Path $OutDir ('layout-' + $id + '-out.txt')
+  $se = Join-Path $OutDir ('layout-' + $id + '-err.txt')
+  $p = Start-Process -FilePath $java -ArgumentList $argLine -WorkingDirectory $shots -PassThru -WindowStyle Hidden -RedirectStandardOutput $so -RedirectStandardError $se
   $waited = 0
   while (-not $p.HasExited -and $waited -lt $TimeoutSeconds) { Start-Sleep -Seconds 1; $waited++ }
   if (-not $p.HasExited) { try { $p.Kill() } catch { } ; Beat ('  ' + $id + ': still running after ' + $TimeoutSeconds + ' s, so it was ended') }
@@ -113,6 +119,12 @@ foreach ($r in $rows) {
     $results = $results + [pscustomobject]@{ Id = $id; Bytes = $f.Length; Sha = $sha; Dim = $dim; Code = $code }
   } else {
     Beat ('  ' + $id + ': NO PNG was written, exit code ' + $code + ', after ' + $secs + ' s')
+    foreach ($stream in @(@('out', $so), @('err', $se))) {
+      if (Test-Path $stream[1]) {
+        $tail = @(Get-Content $stream[1] -Tail 12)
+        if ($tail.Count -gt 0) { Beat ('    ' + $stream[0] + ' said:') ; foreach ($l in $tail) { Beat ('      ' + $stream[0] + ': ' + $l) } }
+      }
+    }
     Rec ($id + ',0,none,none,' + $code + ',' + $secs)
     $results = $results + [pscustomobject]@{ Id = $id; Bytes = 0; Sha = 'none'; Dim = 'none'; Code = $code }
   }
