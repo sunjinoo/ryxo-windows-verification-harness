@@ -422,15 +422,56 @@ if ($dbtn) {
   Beat ('  what Desktop says after the press, ' + $said.Count + ' line(s):')
   foreach ($e in $said) { Beat ('    desk said [' + $e.Type + '] ' + (Clean-Name $e.Name)) }
 } else {
-  Beat '  no element on the Desktop window names a link button, so the press was NOT TESTED; the dump above is the record'
+  Beat '  no element on this Desktop page names a link button; the Integration Manager page is opened and read next'
+  $im = First-Name $dels '(?i)integration manager'
+  if ($im) {
+    Beat ('  the Integration Manager element: [' + (Clean-Name $im.Name) + '] ' + $im.Type + ' rect ' + $im.X + ',' + $im.Y + ' ' + $im.W + 'x' + $im.H)
+    $okIm = Try-Invoke $im
+    Beat ('  it was opened through its own pattern: ' + $okIm)
+    if (-not $okIm) { Beat ('  it was clicked at its own centre inside the window instead: ' + (Click-Inside $im $dwin)) }
+    Start-Sleep -Seconds 5
+    $null = Shot 'linkjoin-desk-integration.png'
+    $dels3 = @(Get-Elements)
+    Show-Names 'the Integration Manager page' $dels3 140
+    $dbtn2 = First-Name $dels3 '(?i)link to ryxo ai'
+    if (-not $dbtn2) { $dbtn2 = First-Name $dels3 '(?i)link' }
+    if ($dbtn2) {
+      Beat ('  the link button on that page: [' + (Clean-Name $dbtn2.Name) + '] ' + $dbtn2.Type + ' rect ' + $dbtn2.X + ',' + $dbtn2.Y + ' ' + $dbtn2.W + 'x' + $dbtn2.H)
+      $ok3 = Try-Invoke $dbtn2
+      Beat ('  it was pressed through its own pattern: ' + $ok3)
+      if (-not $ok3) { Beat ('  it was clicked at its own centre inside the window instead: ' + (Click-Inside $dbtn2 $dwin)) }
+      Start-Sleep -Seconds 6
+      $null = Shot 'linkjoin-desk-after-link.png'
+      $dels4 = @(Get-Elements)
+      $said2 = @($dels4 | Where-Object { $_.Name -match '(?i)link|ryxo ai|found|not installed|wrote|written|linked|no ' })
+      Beat ('  what Desktop says after the press, ' + $said2.Count + ' line(s):')
+      foreach ($e in $said2) { Beat ('    desk said [' + $e.Type + '] ' + (Clean-Name $e.Name)) }
+    } else { Beat '  the Integration Manager page has no element naming a link button either' }
+  } else { Beat '  there is no Integration Manager element on the Desktop window' }
+}
+
+Beat 'L3c: nav items that sit below the window bottom, which a person on this screen cannot click'
+$dwNow = App-Window
+if ($dwNow) {
+  $qq = $dwNow.Split('|')[4] -split ','
+  $wb = [int]$qq[1] + [int]$qq[3]
+  $below = @($dels | Where-Object { $_.Type -match 'Button' -and $_.Y -gt $wb })
+  Beat ('  the window ends at y=' + $wb + '; buttons below that: ' + $below.Count)
+  foreach ($e in $below) { Beat ('    below the edge [' + (Clean-Name $e.Name) + '] rect ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
 }
 
 Beat 'L4: the link file Desktop wrote, found on disk'
 $linkHits = @()
-$searchBases = @($env:LOCALAPPDATA, $env:APPDATA, $env:USERPROFILE, $env:ProgramData, $dRoot)
-Beat ('  searched for it under: ' + ($searchBases -join ' | '))
+# the app data folders, recursively, plus the roots a stray copy could sit in: a whole-profile recursive
+# search costs three minutes on this image and finds nothing the app folders do not
+$searchBases = @((Join-Path $env:LOCALAPPDATA 'Ryxo'), (Join-Path $env:APPDATA 'Ryxo'), $dRoot)
+Beat ('  searched recursively under: ' + ($searchBases -join ' | '))
 foreach ($base in $searchBases) {
-  $linkHits = $linkHits + @(Get-ChildItem -Path $base -Recurse -File -Filter 'ryxo-link.json' -ErrorAction SilentlyContinue)
+  if (Test-Path $base) { $linkHits = $linkHits + @(Get-ChildItem -Path $base -Recurse -File -Filter 'ryxo-link.json' -ErrorAction SilentlyContinue) }
+}
+Beat ('  also checked, one level deep: ' + $env:LOCALAPPDATA + ' | ' + $env:APPDATA + ' | ' + $env:ProgramData + ' | ' + $env:USERPROFILE)
+foreach ($base in @($env:LOCALAPPDATA, $env:APPDATA, $env:ProgramData, $env:USERPROFILE)) {
+  if (Test-Path $base) { $linkHits = $linkHits + @(Get-ChildItem -Path $base -Depth 1 -File -Filter 'ryxo-link.json' -ErrorAction SilentlyContinue) }
 }
 $anyLinkJson = @()
 foreach ($base in @((Join-Path $env:LOCALAPPDATA 'Ryxo'), (Join-Path $env:APPDATA 'Ryxo'))) {
