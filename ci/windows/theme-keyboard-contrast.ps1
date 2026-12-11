@@ -575,6 +575,11 @@ function Box-Rect($box) {
 }
 function Button-Rect($btn) { return @($btn.X, $btn.Y, $btn.W, $btn.H) }
 function Body-Rect($n, $btn) { return @(($btn.X - 40), ($btn.Y - 300), 360, 160) }
+function Button-Label-Rect($btn) {
+  # the label sits centred in the button; the button's frame, border and shadow sit at its edges and are not text,
+  # so the label reading is taken from the middle 60% x 40% and the whole-button reading is printed beside it
+  return @(($btn.X + [int]($btn.W * 0.2)), ($btn.Y + [int]($btn.H * 0.3)), [math]::Max(12, [int]($btn.W * 0.6)), [math]::Max(10, [int]($btn.H * 0.4)))
+}
 
 function Lum([int]$r, [int]$g, [int]$b) {
   $f = { param($v) $x = $v / 255.0; if ($x -le 0.03928) { return $x / 12.92 } else { return [math]::Pow((($x + 0.055) / 1.055), 2.4) } }
@@ -693,7 +698,7 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
   $script:keyStates = @{}
   $script:clickStates = @{}
   foreach ($n in $want) {
-    $colx = $null; $btn = $null; $pct0 = $null; $cardLines = @()
+    $colx = $null; $btn = $null; $pct0 = $null; $cardLines = @(); $numNode = $null
     for ($pct = 0; $pct -le 100 -and -not $colx; $pct = $pct + 10) {
       if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct) } catch { }; Start-Sleep -Seconds 2 }
       $els = @(Get-Elements)
@@ -716,6 +721,7 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
       # button in the column, because every card in that column shares the same x
       $cB = @($elsB | Where-Object { $_.Name -eq $n -and $_.W -le 24 -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 40 }) | Select-Object -First 1
       if (-not $cB) { Beat ('  card ' + $n + ': the card number is not in this dump at scroll ' + $pct + '%'); break }
+      $numNode = $cB
       $bB = @($elsB | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -gt $cB.Y -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Sort-Object Y | Select-Object -First 1
       if (-not $bB) { Beat ('  card ' + $n + ': no Apply button below its number at scroll ' + $pct + '%'); break }
       $btn = $bB
@@ -746,7 +752,8 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     $pngB = Join-Path $OutDir ('theme-' + $n + '-before.png')
     $null = Contrast-Report $pngB (Box-Rect $navB) ('nav labels, before, ' + $n)
     $null = Contrast-Report $pngB (Body-Rect $n $btn) ('body text, before, ' + $n)
-    $null = Contrast-Report $pngB (Button-Rect $btn) ('the Apply button, before, ' + $n)
+    $null = Contrast-Report $pngB (Button-Rect $btn) ('the Apply button frame, before, ' + $n)
+    $null = Contrast-Report $pngB (Button-Label-Rect $btn) ('the Apply button label, before, ' + $n)
     # ---- the keyboard, on its own, before any mouse is used on this card
     $keyState = Keyboard-Apply $n $btn $colx
     Beat ('  card ' + $n + ': KEYBOARD: ' + $keyState)
@@ -784,7 +791,8 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     $pngA = Join-Path $OutDir ('theme-' + $n + '-after.png')
     $null = Contrast-Report $pngA (Box-Rect $navA) ('nav labels, after, ' + $n)
     $null = Contrast-Report $pngA (Body-Rect $n $btn) ('body text, after, ' + $n)
-    $null = Contrast-Report $pngA (Button-Rect $btn) ('the Apply button, after, ' + $n)
+    $null = Contrast-Report $pngA (Button-Rect $btn) ('the Apply button frame, after, ' + $n)
+    $null = Contrast-Report $pngA (Button-Label-Rect $btn) ('the Apply button label, after, ' + $n)
     if ($digA) { Beat ('  after [' + $n + ']: digit advance mean ' + $digA.mean_advance + ' px, sd ' + $digA.sd + ' over ' + $digA.samples + ' strings') }
     # ---- the app's own line, and the skin's own stylesheet
     $idLine = ''; $lines = @()
@@ -804,10 +812,19 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     if ($idLine -and $idLine -match '(?i)application skin applied:\s*(\S+)') { $skinId = $Matches[1] }
     Beat ('  the skin id the app named: [' + $skinId + ']')
     # attribution from evidence: the card's own title, against the skin the app says it applied
+    # the card's own title sits on the same row as its own number node, so the candidates are taken from that row only.
+    # anything else in the column belongs to a neighbouring card, which is what made card 12 read "Keep this ...".
+    $row = @()
+    if ($numNode) {
+      $row = @($elsB | Where-Object { $_.Type -match 'Text|Label' -and $_.Name.Trim() -ne '' -and [math]::Abs($_.Y - $numNode.Y) -le 10 -and [math]::Abs($_.X - $numNode.X) -le 120 })
+    }
+    if ($row.Count -gt 0) { $cardLines = $row }
     $cands = @()
     foreach ($t in $cardLines) {
       $nm = $t.Name.Trim()
       if ($nm -eq '') { continue }
+      if ($nm -match '(\.\.\.|\u2026)') { continue }
+      if ($nm -notmatch '[A-Za-z]') { continue }
       if ($nm -match '^(?i)(apply|preview|keep this skin|revert|tested here|tested on windows|implemented|built verified|visually verified.*|captured views.*|none .*|ryxo .*|settings|dashboard|desktop|files|screens|themes|skins|studio|system info|about|launcher|profiles|components|automation|mod forge|gaming center|clipboard center|widget studio|window chrome|icon studio|theme engine|theme studio|visual studio|ai assistant|integration manager|recovery & backup|start x)$') { continue }
       if ($nm -match '^[0-9]+$') { continue }
       if ($nm -match '^[A-Za-z][A-Za-z0-9 &.\-]{2,40}$') { $cands += $nm }
@@ -823,13 +840,17 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     $by = 'the keyboard'
     if ($keyState -notlike 'APPLIED*') { $by = 'the click' }
     if ($skinId -ne '' -and $slugs.Count -gt 0) {
-      $verdict = 'MISMATCH - ' + $by + ' applied a skin that is not one of the names in this card''s column'
+      $verdict = 'MISMATCH - ' + $by + ' applied a skin that is not one of the names on this card''s title row'
       if ($hit.Count -gt 0) { $verdict = 'MATCH' }
-      Beat ('  ATTRIBUTION: card ' + $n + ' titles read from its column [' + ($cands -join ' | ') + '], the app applied ' + $skinId + ': ' + $verdict)
+      Beat ('  ATTRIBUTION: card ' + $n + ' titles read from its title row [' + ($cands -join ' | ') + '], the app applied ' + $skinId + ': ' + $verdict)
     } elseif ($skinId -eq '') {
       Beat ('  ATTRIBUTION: card ' + $n + ' [' + $title + '] no applied line after the keyboard and no applied line after any click, so nothing was applied')
     } else {
-      Beat ('  ATTRIBUTION: card ' + $n + ' no card title could be read from its column, so the applied id [' + $skinId + '] cannot be matched to it')
+      # an English title was not on screen for this card, so the id cannot be matched by name. This is a harness limit
+      # and it is reported as one: it is never turned into a mismatch against the product.
+      $saw = ''
+      if ($cardLines.Count -gt 0) { $saw = (($cardLines | ForEach-Object { $_.Name.Trim() } | Select-Object -First 4) -join ' | ') }
+      Beat ('  ATTRIBUTION: card ' + $n + ' NOT READ - no English title was on screen for this card at this scroll, so the applied id [' + $skinId + '] cannot be matched to it by name; the text on its title row was [' + $saw + ']')
     }
     if ($skinId) { foreach ($l in (Skin-Css $jar $skinId $OutDir)) { Beat $l } }
     if ($skinId -ne '') { $applied[$n] = 1 } else { $script:notTested += @($n) }
