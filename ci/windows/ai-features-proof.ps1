@@ -24,9 +24,10 @@ param(
   [string]$Only = 'all'
 )
 $ErrorActionPreference = 'Continue'
-$doImages = ($Only -eq 'all' -or $Only -eq 'images')
-$doCoding = ($Only -eq 'all' -or $Only -eq 'coding')
-$doVoice  = ($Only -eq 'all' -or $Only -eq 'voice')
+# -Only takes images, coding or voice; anything else (including the page input's own default) means all three
+$doImages = ($Only -ne 'coding' -and $Only -ne 'voice')
+$doCoding = ($Only -ne 'images' -and $Only -ne 'voice')
+$doVoice  = ($Only -ne 'images' -and $Only -ne 'coding')
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $Hb = Join-Path $OutDir ('heartbeat-aifeatures-' + $Edition + '.txt')
 

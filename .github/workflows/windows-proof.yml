@@ -38,10 +38,6 @@ on:
         required: false
         type: string
         default: ''
-      case:
-        description: 'optional switch for the aifeatures job: images, coding or voice (empty means all three)'
-        required: false
-        default: ''
       edition:
         description: 'edition to install and test: lite, max or infinity'
         required: false
@@ -313,7 +309,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 60
         run: |
-          ./ci/windows/ai-features-proof.ps1 -Url '${{ inputs.package_url }}' -Sha256 '${{ inputs.package_sha256 }}' -Edition '${{ inputs.edition }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen '1920x1080' -Only '${{ inputs.case }}'
+          ./ci/windows/ai-features-proof.ps1 -Url '${{ inputs.package_url }}' -Sha256 '${{ inputs.package_sha256 }}' -Edition '${{ inputs.edition }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen '1920x1080' -Only '${{ inputs.page }}'
 
       - name: 'The AI feature job must leave its own record, or this run is red'
         if: ${{ always() && inputs.job == 'aifeatures' }}
