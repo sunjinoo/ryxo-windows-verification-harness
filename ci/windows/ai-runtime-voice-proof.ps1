@@ -284,60 +284,66 @@ if ($doRuntime) {
 }
 
 if ($doVoice) {
-  Beat 'B1: the voice page, the voice runtime, and two sentences'
+  Beat 'B1: the voice page, the speech runtime, Kareem, and the two test sentences'
   $page = Nav 'Voice' $apid
   Show-Names 'the Voice page' $page 400
-  $vi = First-Named $page '(?i)^install .*voice|^download the voice|^install the voice' 'Button'
-  if ($vi) {
-    Beat ('  the voice install control: [' + (Clean-Name $vi.Name) + '] rect ' + $vi.X + ',' + $vi.Y + ' ' + $vi.W + 'x' + $vi.H)
-    Beat ('  it was pressed: ' + (Try-Press $vi))
-    for ($i = 0; $i -lt 90; $i++) {
+  # the speech runtime first, if the page is offering it
+  $rt2 = First-Named $page '(?i)^install the speech runtime$' 'Button'
+  if ($rt2) {
+    Beat ('  the speech runtime control: [' + (Clean-Name $rt2.Name) + '] rect ' + $rt2.X + ',' + $rt2.Y)
+    Beat ('  it was pressed: ' + (Try-Press $rt2))
+    for ($i = 0; $i -lt 60; $i++) {
       Start-Sleep -Seconds 10
-      $st = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)voice|MB|GB|%|install|ready|fail|error' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
-      if (($i % 3) -eq 0) { Beat ('    [' + (Get-Date -Format 'HH:mm:ss') + '] ' + (($st | Select-Object -First 6) -join ' | ')) }
+      $st = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)runtime|MB|GB|%|installed|ready|fail' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+      if (($i % 3) -eq 0) { Beat ('    [' + (Get-Date -Format 'HH:mm:ss') + '] ' + (($st | Select-Object -First 5) -join ' | ')) }
       if (@($st | Where-Object { $_ -match '(?i)installed|ready' }).Count -gt 0 -and @($st | Where-Object { $_ -match '\d+ %' }).Count -eq 0) { break }
     }
-    $null = Shot 'airv-3-voice-installed.png'
-  } else { Beat '  no control whose name installs the voice was found, so the install was NOT TESTED' }
+    $null = Shot 'airv-3-runtime.png'
+  } else { Beat '  no Install the speech runtime control on the page, so either it is already installed or the page does not offer it' }
+
+  # the Kareem row: download it if the row still offers a download, then use it
   $page = @(Get-Els $apid)
-  Show-Names 'the Voice page after the install' $page 400
-  # a voice that is not the default: Salma is the default, so Kareem or Lessac
-  $picked = $null
-  foreach ($want in @('kareem', 'lessac')) {
-    $v = First-Named $page ('(?i)' + $want) 'Button|RadioButton|ListItem|Control|Text'
-    if ($v) { Beat ('  the voice named ' + $want + ': [' + (Clean-Name $v.Name) + '] rect ' + $v.X + ',' + $v.Y + ' ' + $v.W + 'x' + $v.H + ', pressed: ' + (Try-Press $v)); $picked = $want; Start-Sleep -Seconds 4; break }
-  }
-  if (-not $picked) { Beat '  neither Kareem nor Lessac was found by name, so the default voice would be the only option; the sentences were NOT TESTED' }
-  $null = Shot 'airv-4-voice-picked.png'
-  $ar = 'مرحبا، هذا اختبار للصوت العربي.'
-  $en = 'Hello, this is a test of the English voice.'
-  $n = 0
-  foreach ($pair in @(@('arabic', $ar), @('english', $en))) {
-    $lang = $pair[0]; $text = $pair[1]
-    $page = @(Get-Els $apid)
-    $field = $null
-    foreach ($cand in @($page | Where-Object { $_.Type -match 'Edit|Document' })) { if (Set-Text $cand $text) { $field = $cand; break } }
-    Beat ('  ' + $lang + ': a text field took the sentence: ' + [bool]$field)
-    $say = First-Named $page '(?i)^speak$|^say it$|^say$|^play$|^play it$|^read aloud$|^synthesi|^generate the voice|^speak it' 'Button'
-    if (-not $say) {
-      $cands = @($page | Where-Object { $_.Type -match 'Button' } | ForEach-Object { '[' + (Clean-Name $_.Name) + '] rect ' + $_.X + ',' + $_.Y })
-      Beat ('  ' + $lang + ': no speak control matched; every button on the page, ' + $cands.Count + ':')
-      foreach ($c in $cands) { Beat ('    button: ' + $c) }
+  $dl = First-Named $page '(?i)^kareem download the voice' 'Button'
+  if ($dl) {
+    Beat ('  the Kareem row, download: [' + (Clean-Name $dl.Name) + '] rect ' + $dl.X + ',' + $dl.Y)
+    Beat ('  it was pressed: ' + (Try-Press $dl))
+    for ($i = 0; $i -lt 30; $i++) {
+      Start-Sleep -Seconds 10
+      $page = @(Get-Els $apid)
+      if (First-Named $page '(?i)^kareem use this voice' 'Button') { Beat ('  the Kareem row now offers Use this voice after ' + (($i + 1) * 10) + ' s'); break }
+      if (($i % 3) -eq 0) { Beat ('    [' + (Get-Date -Format 'HH:mm:ss') + '] waiting for the Kareem row to finish downloading') }
     }
-    if ($say) { Beat ('  ' + $lang + ': the speak control [' + (Clean-Name $say.Name) + '], pressed: ' + (Try-Press $say)) }
-    else { Beat ('  ' + $lang + ': no speak control was found by name') }
-    Start-Sleep -Seconds 20
-    $n++
-    $null = Shot ('airv-5-' + $lang + '.png')
-    $w = @(Wavs)
-    Beat ('  ' + $lang + ': audio files written in the last 40 minutes: ' + $w.Count)
-    foreach ($f in $w) { Beat ('    audio ' + $f.FullName + ' ' + $f.Length + ' bytes, sha256 ' + (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()); Rec ('audio ' + $lang + ' ' + $f.FullName + ' ' + $f.Length) }
+  }
+  $page = @(Get-Els $apid)
+  $use = First-Named $page '(?i)^kareem use this voice' 'Button'
+  if ($use) { Beat ('  the Kareem row, use: [' + (Clean-Name $use.Name) + '] rect ' + $use.X + ',' + $use.Y + ', pressed: ' + (Try-Press $use)); Start-Sleep -Seconds 5 }
+  else { Beat '  no [Kareem Use this voice] control was found, so the voice may not be selected' }
+  $null = Shot 'airv-4-voice-picked.png'
+
+  foreach ($pair in @(@('arabic', 'Say a test sentence in Arabic'), @('english', 'Say a test sentence in English'))) {
+    $lang = $pair[0]; $name = $pair[1]
+    $page = @(Get-Els $apid)
+    $say = First-Named $page ('(?i)^' + [regex]::Escape($name) + '$') 'Button'
+    if ($say) {
+      Beat ('  ' + $lang + ': the control [' + (Clean-Name $say.Name) + '] rect ' + $say.X + ',' + $say.Y)
+      Beat ('  ' + $lang + ': it was pressed: ' + (Try-Press $say))
+      Start-Sleep -Seconds 25
+      $null = Shot ('airv-5-' + $lang + '.png')
+      $w = @(Wavs)
+      Beat ('  ' + $lang + ': audio files written in the last 40 minutes: ' + $w.Count)
+      foreach ($f in $w) { Beat ('    audio ' + $f.FullName + ' ' + $f.Length + ' bytes, sha256 ' + (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()); Rec ('audio ' + $lang + ' ' + $f.FullName + ' ' + $f.Length) }
+      $said = @(Get-Els $apid | Where-Object { $_.Name -and $_.Name.Length -gt 20 } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+      Beat ('  ' + $lang + ': the page lines after the press, ' + $said.Count + ' distinct:')
+      foreach ($l in $said) { Beat ('    says: ' + $l); Rec ($lang + ' says ' + $l) }
+    } else {
+      Beat ('  ' + $lang + ': no control named [' + $name + '] was found, so that sentence was NOT TESTED')
+    }
   }
   $log = Join-Path $env:APPDATA 'RYXO AI'
   $lines = @()
-  if (Test-Path $log) { $lines = @(Get-ChildItem $log -Recurse -File -Include '*.log' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 300 } | Where-Object { $_ -match '(?i)voice|speak|audio|tts|wav|arabic' }) }
+  if (Test-Path $log) { $lines = @(Get-ChildItem $log -Recurse -File -Include '*.log' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 400 } | Where-Object { $_ -match '(?i)voice|speak|spoke|audio|tts|wav' }) }
   Beat ('  app log lines naming voice, speech or audio: ' + $lines.Count)
-  foreach ($l in ($lines | Select-Object -Last 20)) { Beat ('    log: ' + $l) }
+  foreach ($l in ($lines | Select-Object -Last 25)) { Beat ('    log: ' + $l) }
 }
 
 Beat 'A9: the record'
