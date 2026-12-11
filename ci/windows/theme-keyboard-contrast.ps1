@@ -197,7 +197,13 @@ function Get-Elements {
       }
     }
   } catch { Beat ('  the accessibility tree could not be read: ' + $_.Exception.Message) }
-  if ($script:offscreen -gt 0) { Beat ('  ' + $script:offscreen + ' elements reported an infinite rectangle (scrolled out of view) and were skipped, not counted'); $script:offscreen = 0 }
+  if ($script:offscreen -gt 0) {
+    Beat ('  ' + $script:offscreen + ' elements were skipped for an infinite rectangle or for reporting themselves off screen, and were not counted')
+    # write the unfiltered tree at the same moment, so the skipped elements can be named instead of guessed at
+    $script:rawDone = $true
+    Dump-RawTree ('skipped-' + $script:offscreen + '-at-' + (Get-Date -Format 'HHmmss'))
+    $script:offscreen = 0
+  }
   return $out
 }
 
