@@ -3032,6 +3032,51 @@ if ($ThemeChange -ne '') {
   Start-Sleep -Seconds 1
   $null = Shot ('theme-change-' + $from + '-to-' + $target)
   Beat ('  captured theme-change-' + $from + '-to-' + $target + '.png')
+
+  # The desktop itself, with the theme applied from the grid and the app window taken out of the way: this is the
+  # picture the roadmap asks for - the real Windows desktop, its own icons, with the theme's wallpaper behind them.
+  Add-Type -Namespace RyxoProof -Name WinShow -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+'@ -ErrorAction SilentlyContinue
+  Beat 'Y0: the real desktop with the theme on it, the app window taken out of the way'
+  $hMain = Get-MainWindowHwnd
+  Beat ('  the main window handle: ' + $hMain)
+  if ($hMain -ne 0) {
+    $null = [RyxoProof.WinShow]::ShowWindow([IntPtr]$hMain, 6)
+    Start-Sleep -Seconds 2
+    Beat ('  minimised with SW_MINIMIZE; the main window reports visible now: ' + [RyxoProof.WinShow]::IsWindowVisible([IntPtr]$hMain))
+  }
+  Hide-RunnerConsole
+  Dismiss-OSDialogs
+  Start-Sleep -Seconds 2
+  foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ($q[3] -match 'Ryxo') { Beat ('    a RYXO window still on screen: hwnd ' + $q[0] + ' class [' + $q[2] + '] title [' + $q[3] + '] rect ' + $q[4] + ' visible ' + $q[5]) } }
+  try {
+    $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+    $lvCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'SysListView32')
+    $lv = $rootEl.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $lvCond)
+    if ($lv) {
+      $items = @($lv.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition))
+      Beat ('  desktop icon items read from the shell list view: ' + $items.Count)
+      $names = @()
+      foreach ($it in $items) { try { if ($it.Current.Name) { $names = $names + $it.Current.Name } } catch { } }
+      if ($names.Count -gt 0) { Beat ('    the icons on the desktop: ' + (($names | Select-Object -First 12) -join ', ')) }
+    } else { Beat '  no shell list view was found for the desktop icons' }
+  } catch { Beat ('  the desktop icons could not be read: ' + $_.Exception.Message) }
+  $wpM = Wallpaper-Now
+  $hM = 'none'; if ($wpM -and (Test-Path $wpM)) { $hM = (Get-FileHash -Algorithm SHA256 -Path $wpM).Hash.Substring(0, 16) }
+  Beat ('  the Windows wallpaper at the minimised shot: [' + $wpM + '] hash ' + $hM)
+  $null = Shot ('desktop-theme-' + $target + '-minimised')
+  Beat ('  captured desktop-theme-' + $target + '-minimised.png')
+  Beat 'Y1: then close the app window and shoot again, to see whether the layer stays without it'
+  $null = Close-MainWindow
+  Start-Sleep -Seconds 4
+  foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ($q[3] -match 'Ryxo') { Beat ('    a RYXO window after the close: hwnd ' + $q[0] + ' class [' + $q[2] + '] title [' + $q[3] + '] rect ' + $q[4] + ' visible ' + $q[5]) } }
+  $wpC = Wallpaper-Now
+  $hC = 'none'; if ($wpC -and (Test-Path $wpC)) { $hC = (Get-FileHash -Algorithm SHA256 -Path $wpC).Hash.Substring(0, 16) }
+  Beat ('  the Windows wallpaper after the close: [' + $wpC + '] hash ' + $hC + ' (minimised hash ' + $hM + ', before the change ' + $h0 + ')')
+  $null = Shot ('desktop-theme-' + $target + '-closed')
+  Beat ('  captured desktop-theme-' + $target + '-closed.png')
   Beat 'done'
   return
 }
