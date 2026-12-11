@@ -192,11 +192,18 @@ function App-Pids {
   return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ($_.Name -eq 'java.exe' -or $_.Name -eq 'javaw.exe') -and ($_.CommandLine -notmatch 'TaskbarWatchdog') } | ForEach-Object { [int]$_.ProcessId })
 }
 
-function Get-Elements {
+function Pid-For([string]$pattern) {
+  $p = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -and ($_.MainWindowTitle -match $pattern) })
+  if ($p.Count -gt 0) { return [int]$p[0].Id }
+  return 0
+}
+function Get-Elements([int]$OnlyPid = 0) {
   $out = @()
   try {
     $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
-    foreach ($q in (App-Pids)) {
+    $pidsToRead = @(App-Pids)
+    if ($OnlyPid -gt 0) { $pidsToRead = @($OnlyPid) }
+    foreach ($q in $pidsToRead) {
       $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $q)
       foreach ($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
         foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
@@ -385,6 +392,30 @@ if (Test-Path $deskCmd) {
   $null = Shot 'linkjoin-desk-running.png'
 } else { Beat '  there is no launcher to run, so Desktop wrote nothing and the rest of this test is about that' }
 
+Beat 'L3a: the link file, with nothing pressed at all'
+function Find-LinkFile([string]$label) {
+  $hits = @()
+  foreach ($base in @((Join-Path $env:LOCALAPPDATA 'Ryxo'), (Join-Path $env:APPDATA 'Ryxo'), $dRoot)) {
+    if (Test-Path $base) { $hits = $hits + @(Get-ChildItem -Path $base -Recurse -File -Filter 'ryxo-link.json' -ErrorAction SilentlyContinue) }
+  }
+  foreach ($base in @($env:LOCALAPPDATA, $env:APPDATA, $env:ProgramData, $env:USERPROFILE)) {
+    if (Test-Path $base) { $hits = $hits + @(Get-ChildItem -Path $base -Depth 1 -File -Filter 'ryxo-link.json' -ErrorAction SilentlyContinue) }
+  }
+  Beat ('  ' + $label + ': ' + $hits.Count + ' ryxo-link.json file(s) on this machine')
+  foreach ($h in $hits) { Beat ('    at ' + $h.FullName + ', ' + $h.Length + ' bytes, written ' + $h.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')) }
+  return $hits
+}
+$hitsBefore = @(Find-LinkFile 'before any press')
+if ($hitsBefore.Count -eq 0) {
+  Beat '  NOTHING PRESSED AND NO FILE: Desktop did not write ryxo-link.json at startup on this build'
+} else {
+  Beat '  WITH NOTHING PRESSED THE FILE IS THERE: this is the startup write working'
+  Beat '  its whole contents, verbatim:'
+  foreach ($l in @(Get-Content $hitsBefore[0].FullName -ErrorAction SilentlyContinue)) { Beat ('    link: ' + $l) }
+}
+$deskPid = Pid-For '(?i)ryxo - .*edition'
+Beat ('  the Desktop process id: ' + $deskPid)
+
 Beat 'L3b: press Desktop own "Link to RYXO AI" button, then look for the file again'
 Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);' -Name Mouse -Namespace Harness -ErrorAction SilentlyContinue
 function Click-Inside($el, $win) {
@@ -403,7 +434,7 @@ function Click-Inside($el, $win) {
   return $true
 }
 $dwin = App-Window
-$dels = @(Get-Elements)
+$dels = @(Get-Elements $deskPid)
 Show-Names 'the Desktop window, every named element' $dels 140
 $dbtn = First-Name $dels '(?i)link to ryxo ai'
 if (-not $dbtn) { $dbtn = First-Name $dels '(?i)link' }
@@ -417,7 +448,7 @@ if ($dbtn) {
   }
   Start-Sleep -Seconds 6
   $null = Shot 'linkjoin-desk-after-link.png'
-  $dels2 = @(Get-Elements)
+  $dels2 = @(Get-Elements $deskPid)
   $said = @($dels2 | Where-Object { $_.Name -match '(?i)link|ryxo ai|found|not installed|wrote|written|linked|no ' })
   Beat ('  what Desktop says after the press, ' + $said.Count + ' line(s):')
   foreach ($e in $said) { Beat ('    desk said [' + $e.Type + '] ' + (Clean-Name $e.Name)) }
@@ -431,7 +462,7 @@ if ($dbtn) {
     if (-not $okIm) { Beat ('  it was clicked at its own centre inside the window instead: ' + (Click-Inside $im $dwin)) }
     Start-Sleep -Seconds 5
     $null = Shot 'linkjoin-desk-integration.png'
-    $dels3 = @(Get-Elements)
+    $dels3 = @(Get-Elements $deskPid)
     Show-Names 'the Integration Manager page' $dels3 140
     $dbtn2 = First-Name $dels3 '(?i)link to ryxo ai'
     if (-not $dbtn2) { $dbtn2 = First-Name $dels3 '(?i)link' }
@@ -442,7 +473,7 @@ if ($dbtn) {
       if (-not $ok3) { Beat ('  it was clicked at its own centre inside the window instead: ' + (Click-Inside $dbtn2 $dwin)) }
       Start-Sleep -Seconds 6
       $null = Shot 'linkjoin-desk-after-link.png'
-      $dels4 = @(Get-Elements)
+      $dels4 = @(Get-Elements $deskPid)
       $said2 = @($dels4 | Where-Object { $_.Name -match '(?i)link|ryxo ai|found|not installed|wrote|written|linked|no ' })
       Beat ('  what Desktop says after the press, ' + $said2.Count + ' line(s):')
       foreach ($e in $said2) { Beat ('    desk said [' + $e.Type + '] ' + (Clean-Name $e.Name)) }
@@ -505,8 +536,17 @@ if ($aiBat.Count -gt 0) {
   $null = Shot 'linkjoin-ai-first.png'
 } else { Beat '  there is no AI launcher, so nothing was started' }
 
+$aiPid = Pid-For '(?i)ryxo ai'
+Beat ('  the AI process id: ' + $aiPid)
+$elsAll = @(Get-Elements $aiPid)
+$maxBtn = First-Name $elsAll '(?i)^maximize$'
+if ($maxBtn) {
+  Beat ('  the AI window is maximised before its nav is read, the way a person would: ' + (Try-Invoke $maxBtn))
+  Start-Sleep -Seconds 3
+  $null = Shot 'linkjoin-ai-maximised.png'
+}
 Beat 'L6: Settings, and the RYXO Desktop section, read by name'
-$els = @(Get-Elements)
+$els = @(Get-Elements $aiPid)
 # the sidebar list runs past the window bottom at 1920x1080 (Settings sat at y=1121 with the window ending
 # at 955), so the sidebar is scrolled and re-read before anything is clicked
 $sidebar = First-Name $els '(?i)^desktop$'
@@ -521,7 +561,7 @@ if ($scrollAt) {
   }
   Start-Sleep -Seconds 1
   $null = Shot 'linkjoin-ai-sidebar-scrolled.png'
-  $els = @(Get-Elements)
+  $els = @(Get-Elements $aiPid)
   Beat ('  the sidebar was scrolled with PgDn over ' + $scrollAt[0] + ',' + $scrollAt[1] + ', and the tree read again: ' + $els.Count + ' named elements')
 } else { Beat '  there was no Desktop nav element to aim a scroll at, so the sidebar was not scrolled' }
 Show-Names 'before any click' $els 120
@@ -532,7 +572,7 @@ if ($setBtn) {
   $ok = Try-Invoke $setBtn
   Beat ('  it was opened: ' + $ok + ' (through its own pattern, not a coordinate click)')
   Start-Sleep -Seconds 4
-  $els = @(Get-Elements)
+  $els = @(Get-Elements $aiPid)
   $null = Shot 'linkjoin-ai-settings.png'
   Show-Names 'after opening Settings' $els 140
   $desk = Find-Name $els '(?i)desktop'
@@ -544,7 +584,7 @@ if ($setBtn) {
     $ok2 = Try-Invoke $linkBtn
     Beat ('  it was pressed with nothing chosen: ' + $ok2)
     Start-Sleep -Seconds 5
-    $els = @(Get-Elements)
+    $els = @(Get-Elements $aiPid)
     $null = Shot 'linkjoin-ai-after-link.png'
     Show-Names 'after pressing the link button' $els 140
     $said = @($els | Where-Object { $_.Name -match '(?i)not installed|not found|could not|found|linked|no desktop|desktop is|link' })
@@ -572,13 +612,13 @@ if ($outbox) {
 } else { Beat '  there is no outbox path to place a file in, so step 3 was NOT TESTED' }
 
 Beat 'L8: refresh the section and read whether the file is listed'
-$els = @(Get-Elements)
+$els = @(Get-Elements $aiPid)
 $ref = First-Name $els '(?i)refresh'
 if ($ref) {
   Beat ('  the refresh element: [' + (Clean-Name $ref.Name) + '] ' + $ref.Type)
   Beat ('  it was pressed: ' + (Try-Invoke $ref))
   Start-Sleep -Seconds 5
-  $els = @(Get-Elements)
+  $els = @(Get-Elements $aiPid)
   $null = Shot 'linkjoin-ai-after-refresh.png'
   $listed = Find-Name $els ('(?i)' + [regex]::Escape($probeName))
   Beat ('  elements naming ' + $probeName + ': ' + $listed.Count)
@@ -587,13 +627,13 @@ if ($ref) {
 } else { Beat '  no element names Refresh; the dump before this line is what the section shows, and the listing was NOT TESTED' }
 
 Beat 'L9: press that file and look for it in AI Documents'
-$els = @(Get-Elements)
+$els = @(Get-Elements $aiPid)
 $fileBtn = First-Name $els ('(?i)' + [regex]::Escape($probeName))
 if ($fileBtn) {
   Beat ('  the file element: [' + (Clean-Name $fileBtn.Name) + '] ' + $fileBtn.Type)
   Beat ('  it was pressed: ' + (Try-Invoke $fileBtn))
   Start-Sleep -Seconds 8
-  $els = @(Get-Elements)
+  $els = @(Get-Elements $aiPid)
   $null = Shot 'linkjoin-ai-after-file.png'
   Show-Names 'after pressing the file' $els 160
   $docHits = @($els | Where-Object { $_.Name -match '(?i)hash|passage|document|sentinel|alexandria' })
@@ -605,7 +645,7 @@ Beat 'L10: send a file from AI into Desktop inbox'
 $inbox = $null
 if ($linkPath) { try { $lj2 = Get-Content $linkPath -Raw | ConvertFrom-Json; if ($lj2.shared.inbox) { $inbox = [string]$lj2.shared.inbox } } catch { } }
 Beat ('  the inbox the link file names: [' + $inbox + ']')
-$els = @(Get-Elements)
+$els = @(Get-Elements $aiPid)
 $send = @($els | Where-Object { $_.Name -match '(?i)send|share|export|to desktop' })
 Beat ('  elements naming a send or share: ' + $send.Count)
 foreach ($e in ($send | Select-Object -First 15)) { Beat ('    send [' + $e.Type + '] ' + (Clean-Name $e.Name)) }
@@ -619,7 +659,7 @@ else { Beat '  no inbox path is known, so the landing could not be checked' }
 $null = Shot 'linkjoin-desk-after-send.png'
 $dw = App-Window
 Beat ('  the Desktop window now: [' + $(if ($dw) { $dw.Split('|')[3] + '] rect ' + $dw.Split('|')[4] } else { 'no Ryxo window' }) + ']')
-Show-Names 'what Desktop shows' @(Get-Elements) 120
+Show-Names 'what Desktop shows' @(Get-Elements $deskPid) 120
 
 Beat 'L11: the record'
 $rec = Join-Path $OutDir ('linkjoin-record-' + $Edition + '.txt')
