@@ -190,6 +190,34 @@ function App-Pids {
   return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ($_.Name -eq 'java.exe' -or $_.Name -eq 'javaw.exe') -and ($_.CommandLine -notmatch 'TaskbarWatchdog') } | ForEach-Object { [int]$_.ProcessId })
 }
 
+function Get-Elements {
+  $out = @()
+  try {
+    $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+    foreach ($q in (App-Pids)) {
+      $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $q)
+      foreach ($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
+        foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+          $nm = ''
+          try { $nm = $el.Current.Name } catch { }
+          $ct = ''
+          try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
+          $r = $el.Current.BoundingRectangle
+          if (-not $nm) { continue }
+          $out = $out + [pscustomobject]@{ El = $el; Name = [string]$nm; Type = [string]$ct; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
+        }
+      }
+    }
+  } catch { Beat ('  the accessibility tree could not be read: ' + $_.Exception.Message) }
+  return $out
+}
+
+function Clean-Name([string]$t) {
+  $u = $t -replace "`r", ' ' -replace "`n", ' / '
+  if ($u.Length -gt 160) { $u = $u.Substring(0, 160) + '...' }
+  return $u
+}
+
 function App-Window {
   $ap = App-Pids
   foreach ($f in [DS]::Windows()) {
@@ -370,6 +398,16 @@ if ($SumsUrl) {
   }
 }
 
+Beat 'A1b: the detached signature the release publishes beside the archive'
+try {
+  $sigUrl = $Url + '.sig'
+  $sigPath = $zip + '.sig'
+  Invoke-WebRequest -Uri $sigUrl -OutFile $sigPath -UseBasicParsing -TimeoutSec 120
+  $sb = Get-Item $sigPath
+  Beat ('  the signature at ' + $sigUrl + ': ' + $sb.Length + ' bytes, sha256 ' + (Get-FileHash $sigPath -Algorithm SHA256).Hash.ToLower())
+  Beat '  it is recorded as published, not verified: this run holds no public key for the product, so "the signature verifies" is NOT TESTED here'
+} catch { Beat ('  no signature could be fetched at ' + ($Url + '.sig') + ': ' + $_.Exception.Message) }
+
 Beat 'A2: what the package holds, and what its own files say it is'
 $root = Join-Path $env:RUNNER_TEMP ('publishedai-' + $Edition)
 if (Test-Path $root) { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
@@ -385,6 +423,14 @@ foreach ($n in @('BUILD.txt','edition.json')) {
     Beat ('  ' + $n + ' at ' + $p.FullName.Substring($root.Length) + ', ' + $p.Length + ' bytes, verbatim:')
     foreach ($l in @(Get-Content $p.FullName -ErrorAction SilentlyContinue | Select-Object -First 30)) { Beat ('    ' + $l) }
   } else { Beat ('  there is no ' + $n + ' in the package') }
+}
+$buildTxt = Get-ChildItem $root -Recurse -File -Filter 'BUILD.txt' -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($buildTxt) {
+  Beat '  the model lines of BUILD.txt, each looked for by name so a long file cannot hide them:'
+  foreach ($k in @('model_level', 'model_quantisation', 'model_files')) {
+    $hit = @(Get-Content $buildTxt.FullName -ErrorAction SilentlyContinue | Where-Object { $_ -match ('(?i)^\s*' + $k + '\b') })
+    if ($hit.Count -gt 0) { foreach ($l in $hit) { Beat ('    ' + $k + ': [' + $l.Trim() + ']') } } else { Beat ('    ' + $k + ': NOT PRESENT in BUILD.txt') }
+  }
 }
 $launcher = Get-ChildItem $root -Recurse -File -Filter 'ryxo-ai.bat' -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $launcher) { $launcher = Get-ChildItem $root -Recurse -File -Include '*.bat','*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 }
@@ -417,6 +463,52 @@ if ($launcher) {
   $null = Shot ('publishedai-' + $Edition + '-first.png')
   Start-Sleep -Seconds 45
   $null = Shot ('publishedai-' + $Edition + '-late.png')
+  Beat 'A3b: what the window itself says - every named element, then the Models page'
+  $els = @(Get-Elements)
+  Beat ('  named elements the app exposes: ' + $els.Count)
+  foreach ($e in ($els | Select-Object -First 140)) { Beat ('    [' + $e.Type + '] ' + (Clean-Name $e.Name) + ' rect ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
+  $edWords = @($els | Where-Object { $_.Name -match '(?i)\b(lite|max|infinity)\b' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+  Beat ('  elements naming an edition: [' + ($edWords -join ' | ') + ']')
+  $caps = @('Knowledge','Coding','Workflows','Extensions','Images','Voice')
+  foreach ($c in $caps) {
+    $hit = @($els | Where-Object { $_.Name -match ('(?i)' + [regex]::Escape($c)) })
+    Beat ('  capability [' + $c + '] named by ' + $hit.Count + ' element(s)' + $(if ($hit.Count -gt 0) { ': ' + (Clean-Name $hit[0].Name) } else { '' }))
+  }
+  $nav = @($els | Where-Object { $_.Name -match '(?i)^models?$' })
+  if ($nav.Count -eq 0) { $nav = @($els | Where-Object { $_.Name -match '(?i)model' }) }
+  if ($nav.Count -gt 0) {
+    $t = $nav[0]
+    Beat ('  the Models element: [' + (Clean-Name $t.Name) + '] ' + $t.Type + ' rect ' + $t.X + ',' + $t.Y + ' ' + $t.W + 'x' + $t.H)
+    $clicked = $false
+    try {
+      $ip = $t.El.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+      $ip.Invoke()
+      $clicked = $true
+      Beat '  it was invoked through its own InvokePattern'
+    } catch {
+      try {
+        $sp = $t.El.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+        $sp.Select()
+        $clicked = $true
+        Beat '  it was selected through its own SelectionItemPattern'
+      } catch {
+        Beat ('  it offers neither Invoke nor Select, so it was not clicked: ' + $_.Exception.Message)
+      }
+    }
+    if ($clicked) {
+      Start-Sleep -Seconds 4
+      $null = Shot ('publishedai-' + $Edition + '-models.png')
+      $els2 = @(Get-Elements)
+      Beat ('  after the click: named elements ' + $els2.Count)
+      foreach ($e in ($els2 | Select-Object -First 140)) { Beat ('    after [' + $e.Type + '] ' + (Clean-Name $e.Name) + ' rect ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
+      $g = @($els2 | Where-Object { $_.Name -match '(?i)gguf' })
+      Beat ('  elements naming a .gguf file or card: ' + $g.Count)
+      foreach ($e in $g) { Beat ('    gguf [' + $e.Type + '] ' + (Clean-Name $e.Name) + ' rect ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
+      $card = @($els2 | Where-Object { $_.Name -match '(?i)choose|browse|import|pick' })
+      Beat ('  elements offering a choice or an import: ' + $card.Count)
+      foreach ($e in ($card | Select-Object -First 20)) { Beat ('    choice [' + $e.Type + '] ' + (Clean-Name $e.Name)) }
+    }
+  } else { Beat '  no element names a Models page, so the Models page was NOT TESTED on this run' }
   $pids = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -and ($_.MainWindowTitle -match '(?i)ryxo') } | ForEach-Object { $_.Id })
   Beat ('  processes with a Ryxo window now: [' + ($pids -join ',') + ']')
   $all = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '(?i)java|ryxo' } | ForEach-Object { $_.ProcessName + ':' + $_.Id })
