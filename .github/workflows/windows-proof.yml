@@ -293,7 +293,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 45
         run: |
-          ./ci/windows/link-join-proof.ps1 -Url '${{ inputs.package_url }}' -Sha256 '${{ inputs.package_sha256 }}' -DeskUrl '${{ inputs.package_url_prev }}' -DeskSha256 '${{ inputs.package_sha256_prev }}' -Edition '${{ inputs.edition }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen '1920x1080'
+          ./ci/windows/link-join-proof.ps1 -Url '${{ inputs.package_url }}' -Sha256 '${{ inputs.package_sha256 }}' -DeskUrl '${{ inputs.package_url_infinity }}' -DeskSha256 '${{ inputs.package_sha256_infinity }}' -Edition '${{ inputs.edition }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Screen '1920x1080'
 
       - name: 'The joint link job must leave its own record, or this run is red'
         if: ${{ always() && inputs.job == 'linkjoin' }}
