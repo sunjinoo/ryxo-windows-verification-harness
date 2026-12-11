@@ -1,16 +1,21 @@
 <#
 The package's own installer, tested rather than trusted.
 
-Three cases, each from its own freshly extracted copy of the same package, on a machine that starts with no
-install of the app:
+Four cases, each from its own freshly extracted copy of the same package, on a machine that starts with no install
+of the app:
 
-  flipped  lib\ryxo.jar with one byte changed inside it. Setup must refuse it and must install nothing.
-  removed  lib\ryxo.jar deleted. Setup must refuse it and must install nothing.
-  clean    the package as it ships. Setup must install and reach step 8/8.
+  flipped   lib\ryxo.jar with one byte changed inside it. Setup must refuse it and must install nothing.
+  otherjar  lib\ryxo.jar replaced by a different jar under the same name, with a build record beside it that names
+            that jar, so the record cannot be the reason for a refusal. Setup must refuse it on the jar checksum
+            and must install nothing.
+  removed   lib\ryxo.jar deleted. Setup must refuse it and must install nothing.
+  clean     the package as it ships. Setup must install and reach step 8/8.
 
-The refusing cases run first, so the machine is clean when they are judged, and the installing case runs last
-so nothing has to be uninstalled afterwards. Each case prints its exit code and the exact lines Setup printed;
-nothing here asserts a pass, every line is a reading.
+The refusing cases run first, so the machine is clean when they are judged, and the installing case runs last so
+nothing has to be uninstalled afterwards. Each case prints its exit code and the exact lines Setup printed.
+The script exits 1 when any case's outcome contradicts what it must be, so a green job means every case behaved.
+
+Nothing here asserts a pass; every line is a reading, and the exit code is the one verdict.
 #>
 param(
   [string]$Root = '',
@@ -29,32 +34,49 @@ function Beat([string]$m) {
 $appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
 $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Ryxo.lnk'
 $setupLog = Join-Path $env:TEMP 'ryxo-setup.log'
+$script:bad = $false
 
 function Install-State {
   $ed = ''
   $edFile = Join-Path $appDir 'installed-edition.txt'
   if (Test-Path $edFile) { $ed = (@(Get-Content $edFile -ErrorAction SilentlyContinue) -join ' ') }
+  $uninstallName = ''
+  $unKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+  if (Test-Path $unKey) {
+    foreach ($k in @(Get-ChildItem $unKey -ErrorAction SilentlyContinue)) {
+      $dn = (Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue).DisplayName
+      if ($dn -and $dn -match '(?i)ryxo') { $uninstallName = [string]$dn }
+    }
+  }
   return [ordered]@{
     app_dir         = (Test-Path $appDir)
     installed_jar   = (Test-Path (Join-Path $appDir 'lib\ryxo.jar'))
     edition_file    = $ed
     start_menu_link = (Test-Path $startMenu)
+    uninstall_entry = $uninstallName
   }
 }
 
 function Show-State([string]$when) {
   $s = Install-State
-  Beat ('  ' + $when + ': app folder ' + $s.app_dir + ', installed jar ' + $s.installed_jar + ', edition file [' + $s.edition_file + '], start menu link ' + $s.start_menu_link)
+  Beat ('  ' + $when + ': app folder ' + $s.app_dir + ', installed jar ' + $s.installed_jar + ', edition file [' + $s.edition_file + '], start menu link ' + $s.start_menu_link + ', uninstall entry [' + $s.uninstall_entry + ']')
   return $s
 }
 
 function Reset-State {
   # only ever called when a refusing case has installed something it should not have
   $s = Install-State
-  if ($s.app_dir -or $s.start_menu_link) {
+  if ($s.app_dir -or $s.start_menu_link -or $s.uninstall_entry -ne '') {
     Beat '  the machine is not clean; removing what the previous case left so the next case is judged from nothing'
     if (Test-Path $appDir) { Remove-Item $appDir -Recurse -Force -ErrorAction SilentlyContinue }
     if (Test-Path $startMenu) { Remove-Item $startMenu -Force -ErrorAction SilentlyContinue }
+    $unKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+    if (Test-Path $unKey) {
+      foreach ($k in @(Get-ChildItem $unKey -ErrorAction SilentlyContinue)) {
+        $dn = (Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue).DisplayName
+        if ($dn -and $dn -match '(?i)ryxo') { Remove-Item $k.PSPath -Recurse -Force -ErrorAction SilentlyContinue }
+      }
+    }
     $null = Show-State 'after the removal'
   }
 }
@@ -68,7 +90,7 @@ function Run-Case([string]$name, [string]$tamper, [string]$expect) {
   Beat ('  a fresh copy of the package: ' + $work)
   Beat ('  files in the copy: ' + (@(Get-ChildItem $work -Recurse -File).Count))
   if ($tamper -eq 'flipped') {
-    if (-not (Test-Path $jar)) { Beat '  the jar is not in the package, so this case cannot be set up'; return }
+    if (-not (Test-Path $jar)) { Beat '  the jar is not in the package, so this case cannot be set up'; $script:bad = $true; return }
     $before = (Get-FileHash $jar -Algorithm SHA256).Hash.ToLower()
     $bytes = [System.IO.File]::ReadAllBytes($jar)
     $off = [int]($bytes.Length / 2)
@@ -79,7 +101,26 @@ function Run-Case([string]$name, [string]$tamper, [string]$expect) {
     Beat ('  one byte inside lib\ryxo.jar flipped at offset ' + $off + ' of ' + $bytes.Length + ': 0x' + $old.ToString('x2') + ' -> 0x' + $bytes[$off].ToString('x2'))
     Beat ('  the jar before: ' + $before)
     Beat ('  the jar after:  ' + $after)
-    Beat ('  the jar still opens as a zip: ' + (Test-Path $jar))
+  }
+  if ($tamper -eq 'otherjar') {
+    if (-not (Test-Path $jar)) { Beat '  the jar is not in the package, so this case cannot be set up'; $script:bad = $true; return }
+    $donor = @(Get-ChildItem (Join-Path $work 'lib') -Filter '*.jar' -File | Where-Object { $_.Name -ne 'ryxo.jar' } | Sort-Object Length -Descending | Select-Object -First 1)
+    if ($donor.Count -eq 0) { Beat '  no other jar in lib to put in its place, so this case cannot be set up'; $script:bad = $true; return }
+    $orig = (Get-FileHash $jar -Algorithm SHA256).Hash.ToLower()
+    Copy-Item $donor[0].FullName $jar -Force
+    $now = (Get-FileHash $jar -Algorithm SHA256).Hash.ToLower()
+    Beat ('  lib\ryxo.jar replaced by ' + $donor[0].Name + ', under the same name')
+    Beat ('  the jar before: ' + $orig + ' (' + (Get-Item $donor[0].FullName).Length + ' bytes for the donor)')
+    Beat ('  the jar after:  ' + $now + ' (' + (Get-Item $jar).Length + ' bytes)')
+    $rec = [ordered]@{
+      product = 'RYXO'; edition = $Edition.ToLower(); version = '2.0.0'; source_commit = 'test-case-otherjar'
+      jar_sha256 = $now; publicKey = ''; signature = ''
+    }
+    $recPath = Join-Path $work 'build-record.json'
+    ($rec | ConvertTo-Json -Compress) | Set-Content -Path $recPath -Encoding utf8 -NoNewline
+    Beat ('  a build record written beside it naming that jar: ' + $recPath)
+    Beat ('    ' + (Get-Content $recPath -Raw))
+    Beat '    the record is not signed: this case tests the installer''s jar check, not the app''s trust chain'
   }
   if ($tamper -eq 'removed') {
     if (Test-Path $jar) {
@@ -112,26 +153,40 @@ function Run-Case([string]$name, [string]$tamper, [string]$expect) {
   $afterState = Show-State 'after the install'
   $reached8 = $false
   foreach ($l in @(Get-Content $io -ErrorAction SilentlyContinue)) { if ($l -match '\[8/8\]') { $reached8 = $true } }
-  Beat ('  reached step 8/8: ' + $reached8 + '; exit code ' + $p.ExitCode + '; app folder now ' + $afterState.app_dir + '; installed jar now ' + $afterState.installed_jar)
+  $installed = ($afterState.app_dir -or $afterState.installed_jar -or $afterState.start_menu_link -or $afterState.uninstall_entry -ne '')
+  Beat ('  reached step 8/8: ' + $reached8 + '; exit code ' + $p.ExitCode + '; anything installed: ' + $installed)
   if ($name -eq 'clean') {
-    if ($p.ExitCode -eq 0 -and $reached8 -and $afterState.installed_jar) { Beat '  RESULT clean: installed, and the log reached step 8/8' }
-    else { Beat '  RESULT clean: the package as it ships did NOT install; see the lines above' }
+    if ($p.ExitCode -eq 0 -and $reached8 -and $afterState.installed_jar) {
+      Beat '  RESULT clean: installed, and the log reached step 8/8'
+    } else {
+      Beat '  RESULT clean: THE PACKAGE AS IT SHIPS DID NOT INSTALL - see the lines above'
+      $script:bad = $true
+    }
   } else {
-    if ($afterState.app_dir -or $afterState.installed_jar) { Beat '  RESULT ' + $name + ': REFUSED BUT SOMETHING WAS INSTALLED - that is a failure of the refusal' }
-    else { Beat '  RESULT ' + $name + ': refused, and nothing was installed' }
+    if ($installed) {
+      Beat ('  RESULT ' + $name + ': REFUSED BUT SOMETHING WAS INSTALLED - the check fails open, which is a failure')
+      $script:bad = $true
+    } else {
+      Beat ('  RESULT ' + $name + ': refused, and nothing was installed')
+    }
   }
   if ($name -ne 'clean') { Reset-State }
   if (Test-Path $work) { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-Beat 'the Setup.cmd matrix: what the package's own installer does with a good jar, a changed jar and no jar'
+Beat 'the Setup.cmd matrix: what the package''s own installer does with a good jar, a changed jar, a different jar and no jar'
 Beat ('  package root: ' + $Root + '; edition: ' + $Edition)
 Beat ('  Setup.cmd present: ' + (Test-Path (Join-Path $Root 'Setup.cmd')))
 Beat ('  the machine: ' + [System.Environment]::OSVersion.VersionString + '; user ' + $env:USERNAME)
 $null = Show-State 'at the start'
 
-Run-Case 'flipped' 'flipped' 'must be refused with the mismatch message and must install nothing'
-Run-Case 'removed' 'removed' 'must be refused as a missing tool and must install nothing'
-Run-Case 'clean'   ''        'must install and reach step 8/8'
+Run-Case 'flipped'  'flipped'  'must be refused on the jar checksum and must install nothing'
+Run-Case 'otherjar' 'otherjar' 'a different jar under the same name, with a record naming it, must be refused on the jar checksum and must install nothing'
+Run-Case 'removed'  'removed'  'must be refused and must install nothing'
+Run-Case 'clean'    ''         'must install and reach step 8/8'
 
-Beat 'the matrix is done; every case above is a reading, not a pass'
+if ($script:bad) {
+  Beat 'MATRIX FAILED: at least one case behaved against what it must be; the job ends as a failure'
+  exit 1
+}
+Beat 'matrix done: every case behaved as it must'
