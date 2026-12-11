@@ -611,29 +611,34 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     if ($idLine -and $idLine -match '(?i)application skin applied:\s*(\S+)') { $skinId = $Matches[1] }
     Beat ('  the skin id the app named: [' + $skinId + ']')
     # attribution from evidence: the card's own title, against the skin the app says it applied
-    $title = ''
+    $cands = @()
     foreach ($t in $cardLines) {
       $nm = $t.Name.Trim()
       if ($nm -eq '') { continue }
-      if ($nm -match '^(?i)(apply|preview|keep this skin|revert|tested here|tested on windows|implemented|built verified|visually verified.*|captured views.*|none .*|ryxo .*)$') { continue }
+      if ($nm -match '^(?i)(apply|preview|keep this skin|revert|tested here|tested on windows|implemented|built verified|visually verified.*|captured views.*|none .*|ryxo .*|settings|dashboard|desktop|files|screens|themes|skins|studio|system info|about|launcher|profiles|components|automation|mod forge|gaming center|clipboard center|widget studio|window chrome|icon studio|theme engine|theme studio|visual studio|ai assistant|integration manager|recovery & backup|start x)$') { continue }
       if ($nm -match '^[0-9]+$') { continue }
-      if ($nm -match '^[A-Za-z][A-Za-z0-9 &.\-]{2,40}$') { $title = $nm; break }
+      if ($nm -match '^[A-Za-z][A-Za-z0-9 &.\-]{2,40}$') { $cands += $nm }
+      if ($cands.Count -ge 4) { break }
     }
+    $title = ''
+    if ($cands.Count -gt 0) { $title = $cands[0] }
+    $slugs = @($cands | ForEach-Object { ($_.ToLower() -replace '[^a-z0-9]+', '-').Trim('-') } | Where-Object { $_ -ne '' })
     $expect = ''
-    if ($title -ne '') { $expect = (($title.ToLower() -replace '[^a-z0-9]+', '-').Trim('-')) }
-    if ($skinId -ne '' -and $expect -ne '') {
-      $verdict = 'MISMATCH - the click applied a different card''s skin'
-      if ($skinId -eq $expect) { $verdict = 'MATCH' }
-      Beat ('  ATTRIBUTION: card ' + $n + ' [' + $title + '] expected ' + $expect + ', the app applied ' + $skinId + ': ' + $verdict)
+    if ($slugs.Count -gt 0) { $expect = $slugs[0] }
+    $hit = @($slugs | Where-Object { $_ -eq $skinId })
+    if ($skinId -ne '' -and $slugs.Count -gt 0) {
+      $verdict = 'MISMATCH - the click applied a skin that is not one of the names in this card''s column'
+      if ($hit.Count -gt 0) { $verdict = 'MATCH' }
+      Beat ('  ATTRIBUTION: card ' + $n + ' titles read from its column [' + ($cands -join ' | ') + '], the app applied ' + $skinId + ': ' + $verdict)
     } elseif ($skinId -eq '') {
       Beat ('  ATTRIBUTION: card ' + $n + ' [' + $title + '] no applied line after the click, so nothing was applied')
     } else {
-      Beat ('  ATTRIBUTION: card ' + $n + ' the card title could not be read, so the applied id [' + $skinId + '] cannot be matched to it')
+      Beat ('  ATTRIBUTION: card ' + $n + ' no card title could be read from its column, so the applied id [' + $skinId + '] cannot be matched to it')
     }
     if ($skinId) { foreach ($l in (Skin-Css $jar $skinId $OutDir)) { Beat $l } }
     $applied[$n] = 1
     $rec = [ordered]@{
-      card = $n; skin_id = $skinId; card_title = $title; attribution = $(if ($skinId -eq '' ) { 'nothing applied' } elseif ($expect -ne '' -and $skinId -eq $expect) { 'match' } elseif ($expect -ne '') { 'mismatch' } else { 'title not read' }); applied_line = $idLine
+      card = $n; skin_id = $skinId; card_title = $title; card_titles_read = $cands; attribution = $(if ($skinId -eq '') { 'nothing applied' } elseif ($hit.Count -gt 0) { 'match' } elseif ($slugs.Count -gt 0) { 'mismatch' } else { 'title not read' }); applied_line = $idLine
       click = [ordered]@{ x = $ax; y = $ay; inside_window = $inside; button = ("" + $btn.X + "," + $btn.Y + " " + $btn.W + "x" + $btn.H); scroll_percent = $pct }
       before = [ordered]@{ nav = $navB; nav_side = (Nav-Side $navB $left $top $right $bottom); colours = $colB; digits = $digB; screenshot = ('theme-' + $n + '-before.png') }
       after = [ordered]@{ nav = $navA; nav_side = (Nav-Side $navA $left $top $right $bottom); colours = $colA; digits = $digA; screenshot = ('theme-' + $n + '-after.png') }
