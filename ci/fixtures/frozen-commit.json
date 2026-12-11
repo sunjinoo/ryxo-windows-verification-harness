@@ -1,5 +1,5 @@
 {
-  "commit": "b135a726623218c2b09d3e9cf3a3dd697fbe5b9e",
+  "commit": "f63405b036b96d05ebeb273cebed90c8d551552e",
   "version": "2.0.0",
-  "note": "frozen commit for the Desktop 96 re-cuts, sent by main at 18:35 Cairo 11 Dec; the first 96 cuts carried 124771d128af2c875444a7d286052a60862c8e97 and Infinity was verified against that"
+  "note": "the verification-fixture-96 cut, confirmed by main at 18:50 Cairo 11 Dec; supersedes b135a726"
 }
