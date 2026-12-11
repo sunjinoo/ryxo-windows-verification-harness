@@ -1,4 +1,4 @@
 {
-  "mode": "minimal",
-  "note": "set to minimal for the Lite Minimal arm; quiet = Complete via /quiet"
+  "mode": "quiet",
+  "note": "quiet = Complete through /quiet; minimal answers the menu with 1 then 1"
 }

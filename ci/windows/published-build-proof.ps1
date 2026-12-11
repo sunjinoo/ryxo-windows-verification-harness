@@ -527,6 +527,11 @@ Beat 'P5: remove it again with the package own uninstaller'
 foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
 Start-Sleep -Seconds 3
 $uc = Join-Path $cfg 'ryxo-uninstall.cmd'
+$regUninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ryxo'
+$regRun = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Ryxo.lnk'
+$runEntry = @(Get-ItemProperty -Path $regRun -Name 'Ryxo' -ErrorAction SilentlyContinue).Count -gt 0
+Beat ('  before the removal: install folder ' + (Test-Path $appDir) + ', launcher ' + (Test-Path $cmd) + ', Start menu shortcut ' + (Test-Path $lnk) + ', Add-or-remove entry ' + (Test-Path $regUninstall) + ', Run entry ' + $runEntry)
 $removed = $false
 if (Test-Path $uc) {
   Beat ('  the uninstaller: ' + $uc + ' ' + (Get-Item $uc).Length + ' bytes')
@@ -545,10 +550,16 @@ if (Test-Path $uc) {
     Start-Sleep -Seconds 3
   }
   Beat ('  the uninstaller exited: ' + $up.HasExited + ', exit code ' + $up.ExitCode + ', after ' + [math]::Round(((Get-Date) - $t2).TotalSeconds, 1) + ' s, timed out: ' + $unTimedOut)
-  if (Test-Path $uo) { foreach ($l in @(Get-Content $uo -ErrorAction SilentlyContinue | Select-Object -Last 12)) { Beat ('    out: ' + $l) } }
+  if (Test-Path $uo) { foreach ($l in @(Get-Content $uo -ErrorAction SilentlyContinue | Select-Object -Last 40)) { Beat ('    out: ' + $l) } }
+  if (Test-Path $uo) { foreach ($l in @(Get-Content $uo -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)remov|delet|left|gone|\[[0-9]/[0-9]\]' } | Select-Object -First 60)) { Beat ('    removal step: ' + $l) } }
   Start-Sleep -Seconds 2
   $removed = -not (Test-Path $cmd)
   Beat ('  the launcher is gone after the uninstall: ' + $removed)
+  Beat ('  the install folder itself is gone: ' + (-not (Test-Path $appDir)))
+  Beat ('  the Start menu shortcut is gone: ' + (-not (Test-Path $lnk)))
+  Beat ('  the Add-or-remove entry is gone: ' + (-not (Test-Path $regUninstall)))
+  $runAfter = @(Get-ItemProperty -Path $regRun -Name 'Ryxo' -ErrorAction SilentlyContinue).Count -gt 0
+  Beat ('  the Run entry is gone: ' + (-not $runAfter))
   $left = @(Get-ChildItem $appDir -Recurse -File -ErrorAction SilentlyContinue)
   Beat ('  files left in the install folder: ' + $left.Count)
   foreach ($l in ($left | Select-Object -First 10)) { Beat ('    left: ' + $l.Name) }
