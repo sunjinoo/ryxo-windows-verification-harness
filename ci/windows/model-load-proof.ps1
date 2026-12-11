@@ -30,12 +30,15 @@ $tag = 'default'
 if ($Key) { $tag = $Key }
 $recPath = Join-Path $OutDir ('modelload-record-' + $tag + '.txt')
 $script:lines = New-Object System.Collections.ArrayList
+$script:recPath = $recPath
+function Save() { Set-Content -Path $script:recPath -Value $script:lines -Encoding utf8 }
 function Beat([string]$m) {
   $l = '[' + (Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff') + '] ' + $m
   Write-Host $l
   [void]$script:lines.Add($l)
+  # written on every line, so an error further down cannot lose the readings already taken
+  Save
 }
-function Save() { Set-Content -Path $recPath -Value $script:lines -Encoding utf8 }
 function Say([string]$m) { Beat $m; Save }
 
 function Fetch([string]$url, [string]$dst) {
@@ -149,6 +152,7 @@ if ($up) {
     Beat ('  the request itself failed: ' + $_.Exception.Message)
   }
   if ($null -ne $answer) {
+    Beat ('  the answer came back ' + [math]::Round(((Get-Date) - $t0).TotalSeconds, 1) + ' s after the process started')
     Beat '  the answer, verbatim, between the markers:'
     Beat ('  >>>' + $answer + '<<<')
     Beat ('  the answer was empty: ' + [string]::IsNullOrWhiteSpace($answer))
@@ -162,13 +166,20 @@ if ($up) {
 Start-Sleep -Seconds 2
 $still = -not $p.HasExited
 try { $pr = Get-Process -Id $p.Id -ErrorAction Stop; if ($pr.PeakWorkingSet64 -gt $peak) { $peak = $pr.PeakWorkingSet64 } } catch { }
-Beat ('M6: the process stayed up: ' + $still + (if ($still) { '' } else { ', exit code ' + $p.ExitCode }))
+$exitNote = ''
+if (-not $still) { $exitNote = ', exit code ' + $p.ExitCode }
+Beat ('M6: the process stayed up: ' + $still + $exitNote)
 Beat ('  peak working set: ' + [math]::Round($peak / 1MB, 1) + ' MB')
 $osAfter = Get-CimInstance Win32_OperatingSystem
 Beat ('  free physical memory after the load: ' + [math]::Round($osAfter.FreePhysicalMemory * 1KB / 1GB, 2) + ' GB')
-$tail = @($logLines | Where-Object { $_ -match '(?i)error|failed|out of memory|not enough|abort|llama_model_load|n_ctx|model size|listening' } | Select-Object -Last 20)
+$tail = @($logLines | Where-Object { $_ -match '(?i)error|failed|out of memory|not enough|abort|load time|model size|n_ctx|listening' } | Select-Object -Last 25)
 foreach ($l in $tail) { Beat ('  server: ' + $l) }
-if (Test-Path $so) { foreach ($l in @(Get-Content $so | Select-Object -Last 10)) { Beat ('  server out: ' + $l) } }
+foreach ($f in @($se, $so)) {
+  if (Test-Path $f) {
+    Beat ('  the last 15 lines of ' + (Split-Path $f -Leaf) + ':')
+    foreach ($l in @(Get-Content $f | Select-Object -Last 15)) { Beat ('    ' + $l) }
+  }
+}
 
 if ($still) { & taskkill /f /t /pid $p.Id 2>&1 | Out-Null; Beat '  the server was ended by the harness after the readings above' }
 
