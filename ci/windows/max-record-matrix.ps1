@@ -205,7 +205,15 @@ function Run-Case([string]$name, [string]$tamper, [string]$expect, $expectExit) 
 }
 
 Run-Case 'recordremoved' 'recordremoved' 'the record check must refuse and name itself, and nothing may be installed' 9
-Run-Case 'engineother' 'engineother' 'the engine check must refuse and name itself, and nothing may be installed' 3
+if ($EngineFile -eq '') {
+  # a package that carries no engine has no engine file to swap, and saying so is not the same as failing the case
+  Beat '================================================================ case engineother (NOT TESTED)'
+  Beat '  Setup.cmd in this package names no engine file, so there is no engine file to replace and no engine check to reach:'
+  Beat '    ENGINE_FILE is empty, ENGINE_SHA is empty, ENGINE_BYTES is empty, ENGINE_RUNTIME is empty'
+  Beat '  This is a limitation of the package, not a failure of the installer. The case stays NOT TESTED.'
+} else {
+  Run-Case 'engineother' 'engineother' 'the engine check must refuse and name itself, and nothing may be installed' 3
+}
 Run-Case 'clean' '' 'must install and reach step 8/8, and then the app must say what it did with its record' 0
 
 # ---- the app's own word, on the installation the clean case made
