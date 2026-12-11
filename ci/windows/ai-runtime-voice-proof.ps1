@@ -242,6 +242,19 @@ if ($doRuntime) {
     foreach ($l in $after) { Beat ('    models says: ' + $l); Rec ('models ' + $l) }
   } else { Beat '  no control whose name installs the llama.cpp runtime was found on Models, so it was NOT TESTED' }
 
+  # after the install the card offers "Check the runtime files": that is the app's own verification step, and a run
+  # that skips it left Coding saying no model was active, so it is pressed here before anything else
+  $chk = First-Named @(Get-Els $apid) '(?i)^check the runtime files' 'Button'
+  if ($chk) {
+    Beat ('  the runtime check control: [' + (Clean-Name $chk.Name) + '] rect ' + $chk.X + ',' + $chk.Y)
+    Beat ('  it was pressed: ' + (Try-Press $chk))
+    Start-Sleep -Seconds 15
+    $ck = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)runtime|verified|missing|ok|fail' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+    Beat ('  what the card says after the check, ' + $ck.Count + ' line(s):')
+    foreach ($l in $ck) { Beat ('    check says: ' + $l) }
+    $null = Shot 'airv-1a-runtime-checked.png'
+  } else { Beat '  no [Check the runtime files] control appeared after the install' }
+
   Beat 'A2b: a runtime is not a model, so the Compact engine is installed and activated as well'
   $page = @(Get-Els $apid)
   $inst = First-Named $page '(?i)^install qwen2\.5-0\.5b' 'Button'
