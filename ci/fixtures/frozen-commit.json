@@ -1,0 +1,5 @@
+{
+  "commit": "",
+  "version": "",
+  "note": "filled in when main sends the frozen commit; the /check step compares against these"
+}

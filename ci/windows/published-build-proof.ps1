@@ -348,6 +348,34 @@ $root = Join-Path $env:RUNNER_TEMP ('published-' + $Edition)
 if (Test-Path $root) { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 Expand-Archive -Path $zip -DestinationPath $root -Force
 Beat ('  the package root: ' + $root + ', files: ' + (@(Get-ChildItem $root -Recurse -File).Count) + ', Setup.cmd present: ' + (Test-Path (Join-Path $root 'Setup.cmd')))
+$checkOut = Join-Path $OutDir ('published-check-' + $Edition + '-out.txt')
+$checkErr = Join-Path $OutDir ('published-check-' + $Edition + '-err.txt')
+$checkExe = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $root 'Setup.cmd') + '" /check < NUL')) -WorkingDirectory $root -RedirectStandardOutput $checkOut -RedirectStandardError $checkErr -PassThru
+$checkExe.WaitForExit(120000) | Out-Null
+Beat ('  Setup.cmd /check exited: ' + $checkExe.HasExited + ', exit code ' + $checkExe.ExitCode)
+foreach ($l in @(Get-Content $checkOut -ErrorAction SilentlyContinue)) { Beat ('    check: ' + $l) }
+foreach ($l in @(Get-Content $checkErr -ErrorAction SilentlyContinue)) { Beat ('    check err: ' + $l) }
+$checkText = (@(Get-Content $checkOut -ErrorAction SilentlyContinue) -join "`n")
+$frozenCommit = ''
+$frozenVersion = ''
+$frozenPath = Join-Path (Get-Location) 'ci/fixtures/frozen-commit.json'
+if (Test-Path $frozenPath) {
+  $fz = Get-Content $frozenPath -Raw | ConvertFrom-Json
+  $frozenCommit = [string]$fz.commit
+  $frozenVersion = [string]$fz.version
+}
+if ($frozenCommit) {
+  Beat ('  the commit this run expects: [' + $frozenCommit + ']')
+  Beat ('  /check printed that commit: ' + ($checkText -match [regex]::Escape($frozenCommit)))
+  Beat ('  /check named this edition (' + $Edition + '): ' + ($checkText -match [regex]::Escape($Edition)))
+  if ($frozenVersion) { Beat ('  /check named the expected version (' + $frozenVersion + '): ' + ($checkText -match [regex]::Escape($frozenVersion))) }
+} else {
+  Beat '  no frozen commit is recorded in ci/fixtures/frozen-commit.json, so the /check output above is a reading and not a comparison'
+}
+$brec = Get-ChildItem $root -Recurse -File -Filter 'build-record*' -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($brec) { Beat ('  the record file in the package: ' + $brec.Name + ' ' + $brec.Length + ' bytes, sha256 ' + (Get-FileHash $brec.FullName -Algorithm SHA256).Hash.ToLower()) }
+else { Beat '  the package carries no build-record file' }
+
 $io = Join-Path $OutDir ('published-install-' + $Edition + '-out.txt')
 $ie = Join-Path $OutDir ('published-install-' + $Edition + '-err.txt')
 $t0 = Get-Date
@@ -480,6 +508,7 @@ Set-Content -Path $rec -Value @(
   ('mark-of-the-web on the script download ' + $zone),
   ('install exit ' + $(if ($p) { $p.ExitCode } else { 'not run' })),
   ('install seconds ' + $(if ($secs) { $secs } else { 'not run' })),
+  ('Setup.cmd /check exit ' + $checkExe.ExitCode + ', printed the frozen commit ' + $(if ($frozenCommit) { [string]($checkText -match [regex]::Escape($frozenCommit)) } else { 'no frozen commit given' }) + ', named this edition ' + [string]($checkText -match [regex]::Escape($Edition))),
   ('prompt windows observed during install ' + $seen.Count + ' (this image cannot raise a SmartScreen or Defender prompt; an absent prompt is not a clean-file result)'),
   ('what this machine cannot test SmartScreenEnabled [' + $ss.SmartScreenEnabled + '], Defender RealTimeProtectionEnabled ' + $mpRtp + ', exclusions [' + (@($prefPaths) -join ' | ') + '], no mark-of-the-web on a script download'),
   ('window up ' + [bool]$aw + ' after ' + $toWindow + ' s'),
