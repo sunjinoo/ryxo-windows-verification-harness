@@ -45,6 +45,29 @@
           "sha256": "8f29c0e4173d4d92d35c52a7c5807c34a3edfe6bb078ea785d145b7d88c16e44"
         }
       ]
+    },
+    {
+      "key": "14b",
+      "bytes": 8988110496,
+      "base": "https://huggingface.co/Qwen/Qwen2.5-14B-Instruct-GGUF/resolve/b466e1f8c07172155743e8e1307507d8a4f91fbd/",
+      "note": "14B Q4_K_M, three shards, no per-shard hash supplied by main: the measured hashes are reported for main to check against the publisher's listing.",
+      "files": [
+        {
+          "name": "qwen2.5-14b-instruct-q4_k_m-00001-of-00003.gguf",
+          "bytes": 3991999872,
+          "sha256": ""
+        },
+        {
+          "name": "qwen2.5-14b-instruct-q4_k_m-00002-of-00003.gguf",
+          "bytes": 3989373504,
+          "sha256": ""
+        },
+        {
+          "name": "qwen2.5-14b-instruct-q4_k_m-00003-of-00003.gguf",
+          "bytes": 1006737120,
+          "sha256": ""
+        }
+      ]
     }
   ],
   "note": "one entry per model under test: key, bytes, base, files[]. The 7B files are sharded, so -m takes the first shard and llama.cpp loads the set from the same folder."

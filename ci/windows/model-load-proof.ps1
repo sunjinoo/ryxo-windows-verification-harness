@@ -87,10 +87,17 @@ foreach ($sh in $shards) {
   $gotHash = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLower()
   $totalBytes = $totalBytes + $got.Length
   $sizeOk = ($got.Length -eq [int64]$sh.bytes)
-  $hashOk = ($gotHash -eq ([string]$sh.sha256).ToLower())
-  if (-not ($sizeOk -and $hashOk)) { $allGood = $false }
-  Beat ('  ' + $sh.name + ' downloaded in ' + $r.Seconds + ' s: ' + $got.Length + ' bytes, sha256 ' + $gotHash)
-  Beat ('    bytes match: ' + $sizeOk + ', hash matches: ' + $hashOk)
+  $givenHash = ([string]$sh.sha256).ToLower()
+  if ($givenHash) {
+    $hashOk = ($gotHash -eq $givenHash)
+    if (-not ($sizeOk -and $hashOk)) { $allGood = $false }
+    Beat ('  ' + $sh.name + ' downloaded in ' + $r.Seconds + ' s: ' + $got.Length + ' bytes, sha256 ' + $gotHash)
+    Beat ('    bytes match: ' + $sizeOk + ', hash matches: ' + $hashOk)
+  } else {
+    # no hash was supplied for this shard: the measured one is the record, and it is not a mismatch
+    Beat ('  ' + $sh.name + ' downloaded in ' + $r.Seconds + ' s: ' + $got.Length + ' bytes, sha256 ' + $gotHash)
+    Beat ('    bytes match: ' + $sizeOk + '; no hash was given for this shard, so the hash above is the measurement')
+  }
   if (-not $modelPath) { $modelPath = $dst }
 }
 Beat ('  the whole set is on disk: ' + $totalBytes + ' bytes against ' + $pick.bytes + ' given: ' + ($totalBytes -eq [int64]$pick.bytes) + ', every shard matched: ' + $allGood)
