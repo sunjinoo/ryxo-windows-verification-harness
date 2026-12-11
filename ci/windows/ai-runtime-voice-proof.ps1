@@ -159,7 +159,10 @@ Beat ('  downloaded in ' + [math]::Round($sw.Elapsed.TotalSeconds, 1) + ' s: ' +
 $root = Join-Path $env:RUNNER_TEMP 'ai'
 if (Test-Path $root) { Remove-Item $root -Recurse -Force }
 Expand-Archive -Path $zip -DestinationPath $root -Force
-$bat = @(Get-ChildItem $root -Recurse -File -Filter 'ryxo.bat' | Select-Object -First 1)
+# 11.8 ships its own folder with ryxo-ai.bat and a bundled runtime, so the launcher is looked for by pattern
+$bat = @(Get-ChildItem $root -Recurse -File -Include 'ryxo-ai.bat','ryxo.bat' -ErrorAction SilentlyContinue | Sort-Object FullName)
+if ($bat.Count -eq 0) { $bat = @(Get-ChildItem $root -Recurse -File -Filter '*.bat' -ErrorAction SilentlyContinue | Sort-Object FullName) }
+foreach ($b in $bat) { Beat ('  launcher found: ' + $b.FullName) }
 if ($bat.Count -eq 0) { Beat 'FAILED: the package has no launcher bat, so nothing was started'; exit 0 }
 $o = Join-Path $OutDir 'ai-out.txt'; $e = Join-Path $OutDir 'ai-err.txt'
 Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $bat[0].FullName + '"')) -WorkingDirectory $bat[0].DirectoryName -RedirectStandardOutput $o -RedirectStandardError $e -PassThru | Out-Null

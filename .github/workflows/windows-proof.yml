@@ -196,7 +196,18 @@ jobs:
           Expand-Archive -Path $zip -DestinationPath $ar -Force
           "plain:  [$root] $(@(Get-ChildItem $root -Recurse -File).Count) files"
           "arabic: [$ar] $(@(Get-ChildItem $ar -Recurse -File).Count) files"
-          if (-not (Test-Path (Join-Path $root 'Ryxo.cmd'))) { throw 'the zip has no Ryxo.cmd at its root' }
+          if (-not (Test-Path (Join-Path $root 'Ryxo.cmd'))) {
+            # a package that ships its own folder and its own launcher is not a fault: the RYXO AI packages carry
+            # ryxo-ai-<edition>\ryxo-ai.bat with a bundled runtime. Print what is there and accept one top folder.
+            'no Ryxo.cmd at the root; the root holds:'
+            Get-ChildItem $root | ForEach-Object { '  ' + $_.Name + $(if ($_.PSIsContainer) { '\' } else { '' }) }
+            $tops = @(Get-ChildItem $root -Directory)
+            $launch = @($tops | ForEach-Object { Get-ChildItem $_.FullName -File -Filter '*.bat' -ErrorAction SilentlyContinue })
+            $launch = @($launch) + @($tops | ForEach-Object { Get-ChildItem $_.FullName -File -Filter '*.cmd' -ErrorAction SilentlyContinue })
+            "launchers one level down: $($launch.Count)"
+            foreach ($l in $launch) { '  launcher: ' + $l.FullName }
+            if ($launch.Count -eq 0) { throw 'the zip has neither Ryxo.cmd at its root nor a launcher inside a top-level folder' }
+          }
 
       - name: Download the pinned previous build for this edition, from ci/fixtures/previous-builds.json
         if: ${{ inputs.job == 'replace' }}
