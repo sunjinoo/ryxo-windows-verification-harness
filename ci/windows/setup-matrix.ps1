@@ -94,7 +94,12 @@ function Reset-State {
   if ($s.app_dir -or $s.start_menu_link -or $s.uninstall_entry -ne '' -or $s.staging_folder) {
     Beat '  putting the machine back to no install before the next case'
     foreach ($p in @($appDir, ($appDir + '.old'), (Join-Path $env:LOCALAPPDATA 'Ryxo-staging'))) {
-      if (Test-Path $p) { Beat ('    removing ' + $p); Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue }
+      if (Test-Path $p) {
+        # a case may have denied this account delete on the path; lift that first or the removal cannot happen
+        $null = & icacls $p /remove:d "$env:COMPUTERNAME\$env:USERNAME" 2>&1
+        Beat ('    removing ' + $p)
+        Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue
+      }
     }
     if (Test-Path $startMenu) { Remove-Item $startMenu -Force -ErrorAction SilentlyContinue }
     $unKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
@@ -190,16 +195,25 @@ function Run-Case([string]$name, [string]$tamper, [string]$expect, $expectExit) 
     # :promote renames an existing install folder aside before it moves the copy in, so a folder seeded at that path
     # is simply moved out of the way and the install goes through. Two files in those two paths cannot be renamed
     # aside and cannot receive a folder, so the move fails on the spot and the failure branch after the copy runs.
+    # A file standing at the install path is not enough: :promote moves it aside and installs (measured, run
+    # 48691985075). What stops both halves of :promote is a permission the account does not have: deleting the
+    # folder (the rename aside) and adding a child to it (moving the staged copy in). No lock, no timing.
     $preSeeded = $true
     $oldPath = $appDir + '.old'
     foreach ($p in @($appDir, $oldPath)) {
-      if (Test-Path $p) { Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue }
+      if (Test-Path $p) {
+        $null = & icacls $p /remove:d "$env:COMPUTERNAME\$env:USERNAME" 2>&1
+        Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue
+      }
     }
-    Set-Content -Path $appDir -Value 'a file standing where the install folder would go' -Encoding ascii
-    Set-Content -Path $oldPath -Value 'a file standing where the previous installation would be moved aside to' -Encoding ascii
-    Beat ('  a file, not a folder, stands where the install folder would go: ' + $appDir + ', ' + (Get-Item $appDir).Length + ' bytes')
-    Beat ('  a file, not a folder, stands where the previous installation would be moved aside: ' + $oldPath + ', ' + (Get-Item $oldPath).Length + ' bytes')
-    Beat '  so the step 5 move cannot put the staged copy there, and the failure after the copy is what runs'
+    New-Item -ItemType Directory -Path $appDir -Force | Out-Null
+    Set-Content -Path (Join-Path $appDir 'installed-edition.txt') -Value 'a previous installation, left here by the case' -Encoding ascii
+    $me = "$env:COMPUTERNAME\$env:USERNAME"
+    $aclOut = (& icacls $appDir /inheritance:r /grant:r "${me}:(OI)(CI)F" /deny "${me}:(DE,WD,AD)" 2>&1 | Out-String).Trim()
+    Beat ('  the install folder is there with a previous installation in it: ' + $appDir)
+    Beat ('  this account is denied delete and add-child on it: ' + $me)
+    Beat ('    icacls: ' + $aclOut)
+    Beat '  so the rename aside cannot happen and the staged copy cannot be moved in; the failure after the copy is what runs'
   }
   if (Test-Path $setupLog) { Remove-Item $setupLog -Force -ErrorAction SilentlyContinue }
   $null = Show-State 'before the install'
@@ -237,7 +251,11 @@ function Run-Case([string]$name, [string]$tamper, [string]$expect, $expectExit) 
     }
   } else {
     if ($installed) {
-      Beat ('  RESULT ' + $name + ': REFUSED BUT SOMETHING WAS INSTALLED - the check fails open, which is a failure')
+      if ($preSeeded) {
+        Beat ('  RESULT ' + $name + ': IT INSTALLED over the state this case set up, so the failure this case exists to reach was not reached')
+      } else {
+        Beat ('  RESULT ' + $name + ': REFUSED BUT SOMETHING WAS INSTALLED - the check fails open, which is a failure')
+      }
       $script:bad = $true
     } else {
       Beat ('  RESULT ' + $name + ': refused, and nothing was installed')
