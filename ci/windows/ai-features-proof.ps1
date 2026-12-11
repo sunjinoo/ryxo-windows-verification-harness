@@ -315,6 +315,17 @@ function Show-Names([string]$label, $els, [int]$take) {
   Beat ('  ' + $label + ': ' + $els.Count + ' named element(s)')
   foreach ($e in ($els | Select-Object -First $take)) { Beat ('    [' + $e.Type + '] ' + (Clean-Name $e.Name) + ' rect ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
 }
+function Name-Census([string]$label, $els) {
+  $named = @($els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' })
+  $unnamed = @($els | Where-Object { -not $_.Name -or $_.Name.Trim() -eq '' })
+  Beat ('  CENSUS ' + $label + ': ' + $els.Count + ' element(s) in the accessibility tree, ' + $named.Count + ' with a name, ' + $unnamed.Count + ' with no name')
+  if ($unnamed.Count -gt 0) {
+    foreach ($g in ($unnamed | Group-Object Type | Sort-Object Count -Descending | Select-Object -First 8)) { Beat ('    unnamed: ' + $g.Count + ' x ' + $g.Name) }
+  }
+  $inst = @($named | Where-Object { $_.Name -match '(?i)install|download|get the' })
+  Beat ('  CENSUS ' + $label + ': ' + $inst.Count + ' named element(s) whose name mentions install or download')
+  foreach ($e in $inst) { Beat ('    [CENSUS] [' + $e.Type + '] ' + (Clean-Name $e.Name) + ' rect ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
+}
 function Get-Els([int]$OnlyPid = 0) {
   $out = @()
   try {
@@ -412,6 +423,7 @@ $null = Shot 'aifeatures-0-start.png'
 Beat 'F2: Images - generate one picture'
 $page = Nav 'Images' $apid
 Show-Names 'the Images page' $page 400
+Name-Census 'Images' $page
 $prompt = $null
 foreach ($cand in @($page | Where-Object { $_.Type -match 'Edit|Document' })) { if (Set-Text $cand 'a red apple on a wooden table') { $prompt = $cand; break } }
 Beat ('  a text field took the prompt: ' + [bool]$prompt)
@@ -482,8 +494,10 @@ Beat ('  lines naming a model on the Coding page: ' + $needsModel.Count)
 foreach ($l in $needsModel) { Beat ('    coding says: ' + $l) }
 $page = Nav 'Models' $apid
 Show-Names 'the Models page' $page 400
+Name-Census 'Models' $page
 $install = $null
-foreach ($pat in @('(?i)download', '(?i)install', '(?i)load', '(?i)activate')) { $install = First-Name $page $pat; if ($install) { break } }
+foreach ($pat in @('(?i)^install', '(?i)^download', '(?i)install the', '(?i)download the', '(?i)get the model')) { $install = First-Name @($page | Where-Object { $_.Name.Length -lt 90 }) $pat; if ($install) { break } }
+if (-not $install) { $install = First-Name $page '(?i)download|install|load|activate' }
 if ($install) {
   Beat ('  the install control: [' + (Clean-Name $install.Name) + '] rect ' + $install.X + ',' + $install.Y + ' ' + $install.W + 'x' + $install.H)
   Beat ('  it was pressed: ' + (Try-Press $install))
