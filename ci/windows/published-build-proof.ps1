@@ -440,6 +440,22 @@ Beat '  what is at the top of it:'
 foreach ($e in @(Get-ChildItem $appDir -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 15)) {
   if ($e.PSIsContainer) { Beat ('    dir  ' + $e.Name) } else { Beat ('    file ' + $e.Name + ' ' + $e.Length + ' bytes') }
 }
+$expectPath = Join-Path (Get-Location) 'ci/fixtures/expected-installs.json'
+$expectCount = 0
+if (Test-Path $expectPath) {
+  $ex = Get-Content $expectPath -Raw | ConvertFrom-Json
+  $expectCount = [int]$ex.$Edition
+}
+if ($expectCount -gt 0) {
+  Beat ('  the install folder holds ' + $landed.Count + ' files against the ' + $expectCount + ' a Complete install should land for ' + $Edition + ': ' + ($landed.Count -eq $expectCount))
+} else { Beat ('  no expected count is recorded for ' + $Edition + ', so the count above is a reading and not a comparison') }
+$reqPaths = @('Ryxo.cmd', 'bin\ryxo.bat', 'runtime\bin\java.exe', 'runtime\bin\javaw.exe', 'runtime\bin\server\jvm.dll', 'lib\ryxo.jar', 'build-record.json', 'build-record.txt', 'install-modes.cmd', 'assets\renders\theme-1.jpg')
+$reqMissing = @()
+foreach ($r in $reqPaths) {
+  if (Test-Path (Join-Path $appDir $r)) { Beat ('    required path present: ' + $r) } else { $reqMissing = $reqMissing + $r; Beat ('    REQUIRED PATH MISSING: ' + $r) }
+}
+$leftOut = @(Get-Content $io -ErrorAction SilentlyContinue | Where-Object { $_ -match 'leaving out' })
+Beat ('  install log lines saying "leaving out": ' + $leftOut.Count + $(if ($leftOut.Count -gt 0) { ' - on a Complete install any of these is a finding: [' + ($leftOut -join ' | ') + ']' } else { '' }))
 $cmd = Join-Path $appDir 'Ryxo.cmd'
 Beat ('  launcher present: ' + (Test-Path $cmd) + ', installed-edition.txt: [' + (@(Get-Content (Join-Path $appDir 'installed-edition.txt') -ErrorAction SilentlyContinue) -join ' ') + ']')
 $det2 = 0
@@ -549,6 +565,7 @@ Set-Content -Path $rec -Value @(
   ('screenshot 20 s later published-' + $Edition + '-running-late.png'),
   ('uninstall attempted ' + (Test-Path $uc)),
   ('uninstall timed out after 180 s ' + $(if ($null -ne $unTimedOut) { $unTimedOut } else { 'not run' })),
+  ('files landed ' + $landed.Count + ' against ' + $expectCount + ' expected, required paths missing ' + $reqMissing.Count + ', leaving-out lines ' + $leftOut.Count),
   ('launcher gone after uninstall ' + $removed),
   ('defender detections before/after download/after install ' + $det0 + '/' + $det1 + '/' + $det2)
 )

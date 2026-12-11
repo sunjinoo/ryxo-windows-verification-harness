@@ -1,5 +1,5 @@
 {
-  "commit": "f63405b036b96d05ebeb273cebed90c8d551552e",
+  "commit": "dcc2a23ef85a630f53e64180a90ad0bbd6c371aa",
   "version": "2.0.0",
-  "note": "the verification-fixture-96 cut, confirmed by main at 18:50 Cairo 11 Dec; supersedes b135a726"
+  "note": "fifth cut, sent by main 18:59 Cairo 11 Dec (main corrected the string in the same message; this is the 40-character form). Supersedes f63405b0."
 }
