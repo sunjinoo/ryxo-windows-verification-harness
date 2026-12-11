@@ -309,6 +309,7 @@ function Fetch([string]$u, [string]$dst) {
   $sw.Stop()
   return [math]::Round($sw.Elapsed.TotalSeconds, 1)
 }
+function q3title([string]$t) { return ($t -replace '\|', '/') }
 function Find-Name($els, [string]$pattern) { return @($els | Where-Object { $_.Name -match $pattern }) }
 function First-Name($els, [string]$pattern) {
   $hits = @(Find-Name $els $pattern)
@@ -489,7 +490,6 @@ if ($outboxEarly) {
 
 Beat 'L3b: press Desktop own "Link to RYXO AI" button, then look for the file again'
 Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);' -Name Mouse -Namespace Harness -ErrorAction SilentlyContinue
-function q3title([string]$t) { return ($t -replace '\|', '/') }
 function Click-Inside($el, $win) {
   # only a rectangle wholly inside the window is clicked, and the point is its own centre
   if (-not $el -or -not $win) { return $false }
@@ -760,7 +760,7 @@ if ($send.Count -gt 0) {
     if (-not $dlg) { Start-Sleep -Seconds 1 }
   }
   if ($dlg) {
-    Beat ('  a file dialog appeared: [' + $q3title($dlg[3]) + '] class ' + $dlg[2] + ' pid ' + $dlg[1] + ' rect ' + $dlg[4])
+    Beat ('  a file dialog appeared: [' + (q3title $dlg[3]) + '] class ' + $dlg[2] + ' pid ' + $dlg[1] + ' rect ' + $dlg[4])
     $null = Shot 'linkjoin-ai-send-dialog.png'
     $null = [DS]::SetForegroundWindow([int64]$dlg[0])
     Start-Sleep -Milliseconds 800
