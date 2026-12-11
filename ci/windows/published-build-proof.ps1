@@ -302,8 +302,8 @@ Beat ('  Defender threat detections before the download: ' + $det0)
 if (-not $SumsUrl) {
   $u = [uri]$Url
   $leaf = $u.AbsolutePath.Split('/')[-1]
-  if ($leaf -match '^ryxo-(\d+\.\d+\.\d+)\.(\d+)-') {
-    $sumsLeaf = 'SHA256SUMS-' + $Matches[1] + '-' + $Matches[2] + '.txt'
+  if ($leaf -match '^ryxo-(\d+\.\d+\.\d+)(-[a-z]+)?\.(\d+)-') {
+    $sumsLeaf = 'SHA256SUMS-' + $Matches[1] + '-' + $Matches[3] + '.txt'
     $SumsUrl = $u.GetLeftPart([System.UriPartial]::Path).Replace($leaf, $sumsLeaf)
     Beat ('  no sums url was given, so it is taken from the asset name: ' + $SumsUrl)
   } else {
