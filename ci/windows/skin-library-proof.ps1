@@ -455,7 +455,7 @@ function Nav-Box([object[]]$els) {
   # buttons at the top and a button that was not even on screen, so the box covered the whole window and the
   # classification was an artefact of that box. Only a stack of at least six items at one x is a rail now.
   $cand = @($els | Where-Object { $_.Type -match 'ToggleButton|Button' -and $_.W -gt 0 -and $_.H -gt 0 -and $_.Name.Trim() -ne '' -and $_.Name -notmatch '(?i)^\s*(apply|preview|keep this skin|revert|تطبيق|معاينة)\s*$' })
-  if ($cand.Count -eq 0) { return $null }
+  if ($cand.Count -eq 0) { return [ordered]@{ count = 0; box = 'no button-like items in the dump'; width = 0; height = 0; layout = 'nothing measured'; labels = '' } }
   $best = @()
   foreach ($g in @($cand | Group-Object { [int]$_.X })) {
     $items = @($g.Group | Sort-Object Y)
@@ -468,12 +468,29 @@ function Nav-Box([object[]]$els) {
     if ((@($ys | Select-Object -Unique)).Count -lt $items.Count) { continue }
     if ($items.Count -gt $best.Count) { $best = $items }
   }
+  # the same search across rows: a skin that draws the navigation as a bar puts the items in a row at one y,
+  # and a measurement that only knows columns reports "none exposed" for a layout that is right there on screen
+  $bestRow = @()
+  foreach ($g in @($cand | Group-Object { [int]$_.Y })) {
+    $items = @($g.Group | Sort-Object X)
+    if ($items.Count -lt 6) { continue }
+    $ys = @($items | ForEach-Object { $_.Y + [int]($_.H / 2) })
+    $hs = @($items | ForEach-Object { $_.H })
+    $xs = @($items | ForEach-Object { $_.X })
+    if ((($ys | Measure-Object -Maximum).Maximum - ($ys | Measure-Object -Minimum).Minimum) -gt 12) { continue }
+    if ((($hs | Measure-Object -Maximum).Maximum - ($hs | Measure-Object -Minimum).Minimum) -gt 40) { continue }
+    if ((@($xs | Select-Object -Unique)).Count -lt $items.Count) { continue }
+    if ($items.Count -gt $bestRow.Count) { $bestRow = $items }
+  }
+  $isRow = $false
+  if ($bestRow.Count -gt $best.Count) { $best = $bestRow; $isRow = $true }
   if ($best.Count -eq 0) { return $null }
   $x1 = ($best | Measure-Object X -Minimum).Minimum
   $y1 = ($best | Measure-Object Y -Minimum).Minimum
   $x2 = ($best | ForEach-Object { $_.X + $_.W } | Measure-Object -Maximum).Maximum
   $y2 = ($best | ForEach-Object { $_.Y + $_.H } | Measure-Object -Maximum).Maximum
-  return [ordered]@{ count = $best.Count; box = ("" + $x1 + "," + $y1 + " to " + $x2 + "," + $y2); width = ($x2 - $x1); height = ($y2 - $y1); layout = ('a column of ' + $best.Count + ' items at one x'); labels = (($best | Select-Object -First 6 | ForEach-Object { $_.Name.Trim() }) -join ', ') }
+  $lay = $(if ($isRow) { 'a row of ' + $best.Count + ' items at one y' } else { 'a column of ' + $best.Count + ' items at one x' })
+  return [ordered]@{ count = $best.Count; box = ("" + $x1 + "," + $y1 + " to " + $x2 + "," + $y2); width = ($x2 - $x1); height = ($y2 - $y1); layout = $lay; labels = (($best | Select-Object -First 6 | ForEach-Object { $_.Name.Trim() }) -join ', ') }
 }
 
 function Nav-Side($box, [int]$l, [int]$t, [int]$r, [int]$b) {
