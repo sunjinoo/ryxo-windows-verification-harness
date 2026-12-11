@@ -162,12 +162,16 @@ jobs:
           # A public release asset needs no token at all. Try the plain URL first, and only take the token path when
           # the plain fetch is refused, so an expired repository secret cannot stop a run on a public package.
           $plain = $false
-          try {
-            Invoke-WebRequest -Uri $u -OutFile $zip -UseBasicParsing -MaximumRetryCount 2 -TimeoutSec 900
-            $plain = $true
-            'downloaded with no credentials at all: a public asset'
-          } catch {
-            'the plain download was refused: ' + $_.Exception.Message
+          if ($u -notmatch '(?i)^https://api\.github\.com/') {
+            try {
+              Invoke-WebRequest -Uri $u -OutFile $zip -UseBasicParsing -MaximumRetryCount 2 -TimeoutSec 900
+              $plain = $true
+              'downloaded with no credentials at all: a public asset'
+            } catch {
+              'the plain download was refused: ' + $_.Exception.Message
+            }
+          } else {
+            'the url is an api asset endpoint, so it goes through the token path with the octet-stream accept header'
           }
           if (-not $plain -and $u -match '(?i)^https://(api\.)?github\.com/') {
             # a package behind GitHub: a CI artifact on a branch, or an asset on a private release.
