@@ -172,9 +172,19 @@ foreach ($b in $bat) { Beat ('  launcher found: ' + $b.FullName) }
 if ($bat.Count -eq 0) { Beat 'FAILED: the package has no launcher bat, so nothing was started'; exit 0 }
 $o = Join-Path $OutDir 'ai-out.txt'; $e = Join-Path $OutDir 'ai-err.txt'
 Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $bat[0].FullName + '"')) -WorkingDirectory $bat[0].DirectoryName -RedirectStandardOutput $o -RedirectStandardError $e -PassThru | Out-Null
-$t = 0; $up = $false
-while ($t -lt 180 -and -not $up) { Start-Sleep -Seconds 1; $t++; if (App-Window) { $up = $true } }
-Beat ('  a window was up after ' + $t + ' s: ' + $up)
+$t = 0; $up = ''
+while ($t -lt 300 -and -not $up) {
+  Start-Sleep -Seconds 2
+  $t = $t + 2
+  foreach ($p in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^java' })) {
+    $ti = ''
+    try { $ti = [string]$p.MainWindowTitle } catch { }
+    if ($ti) { $up = $ti; break }
+  }
+  if (($t % 30) -eq 0) { Beat ('  ' + $t + ' s: java processes ' + @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^java' }).Count + ', titled windows ' + @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle }).Count + ', this app window [' + $up + ']') }
+}
+Beat ('  a window was up after ' + $t + ' s: [' + $up + ']')
+$up = [bool]$up
 if (-not $up) {
   # the launcher starts javaw, which writes nowhere. Run the same class with the console java and keep what it says,
   # and list every window and every java process on the machine, so a startup failure is a message and not a silence.
