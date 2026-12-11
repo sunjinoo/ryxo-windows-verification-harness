@@ -25,6 +25,12 @@ param(
   [switch]$Motw
 )
 $ErrorActionPreference = 'Continue'
+if (-not $Mode) { $Mode = 'quiet' }
+$modePath = Join-Path (Get-Location) 'ci/fixtures/install-mode.json'
+if (Test-Path $modePath) {
+  $mf = Get-Content $modePath -Raw | ConvertFrom-Json
+  if ($mf.mode) { $Mode = [string]$mf.mode }
+}
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $Hb = Join-Path $OutDir ('heartbeat-published-' + $Edition + '.txt')
 

@@ -1,0 +1,4 @@
+{
+  "mode": "quiet",
+  "note": "quiet = Complete via /quiet; minimal answers the menu with 1. The workflow passes no mode, so this file decides, and the record prints which mode was asked for."
+}
