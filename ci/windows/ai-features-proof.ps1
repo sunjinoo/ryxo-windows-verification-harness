@@ -411,10 +411,24 @@ $null = Shot 'aifeatures-0-start.png'
 
 Beat 'F2: Images - generate one picture'
 $page = Nav 'Images' $apid
-Show-Names 'the Images page' $page 140
+Show-Names 'the Images page' $page 400
 $prompt = $null
 foreach ($cand in @($page | Where-Object { $_.Type -match 'Edit|Document' })) { if (Set-Text $cand 'a red apple on a wooden table') { $prompt = $cand; break } }
 Beat ('  a text field took the prompt: ' + [bool]$prompt)
+$imgInstall = $null
+foreach ($pat in @('(?i)download', '(?i)install', '(?i)get the model', '(?i)add the model')) { $imgInstall = First-Name $page $pat; if ($imgInstall) { break } }
+if ($imgInstall) {
+  Beat ('  the Images page offers an install control: [' + (Clean-Name $imgInstall.Name) + '] rect ' + $imgInstall.X + ',' + $imgInstall.Y + ' ' + $imgInstall.W + 'x' + $imgInstall.H)
+  Beat ('  it was pressed: ' + (Try-Press $imgInstall))
+  for ($i = 0; $i -lt 60; $i++) {
+    Start-Sleep -Seconds 10
+    $prog = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)%|MB|GB|download|install|ready|failed|error' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+    if ($prog.Count -gt 0) { Beat ('    [' + (Get-Date -Format 'HH:mm:ss') + '] ' + ($prog -join ' | ')) }
+    if (@(Get-Els $apid | Where-Object { $_.Name -match '(?i)generate|prompt' }).Count -gt 0) { break }
+  }
+  $null = Shot 'aifeatures-1-images-model.png'
+  $page = @(Get-Els $apid)
+}
 $gen = $null
 foreach ($pat in @('(?i)generate', '(?i)create', '(?i)make (an )?image', '(?i)draw')) { $gen = First-Name $page $pat; if ($gen) { break } }
 if ($gen) {
@@ -446,12 +460,12 @@ if ($gen) {
 
 Beat 'F3: Coding - a model, then a short piece of code'
 $page = Nav 'Coding' $apid
-Show-Names 'the Coding page' $page 140
+Show-Names 'the Coding page' $page 400
 $needsModel = @($page | Where-Object { $_.Name -match '(?i)no model|load a model|install a model|model' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
 Beat ('  lines naming a model on the Coding page: ' + $needsModel.Count)
 foreach ($l in $needsModel) { Beat ('    coding says: ' + $l) }
 $page = Nav 'Models' $apid
-Show-Names 'the Models page' $page 160
+Show-Names 'the Models page' $page 400
 $install = $null
 foreach ($pat in @('(?i)download', '(?i)install', '(?i)load', '(?i)activate')) { $install = First-Name $page $pat; if ($install) { break } }
 if ($install) {
@@ -481,8 +495,8 @@ if ($act) {
 } else { Beat 'RESULT Coding: no Explain or Generate control was found by name, so this was NOT TESTED' }
 
 Beat 'F4: speech out'
-$page = Nav 'Assistant' $apid
-Show-Names 'the Assistant page' $page 140
+$page = Nav 'Voice' $apid
+Show-Names 'the Voice page' $page 400
 $spk = $null
 foreach ($pat in @('(?i)speak', '(?i)play', '(?i)listen', '(?i)voice', '(?i)audio')) { $spk = First-Name $page $pat; if ($spk) { break } }
 if ($spk) {
