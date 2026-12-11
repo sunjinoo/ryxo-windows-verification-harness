@@ -233,6 +233,33 @@ jobs:
           }
           'the previous package is in place to be installed first'
 
+      - name: 'Install the new package over an existing installation of the same edition'
+        if: ${{ inputs.job == 'replace' }}
+        shell: pwsh
+        timeout-minutes: 60
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          $rootPrev = Join-Path $env:RUNNER_TEMP 'pkgprev'
+          ./ci/windows/install-replace-proof.ps1 -OldRoot $rootPrev -NewRoot $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: 'The replace job must leave its own record, or this run is red'
+        if: ${{ always() && inputs.job == 'replace' }}
+        shell: pwsh
+        run: |
+          $rec = Join-Path $env:RUNNER_TEMP ('shots\replace-record-' + '${{ inputs.edition }}' + '.txt')
+          if (-not (Test-Path $rec)) { throw 'the replace step left no record, so nothing ran and this run proves nothing: a green run here would be a lie' }
+          'the replace record:'
+          Get-Content $rec
+
+      - name: 'The sign-in and tray job must leave its own record, or this run is red'
+        if: ${{ always() && inputs.job == 'signintray' }}
+        shell: pwsh
+        run: |
+          $rec = Join-Path $env:RUNNER_TEMP ('shots\signintray-record-' + '${{ inputs.edition }}' + '.txt')
+          if (-not (Test-Path $rec)) { throw 'the sign-in and tray step left no record, so nothing ran and this run proves nothing: a green run here would be a lie' }
+          'the sign-in and tray record:'
+          Get-Content $rec
+
       - name: The package artifact from a branch build, not from a release
         if: ${{ inputs.job == 'trust' }}
         shell: pwsh
