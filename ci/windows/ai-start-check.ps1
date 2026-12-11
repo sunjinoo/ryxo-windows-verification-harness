@@ -25,6 +25,14 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
 Beat ('S0: ' + $Tag + ' on ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
+# the download step of this job has already fetched and unpacked the package into $env:RUNNER_TEMP\pkg, and it has
+# already checked the hash. Downloading it a second time from an api asset endpoint would only fetch metadata.
+$pre = Join-Path $env:RUNNER_TEMP 'pkg'
+$preLauncher = @(Get-ChildItem $pre -Recurse -File -Include 'ryxo-ai.bat','ryxo.bat' -ErrorAction SilentlyContinue)
+if ((Test-Path $pre) -and $preLauncher.Count -gt 0) {
+  Beat ('  the download step already unpacked the package: ' + $pre + ', launcher ' + $preLauncher[0].FullName)
+  $root = $pre
+} else {
 $sw = [Diagnostics.Stopwatch]::StartNew()
 Invoke-WebRequest -Uri $Url -OutFile (Join-Path $env:RUNNER_TEMP 'ai.zip') -UseBasicParsing -TimeoutSec 900
 $sw.Stop()
@@ -34,6 +42,7 @@ Beat ('  downloaded in ' + [math]::Round($sw.Elapsed.TotalSeconds, 1) + ' s: ' +
 $root = Join-Path $env:RUNNER_TEMP 'ai'
 if (Test-Path $root) { Remove-Item $root -Recurse -Force }
 Expand-Archive -Path $zip -DestinationPath $root -Force
+}
 Beat '  the package root holds:'
 foreach ($e in @(Get-ChildItem $root)) { Beat ('    ' + $e.Name + $(if ($e.PSIsContainer) { '\' } else { '  ' + $e.Length + ' bytes' })) }
 $bat = @(Get-ChildItem $root -Recurse -File -Include 'ryxo-ai.bat','ryxo.bat' -ErrorAction SilentlyContinue | Sort-Object FullName)
