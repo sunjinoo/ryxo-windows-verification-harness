@@ -353,7 +353,8 @@ if ($setup.Count -gt 0) {
   $dOut = Join-Path $OutDir 'linkjoin-desk-install-out.txt'
   $dErr = Join-Path $OutDir 'linkjoin-desk-install-err.txt'
   $t0 = Get-Date
-  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup[0].FullName + '" /install lite /quiet < NUL')) -WorkingDirectory $setup[0].DirectoryName -RedirectStandardOutput $dOut -RedirectStandardError $dErr -PassThru
+  # the edition named here must be the one the package carries: Setup.cmd refuses another by design
+  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup[0].FullName + '" /install ' + $Edition + ' /quiet < NUL')) -WorkingDirectory $setup[0].DirectoryName -RedirectStandardOutput $dOut -RedirectStandardError $dErr -PassThru
   $null = $p.WaitForExit(600000)
   Beat ('  the install exited: ' + $p.HasExited + ', exit code ' + $p.ExitCode + ', after ' + [math]::Round(((Get-Date) - $t0).TotalSeconds, 1) + ' s')
   foreach ($l in @(Get-Content $dOut -ErrorAction SilentlyContinue | Select-Object -Last 6)) { Beat ('    out: ' + $l) }
