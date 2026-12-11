@@ -217,6 +217,17 @@ $page = @(Get-Els $apid)
 $mx = First-Named $page '^maximize$' 'Button'
 if ($mx) { Beat ('  maximised: ' + (Try-Press $mx)); Start-Sleep -Seconds 3 }
 $null = Shot 'airv-0-start.png'
+# the app own log from the start: the boot and stage lines are the start time main asks for
+$logDir = Join-Path $env:APPDATA 'RYXO AI\logs'
+Beat ('  the log folder: ' + $logDir + ', exists: ' + (Test-Path $logDir))
+$lg = Join-Path $logDir 'ryxo-ai.log'
+if (Test-Path $lg) {
+  Beat ('  ryxo-ai.log, ' + (Get-Item $lg).Length + ' bytes, every line:')
+  foreach ($l in @(Get-Content $lg)) { Beat ('    startlog: ' + $l) }
+} else { Beat '  no ryxo-ai.log on this build' }
+function Status-Bar([int]$apid) {
+  return @(Get-Els $apid | Where-Object { $_.Name -and ($_.Name -match '(?i)offline|active model|no model is active|ready\.') } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+}
 
 if ($doRuntime) {
   Beat 'A2: the runtime card on Models, then a real question on Coding'
@@ -284,6 +295,8 @@ if ($doRuntime) {
     foreach ($l in ($raw -split "`n")) { Beat ('    state: ' + $l.TrimEnd()) }
   }
   $cardState = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)installed|active|error|missing|size|bytes|refus' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+  Beat '  the two lines that used to disagree, read at the same moment:'
+  foreach ($l in @(Status-Bar $apid)) { Beat ('    status or page line: ' + $l) }
   Beat ('  the card state lines right after the activate press, ' + $cardState.Count + ' distinct:')
   foreach ($l in $cardState) { Beat ('    card: ' + $l) }
   $mdir = Join-Path $env:APPDATA 'RYXO AI\models'
