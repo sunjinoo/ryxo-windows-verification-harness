@@ -21,6 +21,7 @@ param(
 )
 $ErrorActionPreference = 'Continue'
 $doRuntime = ($Only -ne 'voice')
+$autoOnly = ($Only -eq 'auto')
 $doVoice = ($Only -ne 'runtime')
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $Hb = Join-Path $OutDir ('heartbeat-airv-' + $Edition + '.txt')
@@ -280,11 +281,24 @@ if ($doRuntime) {
     }
   } else { Beat '  no button named Install Qwen2.5-0.5B... was found, so no model was installed' }
   $page = @(Get-Els $apid)
-  $use = First-Named $page '(?i)^use this engine' 'Button'
-  if ($use) { Beat ('  the activate control: [' + (Clean-Name $use.Name) + '], pressed: ' + (Try-Press $use)); Start-Sleep -Seconds 10 }
-  else { Beat '  no Use this engine control was found' }
+  if ($Only -eq 'auto') { Beat '  the activate press is deliberately skipped in this case, to test auto-activation on a fresh install' }
+  else {
+    $use = First-Named $page '(?i)^use this engine' 'Button'
+    if ($use) { Beat ('  the activate control: [' + (Clean-Name $use.Name) + '], pressed: ' + (Try-Press $use)); Start-Sleep -Seconds 10 }
+    else { Beat '  no Use this engine control was found' }
+  }
   $null = Shot 'airv-1b-model-active.png'
   # the three readings that decide whether activation recorded anything, or only looked like it did
+  function Models-Log([string]$when) {
+    $lg2 = Join-Path $env:APPDATA 'RYXO AI\logs\ryxo-ai.log'
+    Beat ('  the [models] log lines ' + $when + ':')
+    if (Test-Path $lg2) {
+      $ml = @(Get-Content $lg2 | Where-Object { $_ -match '\[models\]' })
+      Beat ('    [models] lines in the whole log: ' + $ml.Count)
+      foreach ($l in $ml) { Beat ('    modelslog: ' + $l) }
+    } else { Beat '    no ryxo-ai.log to read' }
+  }
+  Models-Log 'after the model install, before any activate press'
   Beat 'A2c: what activation actually recorded'
   $state = Join-Path $env:APPDATA 'RYXO AI\models\.state.json'
   Beat ('  ' + $state + ' exists: ' + (Test-Path $state))
@@ -294,6 +308,7 @@ if ($doRuntime) {
     Beat ('  the whole file, ' + $raw.Length + ' characters:')
     foreach ($l in ($raw -split "`n")) { Beat ('    state: ' + $l.TrimEnd()) }
   }
+  Models-Log 'after the activate press'
   $cardState = @(Get-Els $apid | Where-Object { $_.Name -match '(?i)installed|active|error|missing|size|bytes|refus' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
   Beat '  the two lines that used to disagree, read at the same moment:'
   foreach ($l in @(Status-Bar $apid)) { Beat ('    status or page line: ' + $l) }
