@@ -54,12 +54,13 @@ function Install-State {
     edition_file    = $ed
     start_menu_link = (Test-Path $startMenu)
     uninstall_entry = $uninstallName
+    staging_folder  = (Test-Path (Join-Path $env:LOCALAPPDATA 'Ryxo-staging'))
   }
 }
 
 function Show-State([string]$when) {
   $s = Install-State
-  Beat ('  ' + $when + ': app folder ' + $s.app_dir + ', installed jar ' + $s.installed_jar + ', edition file [' + $s.edition_file + '], start menu link ' + $s.start_menu_link + ', uninstall entry [' + $s.uninstall_entry + ']')
+  Beat ('  ' + $when + ': app folder ' + $s.app_dir + ', installed jar ' + $s.installed_jar + ', edition file [' + $s.edition_file + '], start menu link ' + $s.start_menu_link + ', uninstall entry [' + $s.uninstall_entry + '], staging folder ' + $s.staging_folder)
   return $s
 }
 
@@ -122,6 +123,31 @@ function Run-Case([string]$name, [string]$tamper, [string]$expect) {
     Beat ('    ' + (Get-Content $recPath -Raw))
     Beat '    the record is not signed: this case tests the installer''s jar check, not the app''s trust chain'
   }
+  if ($tamper -eq 'recordnames') {
+    # the gap between the two checks: the record satisfies the record check because it names JAR_SHA,
+    # while the jar on disk is a different file. Only the jar checksum can refuse this.
+    if (-not (Test-Path $jar)) { Beat '  the jar is not in the package, so this case cannot be set up'; $script:bad = $true; return }
+    $donor = @(Get-ChildItem (Join-Path $work 'lib') -Filter '*.jar' -File | Where-Object { $_.Name -ne 'ryxo.jar' } | Sort-Object Length -Descending | Select-Object -First 1)
+    if ($donor.Count -eq 0) { Beat '  no other jar in lib to put in its place, so this case cannot be set up'; $script:bad = $true; return }
+    $orig = (Get-FileHash $jar -Algorithm SHA256).Hash.ToLower()
+    $setupText = Get-Content (Join-Path $work 'Setup.cmd') -Raw
+    $cutWith = ''
+    if ($setupText -match 'set "JAR_SHA=([0-9a-fA-F]{64})"') { $cutWith = $Matches[1].ToLower() }
+    Copy-Item $donor[0].FullName $jar -Force
+    $now = (Get-FileHash $jar -Algorithm SHA256).Hash.ToLower()
+    Beat ('  lib\ryxo.jar replaced by ' + $donor[0].Name + ', under the same name')
+    Beat ('  the jar before: ' + $orig)
+    Beat ('  the jar after:  ' + $now)
+    Beat ('  the checksum this Setup was cut with, read from its own line: ' + $cutWith)
+    if ($cutWith -eq '') { Beat '  Setup.cmd does not carry a readable JAR_SHA, so this case cannot be set up'; $script:bad = $true; return }
+    $rec = [ordered]@{
+      product = 'RYXO'; edition = $Edition.ToLower(); version = '2.0.0'; source_commit = 'test-case-recordnames'
+      jar_sha256 = $cutWith; publicKey = ''; signature = ''
+    }
+    $recPath = Join-Path $work 'build-record.json'
+    ($rec | ConvertTo-Json -Compress) | Set-Content -Path $recPath -Encoding utf8 -NoNewline
+    Beat ('  a build record beside it naming the checksum the Setup was cut with, so the record check is satisfied: ' + $recPath)
+  }
   if ($tamper -eq 'removed') {
     if (Test-Path $jar) {
       $before = (Get-FileHash $jar -Algorithm SHA256).Hash.ToLower()
@@ -182,6 +208,7 @@ $null = Show-State 'at the start'
 
 Run-Case 'flipped'  'flipped'  'must be refused on the jar checksum and must install nothing'
 Run-Case 'otherjar' 'otherjar' 'a different jar under the same name, with a record naming it, must be refused on the jar checksum and must install nothing'
+Run-Case 'recordnames' 'recordnames' 'a different jar under the same name, with a record that satisfies the record check, must be refused on the jar checksum and must install nothing'
 Run-Case 'removed'  'removed'  'must be refused and must install nothing'
 Run-Case 'clean'    ''         'must install and reach step 8/8'
 
