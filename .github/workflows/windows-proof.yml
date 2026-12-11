@@ -227,7 +227,23 @@ jobs:
           New-Item -ItemType Directory -Force -Path $rootPrev | Out-Null
           Expand-Archive -Path $zip -DestinationPath $rootPrev -Force
           "previous package root: $rootPrev, files: $(@(Get-ChildItem $rootPrev -Recurse -File).Count)"
-          if (-not (Test-Path (Join-Path $rootPrev 'Setup.cmd'))) { throw 'the previous package has no Setup.cmd at its root' }
+          # The hash that matters is the hash of the file actually installed. If the transport wrapped the package in
+          # something, the pinned hash covered the wrapper and the log has to say so, with the inner file's own hash.
+          if (-not (Test-Path (Join-Path $rootPrev 'Setup.cmd'))) {
+            $inner = Get-ChildItem $rootPrev -Recurse -File -Filter '*.zip' | Sort-Object Length -Descending | Select-Object -First 1
+            if (-not $inner) { throw 'the previous package has no Setup.cmd at its root and no zip inside it, so there is nothing to install' }
+            "the pinned hash matched a wrapper, not the package: the wrapper is $($zip), and the package inside it is $($inner.FullName)"
+            "the package actually installed has bytes $($inner.Length) and sha256 $((Get-FileHash $inner.FullName -Algorithm SHA256).Hash.ToLower()) - that is the hash the run's evidence rests on"
+            $rootPrev2 = Join-Path $env:RUNNER_TEMP 'pkgprev-inner'
+            New-Item -ItemType Directory -Force -Path $rootPrev2 | Out-Null
+            Expand-Archive -Path $inner.FullName -DestinationPath $rootPrev2 -Force
+            $rootPrev = $rootPrev2
+            "previous package root after the unwrap: $rootPrev, files: $(@(Get-ChildItem $rootPrev -Recurse -File).Count)"
+            if (-not (Test-Path (Join-Path $rootPrev 'Setup.cmd'))) { throw 'the package inside the wrapper has no Setup.cmd at its root either' }
+          }
+          "the previous package installed first: root $rootPrev, Setup.cmd present"
+          "the file this run installs first, by its own hash:"
+          Get-ChildItem $rootPrev -Recurse -File | Where-Object { $_.Name -match 'build-record.json|installed-edition.txt' } | ForEach-Object { '  ' + $_.Name + ' ' + $_.Length + ' bytes sha256 ' + (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() }
 
       - name: 'Install the new package over an existing installation of the same edition'
         if: ${{ inputs.job == 'replace' }}
