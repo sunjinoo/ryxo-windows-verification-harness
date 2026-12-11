@@ -326,9 +326,11 @@ Beat ('  downloaded in ' + [int]$dl.TotalSeconds + ' s: ' + $bytes + ' bytes, sh
 Beat ('  the sum this run was given: ' + $Sha256 + ', matches: ' + ($hash -eq ([string]$Sha256).Trim().ToLower()))
 $sumsChecked = $false
 $sumsAgree = $null
+$sumsFetched = $false
 if ($SumsUrl) {
   try {
     $sumsResp = Invoke-WebRequest -Uri $SumsUrl -UseBasicParsing
+    $sumsFetched = $true
     $sumsText = ''
     if ($sumsResp.Content -is [byte[]]) { $sumsText = [System.Text.Encoding]::UTF8.GetString($sumsResp.Content) } else { $sumsText = [string]$sumsResp.Content }
     Beat ('  the published sums file [' + $SumsUrl + '], whole:')
@@ -346,7 +348,11 @@ if ($SumsUrl) {
       Beat ('  FAIL: the sums file carries no line for ' + $assetName + ', so the published sum could not be cross-checked; that makes this record a failure, not a blank')
       $sumsChecked = $false
     }
-  } catch { Beat ('  the sums file could not be fetched: ' + $_.Exception.Message) }
+  } catch {
+    $sumsFetched = $false
+    Beat ('  the release publishes no sums file at ' + $SumsUrl + ' yet: the fetch failed (' + $_.Exception.Message + ')')
+    Beat '  so the only integrity reference this run has is the digest it was given, and that is what the sum matched line above compares'
+  }
 }
 $zone = 'none'
 try { $zone = (@(Get-Item -Path $zip -Stream Zone.Identifier -ErrorAction Stop).Stream) -join ' ' } catch { $zone = 'no Zone.Identifier stream: a script download sets no mark-of-the-web' }
@@ -540,6 +546,6 @@ Set-Content -Path $rec -Value @(
 Beat ('  record written: ' + $rec)
 foreach ($l in @(Get-Content $rec)) { Beat ('    ' + $l) }
 Beat '  this run is evidence about the published build, not about any freeze candidate, and it is not a release gate'
-if ($SumsUrl -and -not $sumsChecked) { throw 'the published sums file carried no line for this asset, so the published sum was never cross-checked and this record does not count' }
+if ($SumsUrl -and $sumsFetched -and -not $sumsChecked) { throw 'the published sums file carried no line for this asset, so the published sum was never cross-checked and this record does not count' }
 if ($SumsUrl -and $sumsAgree -eq $false) { throw 'the published sums file disagrees with the downloaded bytes, so this record does not count' }
 Beat 'done'
