@@ -64,17 +64,34 @@ if ($cands.Count -eq 0) { Say 'M0: ci/fixtures/model-files.json lists no candida
 $pick = $null
 if ($Key) { $pick = @($cands | Where-Object { $_.key -eq $Key })[0] }
 if (-not $pick) { $pick = $cands[0] }
-Beat ('M2: the file under test is [' + $pick.key + '] ' + $pick.file + ', ' + $pick.bytes + ' bytes, sha256 ' + $pick.sha256)
-Beat ('  it comes from ' + $pick.url)
+$shards = @($pick.files)
+if ($shards.Count -eq 0 -and $pick.file) { $shards = @([pscustomobject]@{ name = $pick.file; bytes = $pick.bytes; sha256 = $pick.sha256 }) }
+if ($shards.Count -eq 0) { Say ('M2: the candidate [' + $pick.key + '] names no file, so nothing was loaded'); exit 0 }
+Beat ('M2: the model under test is [' + $pick.key + '], ' + $shards.Count + ' file(s), ' + $pick.bytes + ' bytes in all')
+foreach ($sh in $shards) { Beat ('  shard ' + $sh.name + ', ' + $sh.bytes + ' bytes, sha256 ' + $sh.sha256) }
+Beat ('  it comes from ' + $pick.base)
 
-$modelPath = Join-Path $env:RUNNER_TEMP $pick.file
-$r = Fetch $pick.url $modelPath
-if ($r.Code -ne 0) { Say ('M2: the download failed, curl exit ' + $r.Code + ', so nothing was loaded'); exit 0 }
-$got = (Get-Item $modelPath)
-$gotHash = (Get-FileHash $modelPath -Algorithm SHA256).Hash.ToLower()
-Beat ('  downloaded in ' + $r.Seconds + ' s: ' + $got.Length + ' bytes, sha256 ' + $gotHash)
-Beat ('  the bytes match the size given: ' + ($got.Length -eq [int64]$pick.bytes))
-Beat ('  the hash matches the one given: ' + ($gotHash -eq ([string]$pick.sha256).ToLower()))
+$modelDir = Join-Path $env:RUNNER_TEMP ('model-' + $pick.key)
+New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
+$modelPath = $null
+$totalBytes = 0
+$allGood = $true
+foreach ($sh in $shards) {
+  $dst = Join-Path $modelDir $sh.name
+  $r = Fetch ($pick.base + $sh.name) $dst
+  if ($r.Code -ne 0) { Say ('M2: the download of ' + $sh.name + ' failed, curl exit ' + $r.Code + ', so nothing was loaded'); exit 0 }
+  $got = Get-Item $dst
+  $gotHash = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLower()
+  $totalBytes = $totalBytes + $got.Length
+  $sizeOk = ($got.Length -eq [int64]$sh.bytes)
+  $hashOk = ($gotHash -eq ([string]$sh.sha256).ToLower())
+  if (-not ($sizeOk -and $hashOk)) { $allGood = $false }
+  Beat ('  ' + $sh.name + ' downloaded in ' + $r.Seconds + ' s: ' + $got.Length + ' bytes, sha256 ' + $gotHash)
+  Beat ('    bytes match: ' + $sizeOk + ', hash matches: ' + $hashOk)
+  if (-not $modelPath) { $modelPath = $dst }
+}
+Beat ('  the whole set is on disk: ' + $totalBytes + ' bytes against ' + $pick.bytes + ' given: ' + ($totalBytes -eq [int64]$pick.bytes) + ', every shard matched: ' + $allGood)
+if (-not $allGood) { Beat '  a shard did not match what was given, and the load below is reported with that stated' }
 
 $eng = $fx.engine
 $engZip = Join-Path $env:RUNNER_TEMP 'llama-engine.zip'
