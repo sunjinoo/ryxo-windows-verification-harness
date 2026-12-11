@@ -155,6 +155,7 @@ function Shot([string]$name) {
 $appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
 $cfg = Join-Path $env:APPDATA 'Ryxo'
 $appLog = Join-Path $cfg 'logs\ryxo.log'
+$script:offscreen = 0
 
 function App-Pids {
   return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ($_.Name -eq 'java.exe' -or $_.Name -eq 'javaw.exe') -and ($_.CommandLine -notmatch 'TaskbarWatchdog') } | ForEach-Object { [int]$_.ProcessId })
@@ -185,11 +186,15 @@ function Get-Elements {
           $r = $el.Current.BoundingRectangle
           $isImg = ($ct -match 'Image')
           if ((-not $nm) -and (-not $isImg)) { continue }
+          # an element scrolled out of view can report an infinite rectangle; converting that to Int32 throws and used
+          # to abort the whole dump, which silently lost every element after it
+          if ([double]::IsInfinity($r.X) -or [double]::IsInfinity($r.Y) -or [double]::IsInfinity($r.Width) -or [double]::IsInfinity($r.Height)) { $script:offscreen++; continue }
           $out = $out + [pscustomobject]@{ Name = [string]$nm; Type = [string]$ct; AutoId = [string]$ai; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
         }
       }
     }
   } catch { Beat ('  the accessibility tree could not be read: ' + $_.Exception.Message) }
+  if ($script:offscreen -gt 0) { Beat ('  ' + $script:offscreen + ' elements reported an infinite rectangle (scrolled out of view) and were skipped, not counted'); $script:offscreen = 0 }
   return $out
 }
 
@@ -651,6 +656,7 @@ function Get-ElsWithElement {
           $nm = ''; try { $nm = $el.Current.Name } catch { }
           $ct = ''; try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
           $r = $el.Current.BoundingRectangle
+          if ([double]::IsInfinity($r.X) -or [double]::IsInfinity($r.Y) -or [double]::IsInfinity($r.Width) -or [double]::IsInfinity($r.Height)) { $script:offscreen++; continue }
           $out = $out + [pscustomobject]@{ El = $el; Name = [string]$nm; Type = [string]$ct; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
         }
       }
@@ -817,6 +823,8 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
         Start-Sleep -Seconds 2
         $elsC = @(Get-Elements)
         $cC = @($elsC | Where-Object { $_.Name -eq $n -and $_.W -le 24 -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 40 }) | Select-Object -First 1
+        $bs = @($elsC | Where-Object { $_.Type -match 'Button' -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 })
+        Beat ('    scroll-back at ' + $q + '%: the card number is ' + $(if ($cC) { 'at ' + $cC.X + ',' + $cC.Y } else { 'not in the dump' }) + '; buttons in its column: ' + $(if ($bs.Count -gt 0) { (($bs | Select-Object -First 5 | ForEach-Object { '[' + $_.Name + '] ' + $_.X + ',' + $_.Y + ' ' + $_.W + 'x' + $_.H }) -join ' ') } else { 'none' }))
         if ($cC) {
           $bC = @($elsC | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -gt $cC.Y -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Sort-Object Y | Select-Object -First 1
           if ($bC -and $bC.Y -ge $top -and ($bC.Y + $bC.H) -le $bottom) {
