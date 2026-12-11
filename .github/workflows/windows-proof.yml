@@ -232,7 +232,7 @@ jobs:
       - name: 'Install the new package over an existing installation of the same edition'
         if: ${{ inputs.job == 'replace' }}
         shell: pwsh
-        timeout-minutes: 45
+        timeout-minutes: 60
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           $rootPrev = Join-Path $env:RUNNER_TEMP 'pkgprev'

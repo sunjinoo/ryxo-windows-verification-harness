@@ -270,6 +270,9 @@ Beat ('  old package root: ' + $OldRoot + ', files: ' + (@(Get-ChildItem $OldRoo
 Beat ('  new package root: ' + $NewRoot + ', files: ' + (@(Get-ChildItem $NewRoot -Recurse -File -ErrorAction SilentlyContinue).Count) + ', Setup.cmd present: ' + (Test-Path (Join-Path $NewRoot 'Setup.cmd')))
 if (-not (Test-Path (Join-Path $OldRoot 'Setup.cmd'))) { Beat '  the old package root has no Setup.cmd, so there is nothing to install first'; Beat 'done'; return }
 if (-not (Test-Path (Join-Path $NewRoot 'Setup.cmd'))) { Beat '  the new package root has no Setup.cmd, so there is nothing to install over it'; Beat 'done'; return }
+foreach ($pm in @('lib\PresentMon.exe', 'PresentMon.exe')) {
+  Beat ('  ' + $pm + ' in the old package: ' + (Test-Path (Join-Path $OldRoot $pm)) + ', in the new package: ' + (Test-Path (Join-Path $NewRoot $pm)) + ' - the older fixture predates the bundling, so its absence there is expected and is not a defect')
+}
 Beat '  the package installed first is a fixture from an older tag: not a release candidate, and its own behaviour is not reported as the product behaviour'
 foreach ($r in @(Get-ChildItem $OldRoot -Recurse -File -Filter 'build-record.json' -ErrorAction SilentlyContinue | Select-Object -First 1)) {
   Beat ('  old build record, whole file:')
