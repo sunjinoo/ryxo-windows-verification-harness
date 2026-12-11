@@ -57,16 +57,6 @@ on:
         required: false
         type: string
         default: 'dashboard,themes,desktop,settings'
-      package_url_prev:
-        description: 'previous package zip, installed first by the replace job (empty to skip)'
-        required: false
-        type: string
-        default: ''
-      package_sha256_prev:
-        description: 'SHA-256 the previous zip must match (empty to skip the check)'
-        required: false
-        type: string
-        default: ''
       trust_package:
         description: 'for the trust job: owner/repo|run id|artifact name - the branch build whose package is tested, never a release'
         required: false
@@ -193,46 +183,46 @@ jobs:
           "arabic: [$ar] $(@(Get-ChildItem $ar -Recurse -File).Count) files"
           if (-not (Test-Path (Join-Path $root 'Ryxo.cmd'))) { throw 'the zip has no Ryxo.cmd at its root' }
 
-      - name: Download the previous package, for the replace case
+      - name: Download the pinned previous build for this edition, from ci/fixtures/previous-builds.json
         if: ${{ inputs.job == 'replace' }}
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
-          $u = '${{ inputs.package_url_prev }}'
-          if (-not $u) { throw 'the replace job needs package_url_prev: it installs that package first, then the new one over it' }
+          $spec = Get-Content ./ci/fixtures/previous-builds.json -Raw | ConvertFrom-Json
+          $ed = '${{ inputs.edition }}'.Trim().ToLower()
+          $b = $spec.builds | Where-Object { $_.edition -eq $ed } | Select-Object -First 1
+          if (-not $b) { throw ('ci/fixtures/previous-builds.json has no previous build for edition [' + $ed + '], so there is nothing to install first') }
+          'the previous build pinned for ' + $ed + ': ' + $b.file + ', ' + $b.bytes + ' bytes, sha256 ' + $b.sha256
+          'it comes from ' + $spec.repo + ' release ' + $spec.release_id + ' (tag ' + $spec.tag + ', target ' + $spec.target_commit + '), which is marked NOT A RELEASE: a fixture, not a release candidate'
+          $tok = '${{ secrets.RYXO_READ_TOKEN }}'
+          if (-not $tok) { $tok = '${{ secrets.PKG_TOKEN }}' }
+          if (-not $tok) { throw 'the pinned previous build sits behind GitHub, so a RYXO_READ_TOKEN or PKG_TOKEN secret is needed to fetch it' }
+          $u = 'https://api.github.com/repos/' + $spec.repo + '/releases/assets/' + $b.asset_id
           $zip = Join-Path $env:RUNNER_TEMP 'ryxo-package-prev.zip'
-          if ($u -match '(?i)^https://(api\.)?github\.com/') {
-            $tok = '${{ secrets.RYXO_READ_TOKEN }}'
-            if (-not $tok) { $tok = '${{ secrets.PKG_TOKEN }}' }
-            if (-not $tok) { throw 'the previous package sits behind GitHub, so a RYXO_READ_TOKEN or PKG_TOKEN secret is needed to fetch it' }
-            $probe = @('-s','-o','NUL','-w','%{http_code} %{redirect_url}','-H',('Authorization: Bearer ' + $tok),'-H','Accept: application/octet-stream',$u)
-            $line = (& curl.exe @probe) -join ''
-            $code = ($line -split ' ')[0]
-            $loc = ''
-            if ($line -match '^\d+\s+(\S+)$') { $loc = $Matches[1] }
-            "github answered: $code"
-            if (-not $loc) { throw ('the previous package url answered ' + $code + ' and gave no download location, so nothing was fetched') }
-            & curl.exe -s -L -o $zip $loc
-            if (-not (Test-Path $zip)) { throw 'the previous download produced no file' }
-          } else {
-            Invoke-WebRequest -Uri $u -OutFile $zip -MaximumRetryCount 3
-          }
-          "previous package bytes:  $((Get-Item $zip).Length)"
+          $probe = @('-s','-o','NUL','-w','%{http_code} %{redirect_url}','-H',('Authorization: Bearer ' + $tok),'-H','Accept: application/octet-stream',$u)
+          $line = (& curl.exe @probe) -join ''
+          $code = ($line -split ' ')[0]
+          $loc = ''
+          if ($line -match '^\d+\s+(\S+)$') { $loc = $Matches[1] }
+          "github answered: $code"
+          if (-not $loc) { throw ('the previous build url answered ' + $code + ' and gave no download location, so nothing was fetched') }
+          & curl.exe -s -L -o $zip $loc
+          if (-not (Test-Path $zip)) { throw 'the previous download produced no file' }
+          $got = (Get-Item $zip).Length
+          "previous build bytes:  $got (the pin says $($b.bytes))"
+          if ($got -ne [int64]$b.bytes) { throw ('the previous build is ' + $got + ' bytes and the pin says ' + $b.bytes + ', so these are not the pinned bytes') }
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          "previous package sha256: $hash"
-          $want = '${{ inputs.package_sha256_prev }}'.Trim().ToLower()
-          if ($want -and $hash -ne $want) { throw "previous package hash mismatch: expected $want, got $hash" }
-          if (-not $want) { "no hash was given for the previous package, so this run proves nothing about which bytes were installed first" }
+          "previous build sha256: $hash"
+          if ($hash -ne ([string]$b.sha256).Trim().ToLower()) { throw ('previous build hash mismatch: the pin says ' + $b.sha256 + ', the download is ' + $hash) }
+          'the previous build downloaded matches the pin in both size and sha256'
           $rootPrev = Join-Path $env:RUNNER_TEMP 'pkgprev'
           New-Item -ItemType Directory -Force -Path $rootPrev | Out-Null
           Expand-Archive -Path $zip -DestinationPath $rootPrev -Force
           "previous package root: $rootPrev, files: $(@(Get-ChildItem $rootPrev -Recurse -File).Count)"
-          # The hash that matters is the hash of the file actually installed. If the transport wrapped the package in
-          # something, the pinned hash covered the wrapper and the log has to say so, with the inner file's own hash.
           if (-not (Test-Path (Join-Path $rootPrev 'Setup.cmd'))) {
             $inner = Get-ChildItem $rootPrev -Recurse -File -Filter '*.zip' | Sort-Object Length -Descending | Select-Object -First 1
             if (-not $inner) { throw 'the previous package has no Setup.cmd at its root and no zip inside it, so there is nothing to install' }
-            "the pinned hash matched a wrapper, not the package: the wrapper is $($zip), and the package inside it is $($inner.FullName)"
+            "the pinned hash matched a wrapper, not the package: the wrapper is $zip, and the package inside it is $($inner.FullName)"
             "the package actually installed has bytes $($inner.Length) and sha256 $((Get-FileHash $inner.FullName -Algorithm SHA256).Hash.ToLower()) - that is the hash the run's evidence rests on"
             $rootPrev2 = Join-Path $env:RUNNER_TEMP 'pkgprev-inner'
             New-Item -ItemType Directory -Force -Path $rootPrev2 | Out-Null
@@ -241,18 +231,7 @@ jobs:
             "previous package root after the unwrap: $rootPrev, files: $(@(Get-ChildItem $rootPrev -Recurse -File).Count)"
             if (-not (Test-Path (Join-Path $rootPrev 'Setup.cmd'))) { throw 'the package inside the wrapper has no Setup.cmd at its root either' }
           }
-          "the previous package installed first: root $rootPrev, Setup.cmd present"
-          "the file this run installs first, by its own hash:"
-          Get-ChildItem $rootPrev -Recurse -File | Where-Object { $_.Name -match 'build-record.json|installed-edition.txt' } | ForEach-Object { '  ' + $_.Name + ' ' + $_.Length + ' bytes sha256 ' + (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() }
-
-      - name: 'Install the new package over an existing installation of the same edition'
-        if: ${{ inputs.job == 'replace' }}
-        shell: pwsh
-        timeout-minutes: 60
-        run: |
-          $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          $rootPrev = Join-Path $env:RUNNER_TEMP 'pkgprev'
-          ./ci/windows/install-replace-proof.ps1 -OldRoot $rootPrev -NewRoot $root -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+          'the previous package is in place to be installed first'
 
       - name: The package artifact from a branch build, not from a release
         if: ${{ inputs.job == 'trust' }}

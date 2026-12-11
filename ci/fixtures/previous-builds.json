@@ -1,0 +1,31 @@
+{
+  "note": "Pinned previous builds for the replace case. These are fixtures cut from tag v2.0.0-62 with that tag's own cutter, marked NOT A RELEASE: they are not deterministic, carry no lib/PresentMon.exe, and none of their own behaviour is reported as the product's behaviour. They exist to be installed and then replaced by the freeze package. The bytes are pinned here because a re-cut would not be a substitute.",
+  "release_id": 477723224,
+  "tag": "verification-fixture-62",
+  "target_commit": "cbfc11b786f6e08506962717755526eb2ceb6631",
+  "repo": "sunjinoo/ryxo-ecosystem-link",
+  "version_in_fixture": "2.0.0",
+  "builds": [
+    {
+      "edition": "lite",
+      "file": "ryxo-2.0.0-lite.62-windows-x64.zip",
+      "bytes": 169168628,
+      "sha256": "ef77296c35d2fcee6718ac5fed01337184976ab873e5606297450e6672233775",
+      "asset_id": 863902155
+    },
+    {
+      "edition": "max",
+      "file": "ryxo-2.0.0-max.62-windows-x64.zip",
+      "bytes": 340113582,
+      "sha256": "73beec784910a1f8d92aa72a9b7915f51ed5e3a67e0c28730e255b6cd0541eb7",
+      "asset_id": 863902479
+    },
+    {
+      "edition": "infinity",
+      "file": "ryxo-2.0.0-infinity.62-windows-x64.zip",
+      "bytes": 860806073,
+      "sha256": "00c7def58bd33a310c3a947ebc2bdbc3d00353cf751fcd609a774e729aeddda3",
+      "asset_id": 863903092
+    }
+  ]
+}
