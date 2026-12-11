@@ -719,11 +719,42 @@ Beat 'L10: send a file from AI into Desktop inbox'
 $inbox = $null
 if ($linkPath) { try { $lj2 = Get-Content $linkPath -Raw | ConvertFrom-Json; if ($lj2.shared.inbox) { $inbox = [string]$lj2.shared.inbox } } catch { } }
 Beat ('  the inbox the link file names: [' + $inbox + ']')
+# the send control wants a document chosen first: the Documents page is opened, a row is selected,
+# and only then is Send a file to RYXO Desktop pressed
 $els = @(Get-Elements $aiPid)
+$docsBtn = First-Name $els '(?i)^documents$'
+if ($docsBtn) {
+  Beat ('  the Documents nav element: [' + (Clean-Name $docsBtn.Name) + '] rect ' + $docsBtn.X + ',' + $docsBtn.Y)
+  Beat ('  it was opened: ' + (Try-Invoke $docsBtn))
+  Start-Sleep -Seconds 4
+  $null = Shot 'linkjoin-ai-documents.png'
+  $els = @(Get-Elements $aiPid)
+  Show-Names 'the Documents page' $els 160
+  $row = First-Name $els ('(?i)' + [regex]::Escape($probeName))
+  if (-not $row) { $row = First-Name $els '(?i)\.txt' }
+  if ($row) {
+    Beat ('  the document row: [' + (Clean-Name $row.Name) + '] ' + $row.Type + ' rect ' + $row.X + ',' + $row.Y)
+    Beat ('  it was selected: ' + (Try-Invoke $row))
+    Start-Sleep -Seconds 2
+    $els = @(Get-Elements $aiPid)
+  } else { Beat '  no row naming the document was found on the Documents page' }
+} else { Beat '  no Documents nav element was found, so the send was attempted without choosing a document first' }
 $send = @($els | Where-Object { $_.Name -match '(?i)send|share|export|to desktop' })
 Beat ('  elements naming a send or share: ' + $send.Count)
 foreach ($e in ($send | Select-Object -First 15)) { Beat ('    send [' + $e.Type + '] ' + (Clean-Name $e.Name)) }
-if ($send.Count -gt 0) { Beat ('  the first one was pressed: ' + (Try-Invoke $send[0])); Start-Sleep -Seconds 8 }
+if ($send.Count -gt 0) {
+  $sendBtn = @($send | Where-Object { $_.Type -match 'Button' })
+  $pick = $null
+  if ($sendBtn.Count -gt 0) { $pick = $sendBtn[0] } else { $pick = $send[0] }
+  Beat ('  the send element that was pressed: [' + (Clean-Name $pick.Name) + '] ' + $pick.Type)
+  Beat ('  it was pressed: ' + (Try-Invoke $pick))
+  Start-Sleep -Seconds 8
+  $null = Shot 'linkjoin-ai-after-send.png'
+  $elsAfter = @(Get-Elements $aiPid)
+  $sent = @($elsAfter | Where-Object { $_.Name -match '(?i)sent|shared|to ryxo desktop|inbox' } | ForEach-Object { Clean-Name $_.Name } | Select-Object -Unique)
+  Beat ('  what AI says after the send, ' + $sent.Count + ' distinct line(s):')
+  foreach ($l in $sent) { Beat ('    sent says: ' + $l) }
+}
 if ($inbox -and (Test-Path $inbox)) {
   $in = @(Get-ChildItem $inbox -File -ErrorAction SilentlyContinue)
   Beat ('  files now in the Desktop inbox: ' + $in.Count)
