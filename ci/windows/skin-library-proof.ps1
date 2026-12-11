@@ -565,31 +565,32 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
       $colx = $ccx; $btn = $b1; $pct0 = $pct
     }
     if (-not $btn) { Beat ('  card ' + $n + ': never came on screen with an Apply button in its own column, so nothing was clicked for it'); continue }
-    $pct = $pct0; $guard = 0
-    while ($btn -and ($btn.Y -lt $top -or ($btn.Y + $btn.H) -gt $bottom) -and $pct -lt 100 -and $guard -lt 25) {
-      $pct = [math]::Min(100, $pct + 3); $guard++
-      if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct) } catch { }; Start-Sleep -Seconds 1 }
-      $els2 = @(Get-Elements)
+    $pct = $pct0; $guard = 0; $btn = $null; $elsB = $null
+    while ($guard -lt 40) {
+      $guard++
+      $elsB = @(Get-Elements)
       # the card's own number is in the same column; its Apply button is the nearest one below it, not the first
       # button in the column, because every card in that column shares the same x
-      $c2 = @($els2 | Where-Object { $_.Name -eq $n -and $_.W -le 24 -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 40 }) | Select-Object -First 1
-      if (-not $c2) { continue }
-      $b2 = @($els2 | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -gt $c2.Y -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Sort-Object Y | Select-Object -First 1
-      if ($b2) { $btn = $b2 }
+      $cB = @($elsB | Where-Object { $_.Name -eq $n -and $_.W -le 24 -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 40 }) | Select-Object -First 1
+      if (-not $cB) { Beat ('  card ' + $n + ': the card number is not in this dump at scroll ' + $pct + '%'); break }
+      $bB = @($elsB | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -gt $cB.Y -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Sort-Object Y | Select-Object -First 1
+      if (-not $bB) { Beat ('  card ' + $n + ': no Apply button below its number at scroll ' + $pct + '%'); break }
+      $btn = $bB
+      if ($btn.Y -ge $top -and ($btn.Y + $btn.H) -le $bottom) { break }
+      if ($pct -ge 100) { break }
+      # the button is not wholly inside the window at this scroll. Move the page and take another dump: a position
+      # read before a scroll is not the position at the scroll that gets clicked, and this is the pair of readings
+      # that used to disagree (546 inside, 1112 outside) with the click going to the outside one.
+      $pct = [math]::Min(100, $pct + 4)
+      if ($pg) { try { $pg.Pat.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, $pct) } catch { } }
+      Start-Sleep -Seconds 1
     }
     if (-not $btn -or $btn.Y -lt $top -or ($btn.Y + $btn.H) -gt $bottom) {
-      Beat ('  card ' + $n + ': its Apply button could not be brought inside the window (' + $left + ',' + $top + ' to ' + $right + ',' + $bottom + '); nothing was clicked')
+      Beat ('  card ' + $n + ': its Apply button is at ' + $(if ($btn) { $btn.X.ToString() + ',' + $btn.Y.ToString() + ' ' + $btn.W.ToString() + 'x' + $btn.H.ToString() } else { 'no position' }) + ' at scroll ' + $pct + '%, which is not wholly inside the window (' + $left + ',' + $top + ' to ' + $right + ',' + $bottom + '); nothing was clicked and this card is NOT TESTED')
+      $script:notTested += @($n)
       continue
     }
-    # ---- the state before the click: the card and its button are found again in THIS dump, so what is
-    # clicked is what this dump says, not what a dump taken before the screenshot said
-    $elsB = @(Get-Elements)
-    $cB = @($elsB | Where-Object { $_.Name -eq $n -and $_.W -le 24 -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Select-Object -First 1
-    if (-not $cB) { Beat ('  card ' + $n + ': the card number is gone from the fresh dump, so nothing was clicked for it'); continue }
-    $bB = @($elsB | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -gt $cB.Y -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Sort-Object Y | Select-Object -First 1
-    if (-not $bB) { Beat ('  card ' + $n + ': no Apply button below its number in the fresh dump, so nothing was clicked for it'); continue }
-    if ($bB.X -ne $btn.X -or $bB.Y -ne $btn.Y) { Beat ('  card ' + $n + ': the button moved between dumps (' + $btn.X + ',' + $btn.Y + ' -> ' + $bB.X + ',' + $bB.Y + '); using the fresh one') }
-    $btn = $bB
+    # this dump was taken at the scroll the click will happen at, so the button it names is the one clicked
     $navB = Nav-Box $elsB
     if (-not $navB) { $navB = [ordered]@{ count = 0; box = 'none exposed'; width = 0; height = 0; layout = 'unknown' } }
     $digB = Digits $elsB
