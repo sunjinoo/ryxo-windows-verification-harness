@@ -156,6 +156,7 @@ $appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
 $cfg = Join-Path $env:APPDATA 'Ryxo'
 $appLog = Join-Path $cfg 'logs\ryxo.log'
 $script:offscreen = 0
+$script:rawDone = $false
 
 function App-Pids {
   return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ($_.Name -eq 'java.exe' -or $_.Name -eq 'javaw.exe') -and ($_.CommandLine -notmatch 'TaskbarWatchdog') } | ForEach-Object { [int]$_.ProcessId })
@@ -572,6 +573,33 @@ function Skin-Css([string]$jarPath, [string]$skinId, [string]$outDir) {
 }
 
 
+
+function Dump-RawTree([string]$tag) {
+  # the element list exactly as the accessibility tree offers it, unfiltered: nothing dropped for having no name,
+  # nothing dropped for being off screen, nothing dropped for an infinite rectangle, which is printed as it comes.
+  $lines = @()
+  try {
+    $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+    foreach ($pid2 in (App-Pids)) {
+      $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $pid2)
+      foreach ($w in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
+        foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+          $nm = ''; try { $nm = [string]$el.Current.Name } catch { }
+          $ct = ''; try { $ct = [string]$el.Current.ControlType.ProgrammaticName } catch { }
+          $ai = ''; try { $ai = [string]$el.Current.AutomationId } catch { }
+          $off = 'unreadable'; try { $off = [string]$el.Current.IsOffscreen } catch { }
+          $rect = 'unreadable'
+          try { $r = $el.Current.BoundingRectangle; $rect = ('' + $r.X + ',' + $r.Y + ' ' + $r.Width + 'x' + $r.Height) } catch { }
+          $lines = $lines + ('[' + $ct + '] name=[' + $nm + '] id=[' + $ai + '] offscreen=' + $off + ' rect=' + $rect)
+        }
+      }
+    }
+  } catch { $lines = $lines + ('the raw dump stopped: ' + $_.Exception.Message) }
+  $lines | Set-Content -Path (Join-Path $OutDir ('raw-tree-' + $tag + '.txt')) -Encoding utf8
+  Beat ('  RAW TREE [' + $tag + ']: ' + $lines.Count + ' elements written to raw-tree-' + $tag + '.txt, unfiltered - every element the tree offered, including offscreen ones and ones with an infinite rectangle')
+  foreach ($l in ($lines | Select-Object -First 80)) { Beat ('    ' + $l) }
+}
+
 # ---- contrast, measured from the rendered pixels and nothing else
 function Box-Rect($box) {
   if (-not $box -or $box.width -le 0 -or $box.height -le 0) { return $null }
@@ -909,6 +937,7 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
       $verdict = 'MISMATCH - ' + $by + ' applied a skin that is not one of the names on this card''s title row'
       if ($hit.Count -gt 0) { $verdict = 'MATCH' }
       Beat ('  ATTRIBUTION: card ' + $n + ' titles read from its title row [' + ($cands -join ' | ') + '], the app applied ' + $skinId + ': ' + $verdict)
+    if (-not $script:rawDone) { $script:rawDone = $true; Dump-RawTree ('after-apply-' + $n) }
     } elseif ($skinId -eq '') {
       Beat ('  ATTRIBUTION: card ' + $n + ' [' + $title + '] no applied line after the keyboard and no applied line after any click, so nothing was applied')
     } else {
