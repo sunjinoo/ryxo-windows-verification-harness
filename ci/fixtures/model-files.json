@@ -4,6 +4,15 @@
     "sha256": "62ae4261a81cf36a2c156ab3054fa60bbb737b145d1df30ba832d5cd991b4766",
     "note": "the build the product pins, llama.cpp b13068, cpu x64"
   },
-  "candidates": [],
-  "note": "one entry per model file to test: key, file, url, bytes, sha256. Filled in when main sends a file. Nothing is tested that is not listed here."
+  "candidates": [
+    {
+      "key": "smoke",
+      "file": "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
+      "url": "https://huggingface.co/bartowski/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
+      "bytes": 397808192,
+      "sha256": "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653",
+      "note": "a smoke run of the job itself, not a product decision: a 0.5B file so the plumbing is proven before the 7B files arrive"
+    }
+  ],
+  "note": "one entry per model file to test: key, file, url, bytes, sha256. Nothing is tested that is not listed here."
 }
