@@ -64,12 +64,35 @@ function Show-State([string]$when) {
   return $s
 }
 
+function Staging-Report([string]$name) {
+  # what a refusal left on disk: the step 4 refusal happens after the package has been copied to Ryxo-staging
+  $st = Join-Path $env:LOCALAPPDATA 'Ryxo-staging'
+  if (-not (Test-Path $st)) { Beat ('  staging folder after ' + $name + ': absent'); return }
+  $files = @(Get-ChildItem $st -Recurse -File -ErrorAction SilentlyContinue)
+  $bytes = 0
+  foreach ($f in $files) { $bytes += $f.Length }
+  Beat ('  staging folder after ' + $name + ': PRESENT at ' + $st + ', ' + $files.Count + ' files, ' + $bytes + ' bytes')
+  $top = @(Get-ChildItem $st -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+  Beat ('    top level: ' + ($top -join ', '))
+  $sj = Join-Path $st 'lib\ryxo.jar'
+  if (Test-Path $sj) {
+    Beat ('    the jar inside it: ' + (Get-FileHash $sj -Algorithm SHA256).Hash.ToLower() + ', ' + (Get-Item $sj).Length + ' bytes')
+  } else {
+    Beat '    no lib\ryxo.jar inside it'
+  }
+  foreach ($f in ($files | Sort-Object Length -Descending | Select-Object -First 8)) {
+    Beat ('    ' + ($f.FullName.Substring($st.Length)) + ' ' + $f.Length + ' bytes')
+  }
+}
+
 function Reset-State {
   # only ever called when a refusing case has installed something it should not have
   $s = Install-State
   if ($s.app_dir -or $s.start_menu_link -or $s.uninstall_entry -ne '') {
     Beat '  the machine is not clean; removing what the previous case left so the next case is judged from nothing'
     if (Test-Path $appDir) { Remove-Item $appDir -Recurse -Force -ErrorAction SilentlyContinue }
+    $stg = Join-Path $env:LOCALAPPDATA 'Ryxo-staging'
+    if (Test-Path $stg) { Beat '  removing the staging folder so the next case starts from nothing'; Remove-Item $stg -Recurse -Force -ErrorAction SilentlyContinue }
     if (Test-Path $startMenu) { Remove-Item $startMenu -Force -ErrorAction SilentlyContinue }
     $unKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
     if (Test-Path $unKey) {
@@ -177,6 +200,7 @@ function Run-Case([string]$name, [string]$tamper, [string]$expect) {
     Beat '  Setup wrote no log'
   }
   $afterState = Show-State 'after the install'
+  Staging-Report $name
   $reached8 = $false
   foreach ($l in @(Get-Content $io -ErrorAction SilentlyContinue)) { if ($l -match '\[8/8\]') { $reached8 = $true } }
   $installed = ($afterState.app_dir -or $afterState.installed_jar -or $afterState.start_menu_link -or $afterState.uninstall_entry -ne '')
