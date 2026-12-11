@@ -470,6 +470,35 @@ if (Test-Path $cmd) {
   }
 } else { Beat '  the package has no Ryxo.cmd, so the direct run was NOT TESTED' }
 
+Beat 'G5b: the same tampered copy through the console launcher, so the runtime own words are captured'
+$bat = Join-Path $root 'bin\ryxo.bat'
+if (Test-Path $bat) {
+  $bo = Join-Path $OutDir 'forge-console-out.txt'
+  $be = Join-Path $OutDir 'forge-console-err.txt'
+  $cp = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $bat + '"')) -WorkingDirectory $root -RedirectStandardOutput $bo -RedirectStandardError $be -PassThru
+  $done = $cp.WaitForExit(120000)
+  Beat ('  the console launcher exited within 120 s: ' + $done + ', exit code ' + $(if ($done) { $cp.ExitCode } else { 'still running' }))
+  if (-not $done) { & taskkill /f /t /pid $cp.Id 2>&1 | Out-Null }
+  Beat ('  its stdout, ' + (@(Get-Content $bo -ErrorAction SilentlyContinue).Count) + ' line(s):')
+  foreach ($l in @(Get-Content $bo -ErrorAction SilentlyContinue | Select-Object -First 40)) { Beat ('    console out: ' + $l) }
+  Beat ('  its stderr, ' + (@(Get-Content $be -ErrorAction SilentlyContinue).Count) + ' line(s):')
+  foreach ($l in @(Get-Content $be -ErrorAction SilentlyContinue | Select-Object -First 40)) { Beat ('    console err: ' + $l) }
+  Start-Sleep -Seconds 3
+  $w2 = App-Window
+  Beat ('  a window after the console launcher: ' + [bool]$w2 + $(if ($w2) { ' [' + $w2.Split('|')[3] + ']' } else { '' }))
+  if ($w2) {
+    $null = Shot 'forge-console-window.png'
+    $els3 = @(Get-Els)
+    Show-Names 'the window the tampered copy opened' $els3 200
+    $rail3 = @($els3 | Where-Object { $_.Type -match 'ToggleButton|Button' -and $_.X -lt 520 -and $_.W -gt 80 } | Sort-Object Y)
+    Beat ('  rail items: ' + $rail3.Count)
+    foreach ($e in $rail3) { Beat ('    rail [' + (Clean-Name $e.Name) + '] rect ' + $e.X + ',' + $e.Y) }
+    $inf3 = @($els3 | Where-Object { $_.Name -match '(?i)infinity|gaming center|integration manager|ai assistant|icon studio|mod forge|widget studio' })
+    Beat ('  elements naming something Lite does not carry: ' + $inf3.Count)
+    foreach ($e in $inf3) { Beat ('    forged-page [' + $e.Type + '] ' + (Clean-Name $e.Name)) }
+  }
+} else { Beat '  there is no bin\ryxo.bat, so the console launcher was NOT TESTED' }
+
 Beat 'G6: the record'
 $recPath = Join-Path $OutDir ('forge-record-' + $Edition + '.txt')
 Set-Content -Path $recPath -Value @(
