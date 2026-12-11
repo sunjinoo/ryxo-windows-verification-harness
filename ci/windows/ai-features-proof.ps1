@@ -510,6 +510,7 @@ if ($gen) {
   $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
   Beat ('  image files that appeared in the last 30 minutes: ' + $img.Count + ', after ' + $secs + ' s')
   foreach ($f in $img) {
+    try { Copy-Item -Path $f.FullName -Destination (Join-Path $OutDir ('made-' + $f.Name)) -Force; Beat ('    copied the picture itself into the evidence: made-' + $f.Name) } catch { Beat ('    the picture could not be copied into the evidence: ' + $_.Exception.Message) }
     $dim = ''
     try { Add-Type -AssemblyName System.Drawing; $im = [System.Drawing.Image]::FromFile($f.FullName); $dim = $im.Width.ToString() + 'x' + $im.Height.ToString(); $im.Dispose() } catch { $dim = 'dimensions could not be read: ' + $_.Exception.Message }
     Beat ('    image ' + $f.FullName + ' ' + $f.Length + ' bytes, ' + $dim + ', sha256 ' + (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower())
