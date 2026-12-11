@@ -405,7 +405,16 @@ function Find-LinkFile([string]$label) {
   foreach ($h in $hits) { Beat ('    at ' + $h.FullName + ', ' + $h.Length + ' bytes, written ' + $h.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')) }
   return $hits
 }
-$hitsBefore = @(Find-LinkFile 'before any press')
+# the startup write lands a few seconds after the window, so the search is repeated for up to 25 s
+# rather than read once at the instant the window appears
+$hitsBefore = @()
+$tWait = Get-Date
+for ($k = 1; $k -le 13; $k++) {
+  $hitsBefore = @(Find-LinkFile ('before any press, attempt ' + $k))
+  if ($hitsBefore.Count -gt 0) { break }
+  Start-Sleep -Seconds 2
+}
+Beat ('  it took ' + [math]::Round(((Get-Date) - $tWait).TotalSeconds, 1) + ' s of waiting after the window for the file to appear')
 if ($hitsBefore.Count -eq 0) {
   Beat '  NOTHING PRESSED AND NO FILE: Desktop did not write ryxo-link.json at startup on this build'
 } else {
