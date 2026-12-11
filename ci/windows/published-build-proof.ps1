@@ -323,7 +323,7 @@ if ($SumsUrl) {
     foreach ($l in ($sumsText -split "`n")) { if ($l.Trim()) { Beat ('    ' + $l.Trim()) } }
     $assetName = Split-Path ([uri]$Url).AbsolutePath -Leaf
     Beat ('  the asset name looked for in the sums file: ' + $assetName)
-    $line = @(($sumsText -split "`n") | ForEach-Object { $_.Trim() } | Where-Object { ($_ -match '^[0-9a-fA-F]{64}\s') -and (($_ -split '\s+', 2)[1].TrimStart('*') -eq $assetName) } | Select-Object -First 1
+    $line = @(($sumsText -split "`n") | ForEach-Object { $_.Trim() } | Where-Object { ($_ -match '^[0-9a-fA-F]{64}\s') -and (($_ -split '\s+', 2)[1].TrimStart('*') -eq $assetName) }) | Select-Object -First 1
     if ($line) {
       $sumInFile = ($line -split '\s+')[0].ToLower()
       Beat ('  the sums file line for this asset: [' + $line + ']')

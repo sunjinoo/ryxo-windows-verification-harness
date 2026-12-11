@@ -134,6 +134,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Every test script parses, before any run depends on it
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/guest-windows-restart-proof.ps1', './ci/windows/guest-devm-vm-restart-proof.ps1', './ci/windows/rail-scroll-proof.ps1', './ci/windows/temp-removal-check.ps1', './ci/windows/rail-sweep-proof.ps1', './ci/windows/skin-library-proof.ps1', './ci/windows/theme-keyboard-contrast.ps1', './ci/windows/page-capture-proof.ps1', './ci/windows/skin-image-proof.ps1', './ci/windows/theme-detail-probe.ps1', './ci/windows/theme-detail-probe2.ps1', './ci/windows/theme-detail-proof.ps1', './ci/windows/theme-click-path-proof.ps1', './ci/windows/window-early-close-proof.ps1', './ci/windows/desk-capture-set.ps1', './ci/windows/signin-tray-proof.ps1', './ci/windows/install-replace-proof.ps1', './ci/windows/check-artifacts.ps1', './ci/windows/published-build-proof.ps1', './ci/windows/rtl-capture-proof.ps1', './ci/windows/lang-switch-proof.ps1', './ci/windows/trust-chain-proof.ps1', './ci/windows/setup-matrix.ps1', './ci/windows/record-proof.ps1', './ci/windows/max-record-matrix.ps1')) {
+            $errs = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
+            if ($errs) {
+              $bad = 1
+              foreach ($e in $errs) { "PARSE ERROR $f line $($e.Extent.StartLineNumber): $($e.Message)" }
+            } else {
+              "$f parses"
+            }
+          }
+          if ($bad -ne 0) { throw 'a test script does not parse' }
       - name: Download the package and check its hash
         if: ${{ inputs.job != 'installer' && inputs.job != 'parse' && inputs.job != 'trust' && inputs.job != 'published' && inputs.job != 'publishedlinux' }}
         shell: pwsh
@@ -315,22 +330,6 @@ jobs:
           if (-not (Test-Path (Join-Path $root 'Setup.cmd'))) { throw 'the package root has no Setup.cmd' }
           $rec = Get-ChildItem $root -Recurse -File -Filter 'build-record.json' | Select-Object -First 1
           if ($rec) { 'the build record in the package: ' + $rec.FullName + ' ' + $rec.Length + ' bytes, sha256 ' + (Get-FileHash $rec.FullName -Algorithm SHA256).Hash.ToLower() } else { 'the package carries no build-record.json' }
-
-      - name: Every test script parses, before any run depends on it
-        shell: pwsh
-        run: |
-          $bad = 0
-          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/guest-windows-restart-proof.ps1', './ci/windows/guest-devm-vm-restart-proof.ps1', './ci/windows/rail-scroll-proof.ps1', './ci/windows/temp-removal-check.ps1', './ci/windows/rail-sweep-proof.ps1', './ci/windows/skin-library-proof.ps1', './ci/windows/theme-keyboard-contrast.ps1', './ci/windows/page-capture-proof.ps1', './ci/windows/skin-image-proof.ps1', './ci/windows/theme-detail-probe.ps1', './ci/windows/theme-detail-probe2.ps1', './ci/windows/theme-detail-proof.ps1', './ci/windows/theme-click-path-proof.ps1', './ci/windows/window-early-close-proof.ps1', './ci/windows/desk-capture-set.ps1', './ci/windows/signin-tray-proof.ps1', './ci/windows/install-replace-proof.ps1', './ci/windows/check-artifacts.ps1', './ci/windows/published-build-proof.ps1', './ci/windows/rtl-capture-proof.ps1', './ci/windows/lang-switch-proof.ps1', './ci/windows/trust-chain-proof.ps1', './ci/windows/setup-matrix.ps1', './ci/windows/record-proof.ps1', './ci/windows/max-record-matrix.ps1')) {
-            $errs = $null
-            $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
-            if ($errs) {
-              $bad = 1
-              foreach ($e in $errs) { "PARSE ERROR $f line $($e.Extent.StartLineNumber): $($e.Message)" }
-            } else {
-              "$f parses"
-            }
-          }
-          if ($bad -ne 0) { throw 'a test script does not parse' }
 
       - name: The layer's own scene, the placement line, the two plain starts
         if: ${{ inputs.job == 'layer' }}
