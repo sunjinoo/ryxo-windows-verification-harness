@@ -878,8 +878,13 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
       if ($btnA) {
         Shot ('theme-' + $n + '-button.png')
         $pngC = Join-Path $OutDir ('theme-' + $n + '-button.png')
-        $null = Contrast-Report $pngC (Button-Rect $btnA) ('the Apply button frame, in the applied skin, ' + $n)
-        $null = Contrast-Report $pngC (Button-Label-Rect $btnA) ('the Apply button label, in the applied skin, ' + $n)
+        # the same label guard as the after-dump path: a rectangle with no text in its label area is not a button
+        $labC = Contrast-Report $pngC (Button-Label-Rect $btnA) ('the Apply button label, in the applied skin, ' + $n)
+        if ($labC) {
+          $null = Contrast-Report $pngC (Button-Rect $btnA) ('the Apply button frame, in the applied skin, ' + $n)
+        } else {
+          Beat ('  the rectangle at ' + $btnA.X + ',' + $btnA.Y + ' ' + $btnA.W + 'x' + $btnA.H + ' in the applied skin holds no text, so it is not the Apply button; no reading is given from it (NOT TESTED for that reading)')
+        }
       } else {
         # after a skin is applied the Skin Library re-renders and the card number nodes stop being exposed, so the
         # card cannot be found again. This is reported as what the page does: no other button is substituted for this
