@@ -515,6 +515,42 @@ else {
     Start-Sleep -Seconds 20
     $null = Shot ('published-' + $Edition + '-running-late.png')
     Beat ('  a second capture 20 s later: published-' + $Edition + '-running-late.png, so a counter that fills slowly is not read as one that never fills')
+
+  Beat 'P4b: every sidebar nav item, and whether it is inside the window at this screen size'
+  try {
+    Add-Type -AssemblyName UIAutomationClient -ErrorAction SilentlyContinue
+    Add-Type -AssemblyName UIAutomationTypes -ErrorAction SilentlyContinue
+    $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+    $els = @()
+    foreach ($q in @(App-Pids)) {
+      $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$q)
+      foreach ($win in $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {
+        foreach ($el in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+          $nm = ''
+          try { $nm = $el.Current.Name } catch { }
+          $ct = ''
+          try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
+          if (-not $nm -or $ct -notmatch 'Button') { continue }
+          $r = $el.Current.BoundingRectangle
+          $els = $els + [pscustomobject]@{ Name = [string]$nm; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
+        }
+      }
+    }
+    $wr = $null
+    foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if (($q[3] -match '(?i)ryxo') -and ($q[2] -ne '#32770')) { $wr = $q[4] } }
+    Beat ('  the window rect: [' + $wr + ']')
+    $bottom = 0
+    if ($wr) { $parts = $wr -split ','; $bottom = [int]$parts[1] + [int]$parts[3] }
+    $side = @($els | Where-Object { $_.X -lt 520 -and $_.W -gt 100 })
+    Beat ('  buttons in the left column (the nav): ' + $side.Count + ', window bottom y=' + $bottom)
+    $outside = 0
+    foreach ($e in $side) {
+      $inside = ($e.Y + $e.H) -le $bottom
+      if (-not $inside) { $outside++ }
+      Beat ('    nav [' + $e.Name + '] rect ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H + ', inside the window: ' + $inside)
+    }
+    Beat ('  nav items that fall below the window edge: ' + $outside)
+  } catch { Beat ('  the accessibility tree could not be read for the sidebar check: ' + $_.Exception.Message) }
   }
   if (Test-Path $appLog) {
     Beat '  the app log, first 20 lines of this start and the last 10:'
