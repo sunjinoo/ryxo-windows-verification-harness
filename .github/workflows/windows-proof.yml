@@ -849,7 +849,7 @@ jobs:
           if-no-files-found: warn
 
   linux:
-    name: ${{ inputs.job }} on the Linux runner
+    name: publishedlinux on the Linux runner
     if: ${{ inputs.job == 'publishedlinux' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40

@@ -304,7 +304,9 @@ Beat ('  downloaded in ' + [int]$dl.TotalSeconds + ' s: ' + $bytes + ' bytes, sh
 Beat ('  the sum this run was given: ' + $Sha256 + ', matches: ' + ($hash -eq ([string]$Sha256).Trim().ToLower()))
 if ($SumsUrl) {
   try {
-    $sumsText = (Invoke-WebRequest -Uri $SumsUrl -UseBasicParsing).Content
+    $sumsResp = Invoke-WebRequest -Uri $SumsUrl -UseBasicParsing
+    $sumsText = ''
+    if ($sumsResp.Content -is [byte[]]) { $sumsText = [System.Text.Encoding]::UTF8.GetString($sumsResp.Content) } else { $sumsText = [string]$sumsResp.Content }
     Beat ('  the published sums file [' + $SumsUrl + '], whole:')
     foreach ($l in ($sumsText -split "`n")) { if ($l.Trim()) { Beat ('    ' + $l.Trim()) } }
     $line = @(($sumsText -split "`n") | Where-Object { $_ -match [regex]::Escape((Split-Path $zip -Leaf)) -or $_ -match ('\.' + $Edition + '\.') }) | Select-Object -First 1
@@ -330,7 +332,7 @@ Beat ('  the package root: ' + $root + ', files: ' + (@(Get-ChildItem $root -Rec
 $io = Join-Path $OutDir ('published-install-' + $Edition + '-out.txt')
 $ie = Join-Path $OutDir ('published-install-' + $Edition + '-err.txt')
 $t0 = Get-Date
-$p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $root 'Setup.cmd') + '" /install ' + $Edition + ' /quiet')) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru
+$p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $root 'Setup.cmd') + '" /install ' + $Edition + ' /quiet < NUL')) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru
 $seen = @(Prompts-Seen 8 ('install-' + $Edition))
 $p.WaitForExit(600000) | Out-Null
 $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
@@ -379,8 +381,19 @@ if (Test-Path $uc) {
   $uo = Join-Path $OutDir ('published-uninstall-' + $Edition + '-out.txt')
   $ue = Join-Path $OutDir ('published-uninstall-' + $Edition + '-err.txt')
   $t2 = Get-Date
-  $up = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $uc + '" /uninstall /quiet /from-copy')) -RedirectStandardOutput $uo -RedirectStandardError $ue -PassThru -Wait
-  Beat ('  the uninstall exited with code ' + $up.ExitCode + ' after ' + [math]::Round(((Get-Date) - $t2).TotalSeconds, 1) + ' s')
+  $up = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $uc + '" /uninstall /quiet /from-copy < NUL')) -RedirectStandardOutput $uo -RedirectStandardError $ue -PassThru
+  $unTimedOut = $false
+  while (-not $up.HasExited -and ((Get-Date) - $t2).TotalSeconds -lt 180) { Start-Sleep -Seconds 1 }
+  if (-not $up.HasExited) {
+    $unTimedOut = $true
+    Beat ('  the uninstaller had not exited after ' + [math]::Round(((Get-Date) - $t2).TotalSeconds, 1) + ' s, so it is recorded as not finishing rather than as a success; its window and output are captured, then it is ended')
+    $null = Shot ('published-' + $Edition + '-uninstall-stuck.png')
+    foreach ($f in [DS]::Windows()) { $q = $f.Split('|'); if ($q[3] -match '(?i)ryxo|setup|uninstall|console') { Beat ('    window while the uninstaller sat there: [' + $q[3] + '] class ' + $q[2] + ' pid ' + $q[1]) } }
+    & taskkill /f /t /pid $up.Id 2>&1 | Out-Null
+    Start-Sleep -Seconds 3
+  }
+  Beat ('  the uninstaller exited: ' + $up.HasExited + ', exit code ' + $up.ExitCode + ', after ' + [math]::Round(((Get-Date) - $t2).TotalSeconds, 1) + ' s, timed out: ' + $unTimedOut)
+  if (Test-Path $uo) { foreach ($l in @(Get-Content $uo -ErrorAction SilentlyContinue | Select-Object -Last 12)) { Beat ('    out: ' + $l) } }
   foreach ($l in @(Get-Content $uo -ErrorAction SilentlyContinue | Select-Object -Last 8)) { Beat ('    out: ' + $l) }
   Start-Sleep -Seconds 2
   $removed = -not (Test-Path $cmd)
@@ -428,6 +441,7 @@ Set-Content -Path $rec -Value @(
   ('window up ' + [bool]$aw + ' after ' + $toWindow + ' s'),
   ('screenshot published-' + $Edition + '-running.png'),
   ('uninstall attempted ' + (Test-Path $uc)),
+  ('uninstall timed out after 180 s ' + $(if ($null -ne $unTimedOut) { $unTimedOut } else { 'not run' })),
   ('launcher gone after uninstall ' + $removed),
   ('defender detections before/after download/after install ' + $det0 + '/' + $det1 + '/' + $det2)
 )
