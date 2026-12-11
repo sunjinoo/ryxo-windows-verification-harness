@@ -140,7 +140,21 @@ jobs:
         run: |
           $ProgressPreference = 'SilentlyContinue'
           $zip = Join-Path $env:RUNNER_TEMP 'ryxo-package.zip'
-          Invoke-WebRequest -Uri '${{ inputs.package_url }}' -OutFile $zip -MaximumRetryCount 3
+          # A release asset is a plain download. A package that only exists as a CI artifact on a branch
+          # is behind the API and needs a token: ask for the redirect first, then fetch the signed URL
+          # without the header, because a signed blob URL rejects a request that carries one.
+          $u = '${{ inputs.package_url }}'
+          if ($u -match 'api\.github\.com/repos/[^/]+/[^/]+/actions/artifacts/') {
+            $tok = '${{ secrets.PKG_TOKEN }}'
+            if (-not $tok) { throw 'this package is a CI artifact, so a PKG_TOKEN secret is needed to fetch it' }
+            $r1 = Invoke-WebRequest -Uri $u -Headers @{ Authorization = 'Bearer ' + $tok; Accept = 'application/vnd.github+json' } -MaximumRedirection 0 -SkipHttpErrorCheck
+            "artifact api status: $($r1.StatusCode)"
+            $loc = $r1.Headers.Location
+            if (-not $loc) { throw 'the artifact URL gave no redirect to a download' }
+            Invoke-WebRequest -Uri $loc -OutFile $zip -MaximumRetryCount 3
+          } else {
+            Invoke-WebRequest -Uri $u -OutFile $zip -MaximumRetryCount 3
+          }
           "bytes:  $((Get-Item $zip).Length)"
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           "sha256: $hash"

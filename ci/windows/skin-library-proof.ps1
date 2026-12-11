@@ -451,6 +451,20 @@ function Nav-Box([object[]]$els) {
   return [ordered]@{ count = $nav.Count; box = ("" + $x1 + "," + $y1 + " to " + $x2 + "," + $y2); width = ($x2 - $x1); height = ($y2 - $y1); layout = $(if ($vertical) { 'a column' } else { 'a row' }) }
 }
 
+function Nav-Side($box, [int]$l, [int]$t, [int]$r, [int]$b) {
+  # where the navigation sits, from the box the navigation's own labels occupy in the UI tree,
+  # measured against the window rectangle: a column is a side rail, a row is a bar at an edge
+  if (-not $box -or $box.width -le 0 -or $box.height -le 0) { return 'no navigation exposed' }
+  $parts = @($box.box -split ' to ')
+  if ($parts.Count -ne 2) { return 'unknown' }
+  $a = @($parts[0] -split ','); $c = @($parts[1] -split ',')
+  if ($a.Count -ne 2 -or $c.Count -ne 2) { return 'unknown' }
+  $x1 = [int]$a[0]; $y1 = [int]$a[1]; $x2 = [int]$c[0]; $y2 = [int]$c[1]
+  $w = $x2 - $x1; $h = $y2 - $y1
+  if ($h -gt $w) { if ((($x1 + $x2) / 2) -gt (($l + $r) / 2)) { return 'side rail on the right' } else { return 'side rail on the left' } }
+  if ((($y1 + $y2) / 2) -lt (($t + $b) / 2)) { return 'bar along the top' } else { return 'bar along the bottom' }
+}
+
 function Colours([string]$png, [int]$x, [int]$y, [int]$w, [int]$h) {
   $out = @()
   try {
@@ -541,8 +555,15 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
       Beat ('  card ' + $n + ': its Apply button could not be brought inside the window (' + $left + ',' + $top + ' to ' + $right + ',' + $bottom + '); nothing was clicked')
       continue
     }
-    # ---- the state before the click
+    # ---- the state before the click: the card and its button are found again in THIS dump, so what is
+    # clicked is what this dump says, not what a dump taken before the screenshot said
     $elsB = @(Get-Elements)
+    $cB = @($elsB | Where-Object { $_.Name -eq $n -and $_.W -le 24 -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Select-Object -First 1
+    if (-not $cB) { Beat ('  card ' + $n + ': the card number is gone from the fresh dump, so nothing was clicked for it'); continue }
+    $bB = @($elsB | Where-Object { $_.Type -match 'Button' -and $_.Name -match '(?i)^\s*(apply|تطبيق)\s*$' -and $_.Y -gt $cB.Y -and [math]::Abs(($_.X + [int]($_.W / 2)) - $colx) -le 60 }) | Sort-Object Y | Select-Object -First 1
+    if (-not $bB) { Beat ('  card ' + $n + ': no Apply button below its number in the fresh dump, so nothing was clicked for it'); continue }
+    if ($bB.X -ne $btn.X -or $bB.Y -ne $btn.Y) { Beat ('  card ' + $n + ': the button moved between dumps (' + $btn.X + ',' + $btn.Y + ' -> ' + $bB.X + ',' + $bB.Y + '); using the fresh one') }
+    $btn = $bB
     $navB = Nav-Box $elsB
     if (-not $navB) { $navB = [ordered]@{ count = 0; box = 'none exposed'; width = 0; height = 0; layout = 'unknown' } }
     $digB = Digits $elsB
@@ -550,6 +571,7 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     $colB = Colours (Join-Path $OutDir ('theme-' + $n + '-before.png')) $left $top ($right - $left) ($bottom - $top)
     Beat ('  before [' + $n + ']: rail/nav box ' + $navB.box + ' (' + $navB.count + ' items, ' + $navB.layout + ')')
     Beat ('  before [' + $n + ']: the most common colours on screen: ' + ($colB -join '; '))
+    Beat ('  before [' + $n + ']: navigation on screen: ' + (Nav-Side $navB $left $top $right $bottom))
     if ($digB) { Beat ('  before [' + $n + ']: digit advance mean ' + $digB.mean_advance + ' px, sd ' + $digB.sd + ' over ' + $digB.samples + ' strings') }
     # ---- the click, and where it is
     # what the page says above this button, so the click can be attributed from evidence and not from the loop index
@@ -569,6 +591,7 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     $colA = Colours (Join-Path $OutDir ('theme-' + $n + '-after.png')) $left $top ($right - $left) ($bottom - $top)
     Beat ('  after [' + $n + ']: rail/nav box ' + $navA.box + ' (' + $navA.count + ' items, ' + $navA.layout + ')')
     Beat ('  after [' + $n + ']: the most common colours on screen: ' + ($colA -join '; '))
+    Beat ('  after [' + $n + ']: navigation on screen: ' + (Nav-Side $navA $left $top $right $bottom))
     if ($digA) { Beat ('  after [' + $n + ']: digit advance mean ' + $digA.mean_advance + ' px, sd ' + $digA.sd + ' over ' + $digA.samples + ' strings') }
     # ---- the app's own line, and the skin's own stylesheet
     $idLine = ''; $lines = @()
@@ -587,13 +610,33 @@ if ($ApplyCards -and $ApplyCards.Trim() -ne '') {
     $skinId = ''
     if ($idLine -and $idLine -match '(?i)application skin applied:\s*(\S+)') { $skinId = $Matches[1] }
     Beat ('  the skin id the app named: [' + $skinId + ']')
+    # attribution from evidence: the card's own title, against the skin the app says it applied
+    $title = ''
+    foreach ($t in $cardLines) {
+      $nm = $t.Name.Trim()
+      if ($nm -eq '') { continue }
+      if ($nm -match '^(?i)(apply|preview|keep this skin|revert|tested here|tested on windows|implemented|built verified|visually verified.*|captured views.*|none .*|ryxo .*)$') { continue }
+      if ($nm -match '^[0-9]+$') { continue }
+      if ($nm -match '^[A-Za-z][A-Za-z0-9 &.\-]{2,40}$') { $title = $nm; break }
+    }
+    $expect = ''
+    if ($title -ne '') { $expect = (($title.ToLower() -replace '[^a-z0-9]+', '-').Trim('-')) }
+    if ($skinId -ne '' -and $expect -ne '') {
+      $verdict = 'MISMATCH - the click applied a different card''s skin'
+      if ($skinId -eq $expect) { $verdict = 'MATCH' }
+      Beat ('  ATTRIBUTION: card ' + $n + ' [' + $title + '] expected ' + $expect + ', the app applied ' + $skinId + ': ' + $verdict)
+    } elseif ($skinId -eq '') {
+      Beat ('  ATTRIBUTION: card ' + $n + ' [' + $title + '] no applied line after the click, so nothing was applied')
+    } else {
+      Beat ('  ATTRIBUTION: card ' + $n + ' the card title could not be read, so the applied id [' + $skinId + '] cannot be matched to it')
+    }
     if ($skinId) { foreach ($l in (Skin-Css $jar $skinId $OutDir)) { Beat $l } }
     $applied[$n] = 1
     $rec = [ordered]@{
-      card = $n; skin_id = $skinId; applied_line = $idLine
+      card = $n; skin_id = $skinId; card_title = $title; attribution = $(if ($skinId -eq '' ) { 'nothing applied' } elseif ($expect -ne '' -and $skinId -eq $expect) { 'match' } elseif ($expect -ne '') { 'mismatch' } else { 'title not read' }); applied_line = $idLine
       click = [ordered]@{ x = $ax; y = $ay; inside_window = $inside; button = ("" + $btn.X + "," + $btn.Y + " " + $btn.W + "x" + $btn.H); scroll_percent = $pct }
-      before = [ordered]@{ nav = $navB; colours = $colB; digits = $digB; screenshot = ('theme-' + $n + '-before.png') }
-      after = [ordered]@{ nav = $navA; colours = $colA; digits = $digA; screenshot = ('theme-' + $n + '-after.png') }
+      before = [ordered]@{ nav = $navB; nav_side = (Nav-Side $navB $left $top $right $bottom); colours = $colB; digits = $digB; screenshot = ('theme-' + $n + '-before.png') }
+      after = [ordered]@{ nav = $navA; nav_side = (Nav-Side $navA $left $top $right $bottom); colours = $colA; digits = $digA; screenshot = ('theme-' + $n + '-after.png') }
       card_lines = @($cardLines | ForEach-Object { $_.Name })
       log_lines = $lines
     }
