@@ -318,7 +318,7 @@ function NewText($win, [string[]]$before) {
 }
 
 
-$EN = 'What is two plus two?'
+$EN = 'What is 17 times 3?'
 $ArQ = -join (@(0x0625,0x064A,0x0647,0x20,0x0647,0x0648,0x20,0x0639,0x0627,0x0635,0x0645,0x0629,0x20,0x0645,0x0635,0x0631,0x061F) | ForEach-Object { [char]$_ })
 $ArA = -join (@(0x0627,0x0644,0x0642,0x0627,0x0647,0x0631,0x0629) | ForEach-Object { [char]$_ })
 $Verdicts = @()
@@ -555,6 +555,7 @@ if ($llama) {
   Beat ('    command line: ' + $cl)
   Beat ('    parent pid ' + $ppid + ', the AI is ' + $aiPid)
   Verdict 'B a llama-server process exists after the press' $true ($llama.ProcessName + ' pid ' + $llama.Id + ' after ' + $t + ' s')
+  Verdict 'timing from the press to the listener' $true ($t.ToString() + ' s')
   Verdict 'B its parent is the AI process' ($ppid -eq $aiPid) ('parent ' + $ppid + ' vs AI ' + $aiPid)
   Verdict 'B its command line names the -00001-of-00002.gguf shard' ($cl -match 'qwen2\.5-7b-instruct-q6_k-00001-of-00002\.gguf') ($cl)
   Verdict 'B its command line binds 127.0.0.1' ($cl -match '--host\s+127\.0\.0\.1') ($cl)
@@ -614,7 +615,8 @@ Capture 'eng-3-english'
 Beat ('  english reply: [' + $reply1 + ']')
 Verdict 'E a reply came back to the English question' ([bool]$reply1) $(if ($reply1) { $reply1 } else { 'nothing in 300 s' })
 Verdict 'E the reply is not a status sentence' ([bool]($reply1 -and ($statusLines -notcontains $reply1.Trim()))) ('status sentences: ' + ($statusLines -join ' | '))
-Verdict 'E the reply answers the question' ([bool]($reply1 -match '(?i)four|\b4\b')) $reply1
+Verdict 'E the reply answers the question' ([bool]($reply1 -match '(?i)\b51\b')) $reply1
+Verdict 'timing from Enter to the English reply' ([bool]$reply1) ($t.ToString() + ' s, or nothing in 300 s')
 $answerLine = @($lines | Where-Object { $_ -match '(?i)answered|answer from|model .* answered|reply' } | Select-Object -Last 3)
 foreach ($l in $answerLine) { Beat ('    answer line: ' + $l) }
 Verdict 'E a log line names what answered' ($answerLine.Count -gt 0) ($answerLine.Count.ToString() + ' line(s)')
