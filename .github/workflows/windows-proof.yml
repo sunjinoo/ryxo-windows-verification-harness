@@ -38,16 +38,6 @@ on:
         required: false
         type: string
         default: ''
-      ai_url:
-        description: 'URL of the RYXO AI zip, for the fallback job'
-        required: false
-        type: string
-        default: ''
-      ai_sha256:
-        description: 'SHA-256 the RYXO AI zip must match'
-        required: false
-        type: string
-        default: ''
       edition:
         description: 'edition to install and test: lite, max or infinity'
         required: false
@@ -1047,7 +1037,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 90
         run: |
-          ./ci/windows/fallback-proof.ps1 -DeskUrl '${{ inputs.package_url }}' -DeskSha '${{ inputs.package_sha256 }}' -AiUrl '${{ inputs.ai_url }}' -AiSha '${{ inputs.ai_sha256 }}' -Question '${{ inputs.aiask }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+          ./ci/windows/fallback-proof.ps1 -DeskUrl '${{ inputs.package_url }}' -DeskSha '${{ inputs.package_sha256 }}' -AiUrl 'https://api.github.com/repos/sunjinoo/ryxo-ai-downloads/releases/assets/867735044' -AiSha 'f85f571d963959922a4a89035d5014a4332a23535e8c97e92f81b5d4a72267d9' -Question '${{ inputs.aiask }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
       - name: 'The fallback run must leave its own record, or this run is red'
         if: ${{ always() && inputs.job == 'fallback' }}
