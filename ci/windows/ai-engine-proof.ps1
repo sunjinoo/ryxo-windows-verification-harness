@@ -357,6 +357,20 @@ function CmdOf([int]$procId) {
 function ListenersOf([int]$procId) {
   return @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -eq $procId })
 }
+function Norm([string]$t) {
+  if (-not $t) { return '' }
+  $sb = New-Object System.Text.StringBuilder
+  foreach ($ch in $t.ToCharArray()) {
+    $c = [int][char]$ch
+    if ($c -ge 0x064B -and $c -le 0x0652) { continue }
+    if ($c -eq 0x0670 -or $c -eq 0x0640) { continue }
+    if ($c -eq 0x0623 -or $c -eq 0x0625 -or $c -eq 0x0622 -or $c -eq 0x0671) { $c = 0x0627 }
+    if ($c -eq 0x0649) { $c = 0x064A }
+    if ($c -eq 0x0629) { $c = 0x0647 }
+    [void]$sb.Append([char]$c)
+  }
+  return $sb.ToString()
+}
 function AiText($win) { return (@(Page-Text $win) -join ' || ') }
 function Controls($win) {
   $out = @()
@@ -618,7 +632,9 @@ while ($t -lt 300 -and -not $reply2) {
 Capture 'eng-4-arabic'
 Beat ('  arabic reply: [' + $reply2 + ']')
 Verdict 'E a reply came back to the Egyptian Arabic question' ([bool]$reply2) $(if ($reply2) { $reply2 } else { 'nothing in 300 s' })
-Verdict 'E the Arabic reply names Cairo' ([bool]($reply2 -match [regex]::Escape($ArA))) ('looked for [' + $ArA + ']')
+Verdict 'E the Arabic reply names Cairo' ([bool]((Norm $reply2).Contains((Norm $ArA)))) ('looked for [' + $ArA + '] in [' + $reply2 + '], compared after normalising alef, ta marbuta and diacritics')
+$hasArabic = [bool]($reply2 -match '[\u0600-\u06FF]')
+Verdict 'FINDING the answer to an Arabic question came back in Arabic' $hasArabic ('reply: [' + $reply2 + ']')
 
 Beat 'E8: the whole log this run added'
 foreach ($l in (LogFrom $logPath $logSkip)) { Beat ('    ai: ' + $l) }
