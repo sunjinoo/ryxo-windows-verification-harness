@@ -18,6 +18,33 @@ $Hb = Join-Path $OutDir 'heartbeat-fallback.txt'
 $Rec = Join-Path $OutDir 'fallback-record.txt'
 function Beat([string]$m) { $line = '[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m; Add-Content $Hb $line; Write-Host $line }
 function Rec([string]$m) { Add-Content $Rec $m }
+trap {
+  $e = $_.Exception
+  Beat ('HARNESS FAULT: ' + $e.GetType().FullName + ': ' + $e.Message)
+  Beat ('  at: ' + $_.InvocationInfo.PositionMessage)
+  Beat ('  stack: ' + ($_.ScriptStackTrace -replace "`r?`n", ' | '))
+  exit 1
+}
+function Get-Pkg([string]$urls, [string]$sha, [string]$dest) {
+  $reasons = @()
+  foreach ($u in ($urls -split ';')) {
+    $u = $u.Trim(); if (-not $u) { continue }
+    foreach ($hdr in @(@{}, @{ 'Accept' = 'application/octet-stream' })) {
+      try {
+        if ($hdr.Count) { Invoke-WebRequest -Uri $u -OutFile $dest -UseBasicParsing -TimeoutSec 1800 -Headers $hdr }
+        else { Invoke-WebRequest -Uri $u -OutFile $dest -UseBasicParsing -TimeoutSec 1800 }
+      } catch { $reasons += ($u + ' [' + ($hdr['Accept']) + '] threw: ' + $_.Exception.Message); continue }
+      $len = (Get-Item $dest).Length
+      $h = (Get-FileHash $dest -Algorithm SHA256).Hash.ToLower()
+      if ($h -eq ([string]$sha).Trim().ToLower()) { Beat ('  fetched ' + $len + ' bytes from ' + $u + ', sha256 matches'); return $true }
+      $reasons += ($u + ' [' + ($hdr['Accept']) + '] gave ' + $len + ' bytes, sha256 ' + $h)
+      if ($len -lt 1048576) { $head = ''; try { $head = (Get-Content $dest -TotalCount 1 -ErrorAction SilentlyContinue) } catch { }; if ($head) { $reasons += ('  first line of that body: ' + $head.Substring(0, [Math]::Min(200, $head.Length))) } }
+    }
+  }
+  foreach ($r in $reasons) { Beat ('  AI download attempt: ' + $r) }
+  Beat 'HARNESS FAULT: no candidate URL gave the expected AI zip'
+  exit 1
+}
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName UIAutomationClient
@@ -227,9 +254,9 @@ function Page-Text($win) {
 }
 
 Beat ('F0: the Desktop-to-AI fallback, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
-Invoke-WebRequest -Uri $DeskUrl -OutFile (Join-Path $env:RUNNER_TEMP 'desk.zip') -UseBasicParsing -TimeoutSec 1800
-Invoke-WebRequest -Uri $AiUrl -OutFile (Join-Path $env:RUNNER_TEMP 'ai.zip') -UseBasicParsing -TimeoutSec 1800
 $dz = Join-Path $env:RUNNER_TEMP 'desk.zip'; $az = Join-Path $env:RUNNER_TEMP 'ai.zip'
+Get-Pkg $DeskUrl $DeskSha $dz | Out-Null
+Get-Pkg $AiUrl $AiSha $az | Out-Null
 Beat ('  desktop zip: ' + (Get-Item $dz).Length + ' bytes, sha256 ' + (Get-FileHash $dz -Algorithm SHA256).Hash.ToLower() + ', matches: ' + ((Get-FileHash $dz -Algorithm SHA256).Hash.ToLower() -eq ([string]$DeskSha).Trim().ToLower()))
 Beat ('  ai zip: ' + (Get-Item $az).Length + ' bytes, sha256 ' + (Get-FileHash $az -Algorithm SHA256).Hash.ToLower() + ', matches: ' + ((Get-FileHash $az -Algorithm SHA256).Hash.ToLower() -eq ([string]$AiSha).Trim().ToLower()))
 $droot = Join-Path $env:RUNNER_TEMP 'desk'; if (Test-Path $droot) { Remove-Item $droot -Recurse -Force }

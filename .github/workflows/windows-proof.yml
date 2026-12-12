@@ -1037,7 +1037,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 90
         run: |
-          ./ci/windows/fallback-proof.ps1 -DeskUrl '${{ inputs.package_url }}' -DeskSha '${{ inputs.package_sha256 }}' -AiUrl 'https://api.github.com/repos/sunjinoo/ryxo-ai-downloads/releases/assets/867735044' -AiSha 'f85f571d963959922a4a89035d5014a4332a23535e8c97e92f81b5d4a72267d9' -Question '${{ inputs.aiask }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+          ./ci/windows/fallback-proof.ps1 -DeskUrl '${{ inputs.package_url }}' -DeskSha '${{ inputs.package_sha256 }}' -AiUrl 'https://github.com/sunjinoo/ryxo-ai-downloads/releases/download/ai-2026-12-11.11/ryxo-ai-infinity-windows-x64.zip;https://api.github.com/repos/sunjinoo/ryxo-ai-downloads/releases/assets/867735044' -AiSha 'f85f571d963959922a4a89035d5014a4332a23535e8c97e92f81b5d4a72267d9' -Question '${{ inputs.aiask }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
       - name: 'The fallback run must leave its own record, or this run is red'
         if: ${{ always() && inputs.job == 'fallback' }}
