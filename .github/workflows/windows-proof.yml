@@ -120,7 +120,7 @@ on:
         description: 'layer, marked, arabic, rtl, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, deskcapture, desktheme, desktheme43, desktheme44, desktheme46, deskcap, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, rtl, langswitch, frame, setupmatrix, record, maxrecord, themekeys, signintray, replace, published, publishedlinux, publishedreplace, doclines, publishedai, modelload, linkjoin, aifeatures, layouts, airv, aistart, forge, forge2, swap, recut, feat, feat2, streaks, streaks2, wallapply, trust, parse]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, deskcapture, desktheme, desktheme43, desktheme44, desktheme46, deskcap, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, rtl, langswitch, frame, setupmatrix, record, maxrecord, themekeys, signintray, replace, published, publishedlinux, publishedreplace, doclines, publishedai, modelload, linkjoin, aifeatures, layouts, airv, aistart, forge, forge2, swap, recut, feat, feat2, streaks, streaks2, wallapply, studios, trust, parse]
         default: layer
 
 permissions:
@@ -138,7 +138,7 @@ jobs:
         shell: pwsh
         run: |
           $bad = 0
-          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/guest-windows-restart-proof.ps1', './ci/windows/guest-devm-vm-restart-proof.ps1', './ci/windows/rail-scroll-proof.ps1', './ci/windows/temp-removal-check.ps1', './ci/windows/rail-sweep-proof.ps1', './ci/windows/skin-library-proof.ps1', './ci/windows/theme-keyboard-contrast.ps1', './ci/windows/page-capture-proof.ps1', './ci/windows/skin-image-proof.ps1', './ci/windows/theme-detail-probe.ps1', './ci/windows/theme-detail-probe2.ps1', './ci/windows/theme-detail-proof.ps1', './ci/windows/theme-click-path-proof.ps1', './ci/windows/window-early-close-proof.ps1', './ci/windows/desk-capture-set.ps1', './ci/windows/signin-tray-proof.ps1', './ci/windows/install-replace-proof.ps1', './ci/windows/check-artifacts.ps1', './ci/windows/published-build-proof.ps1', './ci/windows/published-replace-proof.ps1', './ci/windows/published-ai-proof.ps1', './ci/windows/model-load-proof.ps1', './ci/windows/link-join-proof.ps1', './ci/windows/ai-features-proof.ps1', './ci/windows/edition-forge-proof.ps1', './ci/windows/jar-forge-proof.ps1', './ci/windows/jar-swap-proof.ps1', './ci/windows/jar-recut-proof.ps1', './ci/windows/jar-swap-features-proof.ps1', './ci/windows/jar-swap-features2-proof.ps1', './ci/windows/theme-streaks-proof.ps1', './ci/windows/theme-streaks2-proof.ps1', './ci/windows/wallpaper-apply-proof.ps1', './ci/windows/rtl-capture-proof.ps1', './ci/windows/lang-switch-proof.ps1', './ci/windows/trust-chain-proof.ps1', './ci/windows/setup-matrix.ps1', './ci/windows/record-proof.ps1', './ci/windows/max-record-matrix.ps1')) {
+          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/guest-windows-restart-proof.ps1', './ci/windows/guest-devm-vm-restart-proof.ps1', './ci/windows/rail-scroll-proof.ps1', './ci/windows/temp-removal-check.ps1', './ci/windows/rail-sweep-proof.ps1', './ci/windows/skin-library-proof.ps1', './ci/windows/theme-keyboard-contrast.ps1', './ci/windows/page-capture-proof.ps1', './ci/windows/skin-image-proof.ps1', './ci/windows/theme-detail-probe.ps1', './ci/windows/theme-detail-probe2.ps1', './ci/windows/theme-detail-proof.ps1', './ci/windows/theme-click-path-proof.ps1', './ci/windows/window-early-close-proof.ps1', './ci/windows/desk-capture-set.ps1', './ci/windows/signin-tray-proof.ps1', './ci/windows/install-replace-proof.ps1', './ci/windows/check-artifacts.ps1', './ci/windows/published-build-proof.ps1', './ci/windows/published-replace-proof.ps1', './ci/windows/published-ai-proof.ps1', './ci/windows/model-load-proof.ps1', './ci/windows/link-join-proof.ps1', './ci/windows/ai-features-proof.ps1', './ci/windows/edition-forge-proof.ps1', './ci/windows/jar-forge-proof.ps1', './ci/windows/jar-swap-proof.ps1', './ci/windows/jar-recut-proof.ps1', './ci/windows/jar-swap-features-proof.ps1', './ci/windows/jar-swap-features2-proof.ps1', './ci/windows/theme-streaks-proof.ps1', './ci/windows/theme-streaks2-proof.ps1', './ci/windows/wallpaper-apply-proof.ps1', './ci/windows/studio-hunt-proof.ps1', './ci/windows/rtl-capture-proof.ps1', './ci/windows/lang-switch-proof.ps1', './ci/windows/trust-chain-proof.ps1', './ci/windows/setup-matrix.ps1', './ci/windows/record-proof.ps1', './ci/windows/max-record-matrix.ps1')) {
             $errs = $null
             $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
             if ($errs) {
@@ -850,6 +850,21 @@ jobs:
         run: |
           $rec = Join-Path $env:RUNNER_TEMP 'shots/wallapply-record.txt'
           if (-not (Test-Path $rec)) { throw 'the apply run left no record, so nothing ran and this run proves nothing' }
+          Get-Content $rec
+
+      - name: 'Find the studios: press every button on Theme engine, Skins and Desktop, and read the view each opens'
+        if: ${{ inputs.job == 'studios' }}
+        shell: pwsh
+        timeout-minutes: 60
+        run: |
+          ./ci/windows/studio-hunt-proof.ps1 -Url '${{ inputs.package_url }}' -Sha256 '${{ inputs.package_sha256 }}' -Edition '${{ inputs.edition }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: 'The studio hunt must leave its own record, or this run is red'
+        if: ${{ always() && inputs.job == 'studios' }}
+        shell: pwsh
+        run: |
+          $rec = Join-Path $env:RUNNER_TEMP 'shots/studios-record.txt'
+          if (-not (Test-Path $rec)) { throw 'the studio hunt left no record, so nothing ran and this run proves nothing' }
           Get-Content $rec
 
       - name: 'Does this AI package open a window on Windows, and what does it say while it does'
