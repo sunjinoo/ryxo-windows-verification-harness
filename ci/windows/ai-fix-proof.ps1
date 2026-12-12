@@ -403,7 +403,7 @@ function UseEngine($win, [string]$modelPattern) {
     foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
       $n=''; $ty=''; $r=$null
       try { $n = $e.Current.Name } catch { }; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
-      if ($n -and ($ty -replace 'ControlType\.','') -eq 'Button' -and $n.Trim() -match '(?i)^use this engine$') {
+      if ($n -and ($ty -replace 'ControlType\.','') -eq 'Button' -and $n.Trim() -match '(?i)^use this engine') {
         $dy = [double]$r.Top - [double]$row.Top
         Beat ('    candidate [Use this engine] at ' + [int]$r.Left + ',' + [int]$r.Top + ', ' + [int]$dy + ' px below the row')
         if ($dy -ge 0 -and $dy -lt $bestDy) { $bestDy = $dy; $best = $e }
@@ -510,7 +510,7 @@ if ($mdlBtn) {
   Capture 'fix-5a-models-page'
   Beat ('  the Models page: ' + (AiText $aiWin))
   Rec ('models page: ' + (AiText $aiWin))
-  $used = UseEngine $aiWin '(?i)Qwen2\.5-7B-Instruct\s+Q6_K'
+  $used = UseEngine $aiWin '(?i)^Qwen2\.5-7B-Instruct\s+Q6_K$'
   Beat ('  use this engine for Qwen2.5-7B-Instruct Q6_K: ' + $used)
   Start-Sleep -Seconds 20
   Beat ('  after the activation press: ' + (AiText $aiWin))
