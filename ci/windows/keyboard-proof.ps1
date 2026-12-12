@@ -246,6 +246,7 @@ foreach ($pg in @('Theme Engine', 'Skins', 'Desktop', 'Dashboard')) {
   if (-not $el) { Beat ('  no rail button [' + $pg + ']'); continue }
   Focus-Press $el ('rail ' + $pg) | Out-Null
   Beat ('  after ' + $pg + ' the header reads [' + (Header $w) + ']')
+  Rec ('rail ' + $pg + ' -> ' + (Header $w))
   Capture ('rail-' + ($pg -replace ' ', '-'))
 }
 
@@ -296,6 +297,7 @@ if ($dlg) {
 Start-Sleep -Seconds 4
 $regAfter = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name Wallpaper -ErrorAction SilentlyContinue).Wallpaper
 Beat ('  registry after: ' + $regAfter)
+Rec ('registry after ' + $regAfter)
 if ($regAfter -and (Test-Path $regAfter)) { $f = Get-Item $regAfter; $img = [System.Drawing.Image]::FromFile($f.FullName); Beat ('    ' + $f.FullName + ', ' + $f.Length + ' bytes, ' + $img.Width + 'x' + $img.Height + ' px, sha256 ' + (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()); $img.Dispose() }
 $p2 = $null
 foreach ($base in @((Join-Path $env:APPDATA 'Ryxo'), (Join-Path $env:LOCALAPPDATA 'Ryxo'))) { if (Test-Path $base) { $c = @(Get-ChildItem $base -Recurse -File -Filter 'ryxo.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending); if ($c.Count -gt 0) { $p2 = $c[0].FullName; break } } }
@@ -312,13 +314,43 @@ foreach ($pg in @('Skins', 'Desktop', 'Theme Engine')) {
   Focus-Press $el ('rail ' + $pg) | Out-Null
   $h = Header $w
   Beat ('  page ' + $pg + ' header [' + $h + ']')
-  if ($h -notmatch '(?i)' + ($pg -replace ' ', '')) { Beat ('  the title did not change to ' + $pg + ', so nothing on it is pressed'); continue }
-  foreach ($b in @('Layout', 'Customise', 'Studio', 'Visual Studio', 'Open studio', 'Edit layout')) {
+  $hn = ($h -replace '[^A-Za-z]', '').ToLower()
+  $pn = ($pg -replace '[^A-Za-z]', '').ToLower()
+  $aliases = @{ 'skins' = 'applicationskinlibrary'; 'desktop' = 'desktopcustomisation'; 'themeengine' = 'themeengine' }
+  $okTitle = ($hn -like ('*' + $pn + '*')) -or ($aliases.ContainsKey($pn) -and $hn -like ('*' + $aliases[$pn] + '*'))
+  if (-not $okTitle) { Beat ('  the title did not change to ' + $pg + ', so nothing on it is pressed'); continue }
+  $rail = @('Minimize','Maximize','Close','Dashboard','Theme Engine','Skins','Desktop','Window chrome','Files','Automation','Clipboard Center','Start X','Launcher','Profiles','Recovery & Backup','System Info','Settings','About','increment','decrement','Change theme')
+  $btnNames = @()
+  foreach ($e in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+    $n=''; $t=''; try { $n = $e.Current.Name } catch { }; try { $t = $e.Current.ControlType.ProgrammaticName } catch { }
+    if ($n -and ($t -replace 'ControlType\.', '') -match 'Button|MenuButton|ToggleButton|SplitButton|Hyperlink' -and $rail -notcontains $n.Trim()) { $btnNames += $n.Trim() }
+  }
+  $btnNames = @($btnNames | Sort-Object -Unique)
+  $studioish = @($btnNames | Where-Object { $_ -match '(?i)studio|editor|customise|layout|canvas|advanced|forge|workshop' })
+  $rest = @($btnNames | Where-Object { $_ -notmatch '(?i)studio|editor|customise|layout|canvas|advanced|forge|workshop' })
+  $ordered = @($studioish) + @($rest)
+  Beat ('    ' + $btnNames.Count + ' non-rail controls on ' + $pg + '; pressing ' + [Math]::Min(18, $ordered.Count) + ' of them: ' + (($ordered | Select-Object -First 18) -join ' | '))
+  $k = 0
+  foreach ($b in $ordered) {
+    if ($k -ge 18) { break }
+    $k++
     $e2 = Find-El $w $b 'Button|MenuButton|ToggleButton|SplitButton|Hyperlink'
     if (-not $e2) { continue }
+    $hBefore = Header $w
     Focus-Press $e2 ('on ' + $pg + ': ' + $b) | Out-Null
-    Beat ('    after ' + $b + ' the header reads [' + (Header $w) + ']')
-    Capture ('studio-' + ($pg -replace ' ', '-') + '-' + ($b -replace ' ', '-'))
+    $hAfter = Header $w
+    Beat ('    pressed [' + $b + '] -> header [' + $hAfter + ']')
+    Rec ('press ' + $b + ' on ' + $pg + ' -> ' + $hAfter)
+    if ($hAfter -ne $hBefore) {
+      Capture ('view-' + ($pg -replace ' ', '-') + '-' + ($b -replace '[^A-Za-z0-9]', '-'))
+      foreach ($e3 in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $n3=''; try { $n3 = $e3.Current.Name } catch { }
+        if ($n3 -and $n3 -match '(?i)canvas|snap|layer|undo|redo|save layout|studio') { Beat ('      view control: ' + $n3) }
+      }
+      # go back to the page and carry on
+      Focus-Press (Find-El $w $pg 'Button') ('rail ' + $pg) | Out-Null
+      Start-Sleep -Seconds 1
+    }
   }
 }
 foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^java' })) { try { $pp.Kill() } catch { } }
