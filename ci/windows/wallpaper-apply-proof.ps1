@@ -134,7 +134,7 @@ function Win-Of([int]$procId) {
   foreach ($w in $all) {
     try { $n = $w.Current.Name; $r = $w.Current.BoundingRectangle } catch { continue }
     $area = [double]$r.Width * [double]$r.Height
-    if ($area -gt $bestArea -and $n -match '(?i)^ryxo') { $best = $w; $bestArea = $area }
+    if ($area -gt $bestArea -and $n -match '(?i)^ryxo\s*-\s') { $best = $w; $bestArea = $area }
   }
   if ($best) { return $best }
   return $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $c)
