@@ -431,6 +431,26 @@ function AskComposer($win, [string]$q, [string]$tag) {
   return $true
 }
 
+function Ask2($win, $c, [string]$q, [string]$tag) {
+  if (-not $c) { Beat ('  ' + $tag + ': no composer to click'); return $false }
+  [DS]::Click([int]($c.X + ($c.W / 2)), [int]($c.Y + ($c.H / 2)))
+  Start-Sleep -Milliseconds 600
+  [System.Windows.Forms.SendKeys]::SendWait($q)
+  Start-Sleep -Milliseconds 900
+  [KB6]::Enter()
+  Start-Sleep -Seconds 2
+  Beat ('  ' + $tag + ': clicked the composer at ' + [int]$c.X + ',' + [int]$c.Y + ', typed [' + $q + '] with real keys and pressed Enter')
+  return $true
+}
+function Echoed($win, [string]$q, [int]$seconds) {
+  $t = 0
+  while ($t -lt $seconds) {
+    Start-Sleep -Seconds 2; $t += 2
+    if (@(Page-Text $win) -contains $q) { return $true }
+  }
+  return $false
+}
+
 Beat ('E0: does the engine run, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
 $az = Join-Path $env:RUNNER_TEMP 'aifix.zip'
 Get-Asset $AiAsset $AiSha $az | Out-Null
@@ -547,7 +567,7 @@ if ($portFromLog) {
 Verdict 'C a TCP connect to 127.0.0.1:port succeeds' $tcp ('port ' + $portFromLog)
 
 Beat 'E6: D - the engine''s own words'
-$load = @($lines | Where-Object { $_ -match '(?i)load_model|loading model|server is listening|listening on|model loaded' })
+$load = @($lines | Where-Object { $_ -match '(?i)load_model|loading model|server is listening|listening on|model loaded|is loaded and answering' })
 $errs = @($lines | Where-Object { $_ -match '(?i)error loading model|invalid split file name|failed to load model|exiting due to model loading error' })
 foreach ($l in ($load | Select-Object -First 6)) { Beat ('    load: ' + $l) }
 foreach ($l in ($errs | Select-Object -First 6)) { Beat ('    error: ' + $l) }
@@ -560,7 +580,11 @@ foreach ($s in $statusLines) { Beat ('  status sentence seen: [' + $s + ']') }
 Start-Sleep -Seconds 5
 [DS]::Focus($aiWin.Current.NativeWindowHandle) | Out-Null
 $b1 = @(Page-Text $aiWin)
-AskComposer $aiWin $EN 'english' | Out-Null
+$comp1 = Composer $aiWin
+Ask2 $aiWin $comp1 $EN 'english' | Out-Null
+$echo1 = Echoed $aiWin $EN 20
+if (-not $echo1) { $sb = Find-Like $aiWin '(?i)^send$' 'Button'; if ($sb) { try { $sb.SetFocus() } catch { }; [KB6]::Space(); Start-Sleep -Seconds 3; $echo1 = Echoed $aiWin $EN 10 } }
+Verdict 'the English question reached the transcript' $echo1 ('question text on the page: ' + $echo1)
 $reply1 = ''; $t = 0
 while ($t -lt 300 -and -not $reply1) {
   Start-Sleep -Seconds 10; $t += 10
@@ -578,7 +602,11 @@ $answerLine = @($lines | Where-Object { $_ -match '(?i)answered|answer from|mode
 foreach ($l in $answerLine) { Beat ('    answer line: ' + $l) }
 Verdict 'E a log line names what answered' ($answerLine.Count -gt 0) ($answerLine.Count.ToString() + ' line(s)')
 $b2 = @(Page-Text $aiWin)
-AskComposer $aiWin $ArQ 'arabic' | Out-Null
+$comp2 = Composer $aiWin
+Ask2 $aiWin $comp2 $ArQ 'arabic' | Out-Null
+$echo2 = Echoed $aiWin $ArQ 20
+if (-not $echo2) { $sb2 = Find-Like $aiWin '(?i)^send$' 'Button'; if ($sb2) { try { $sb2.SetFocus() } catch { }; [KB6]::Space(); Start-Sleep -Seconds 3; $echo2 = Echoed $aiWin $ArQ 10 } }
+Verdict 'the Arabic question reached the transcript' $echo2 ('question text on the page: ' + $echo2)
 $reply2 = ''; $t = 0
 while ($t -lt 300 -and -not $reply2) {
   Start-Sleep -Seconds 10; $t += 10
