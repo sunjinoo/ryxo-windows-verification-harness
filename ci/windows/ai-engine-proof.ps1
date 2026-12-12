@@ -597,8 +597,14 @@ $statusLines = @($lines | Where-Object { $_ -match '(?i)status line' } | ForEach
 foreach ($s in $statusLines) { Beat ('  status sentence seen: [' + $s + ']') }
 Start-Sleep -Seconds 5
 [DS]::Focus($aiWin.Current.NativeWindowHandle) | Out-Null
-$b1 = @(Page-Text $aiWin)
+Beat '  back to the chat page before asking'
+$chatBtn = Find-Like $aiWin '(?i)^chat$' 'Button'
+if ($chatBtn) { Press1 $aiWin $chatBtn 'Chat' | Out-Null; Start-Sleep -Seconds 4 }
 $comp1 = Composer $aiWin
+if (-not $comp1) { $nc = Find-Like $aiWin '(?i)^\+ new conversation$' 'Button'; if ($nc) { Press1 $aiWin $nc 'New conversation' | Out-Null; Start-Sleep -Seconds 4; $comp1 = Composer $aiWin } }
+Beat ('  composer on the chat page: ' + $(if ($comp1) { 'at ' + [int]$comp1.X + ',' + [int]$comp1.Y + ' ' + [int]$comp1.W + 'x' + [int]$comp1.H } else { 'none' }))
+Verdict 'the chat page offers a composer' ([bool]$comp1) $(if ($comp1) { 'at ' + [int]$comp1.X + ',' + [int]$comp1.Y } else { 'none' })
+$b1 = @(Page-Text $aiWin)
 Ask2 $aiWin $comp1 $EN 'english' | Out-Null
 $echo1 = Echoed $aiWin $EN 20
 if (-not $echo1) { $sb = Find-Like $aiWin '(?i)^send$' 'Button'; if ($sb) { try { $sb.SetFocus() } catch { }; [KB6]::Space(); Start-Sleep -Seconds 3; $echo1 = Echoed $aiWin $EN 10 } }
