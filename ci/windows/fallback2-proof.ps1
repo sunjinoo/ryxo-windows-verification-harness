@@ -394,7 +394,7 @@ while ($step -lt 30) {
   $ctl = @(Controls $aiWin)
   Beat ('  controls (' + $ctl.Count + '): ' + ($ctl -join ' | '))
   $target = $null; $want = ''
-  foreach ($w in @('Get started','Continue','Next','I agree','Agree','Accept','Install','Download','Start','Choose','Select','Finish','Done','Begin','Allow','Save and continue')) {
+  foreach ($w in @('Get started','Continue','Next','I agree','Agree','Accept','Install','Download','Start chatting','Choose','Select','Finish','Done','Begin','Allow','Save and continue')) {
     $cand = Find-Like $aiWin ('(?i)^' + [regex]::Escape($w) + '$') 'Button'
     if ($cand) { $target = $cand; $want = $w; break }
   }
@@ -407,7 +407,21 @@ while ($step -lt 30) {
 Beat ('  setup ended on screen ' + $step + ': ' + ((Page-Text $aiWin) -join ' || '))
 Rec ('setup ended: ' + $stuck + ' | ' + ((Page-Text $aiWin) -join ' || '))
 Capture 'setup-final'
-AiLogLines '(?i)model|link|desktop|listen|port|server|ready|protocol' 200
+Beat '  pressing Start chatting, if it is still there'
+$sc = Find-Like $aiWin '(?i)^start chatting$' 'Button'
+if ($sc) { Press1 $aiWin $sc 'Start chatting' | Out-Null; Start-Sleep -Seconds 25 } else { Beat '  no Start chatting button' }
+[DS]::Focus($aiWin.Current.NativeWindowHandle) | Out-Null
+Start-Sleep -Seconds 2
+Capture 'ai-after-start-chatting'
+Beat ('  the AI page now: ' + ((Page-Text $aiWin) -join ' || '))
+Rec ('ai page after start chatting: ' + ((Page-Text $aiWin) -join ' || '))
+Beat ('  AI process: pid ' + $aiPid + ', alive: ' + [bool](Get-Process -Id $aiPid -ErrorAction SilentlyContinue))
+$lis = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -eq $aiPid })
+Beat ('  listening sockets owned by the AI pid (' + $lis.Count + '): ' + (($lis | ForEach-Object { $_.LocalAddress + ':' + $_.LocalPort }) -join ', '))
+Rec ('ai listeners: ' + (($lis | ForEach-Object { $_.LocalAddress + ':' + $_.LocalPort }) -join ', '))
+Beat '  all listening loopback ports on this machine:'
+foreach ($c in @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -match '127.0.0.1|0.0.0.0|::' })) { $pn = ''; try { $pn = (Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue).ProcessName } catch { }; Beat ('    ' + $c.LocalAddress + ':' + $c.LocalPort + ' pid ' + $c.OwningProcess + ' ' + $pn) }
+AiLogLines '(?i)model|link|desktop|listen|port|server|ready|protocol|socket|http|active' 250
 LinkFile 'after setup'
 
 Beat 'G2: Desktop, and Connect to RYXO AI'
