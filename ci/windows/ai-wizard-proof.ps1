@@ -1,7 +1,10 @@
 <#
-RYXO AI's own first-run setup, on a clean Windows machine: start the AI app, work whatever
-its setup screens ask for, record each screen's own text and a screenshot, and stop at the
-first screen that offers no way forward. Nothing is called a pass because a window opened.
+RYXO AI's own setup, audited on a clean machine, for three questions:
+  1 what version the app says it is, and whether 11.11 appears anywhere in it
+  2 whether the link file's empty "edition" is ever filled in
+  3 whether the optional image component downloads with its box left empty
+Nothing is ticked, nothing is changed: screen 3 is read from the pixels and the automation
+state before Install is pressed once.
 #>
 param(
   [string]$AiUrl = '', [string]$AiSha = '',
@@ -318,16 +321,42 @@ function Press1($win, $el, [string]$label) {
   Beat ('  pressed ' + $label + ' once')
   return $true
 }
-function Controls($win) {
-  $out = @()
+function Checks($win) {
   foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-    $n=''; $ty=''; try { $n = $e.Current.Name } catch { }; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }
-    if ($n -and ($ty -replace 'ControlType\.','') -match 'Button|RadioButton|CheckBox|ComboBox|ListItem|Hyperlink') { $out += (($ty -replace 'ControlType\.','') + ' [' + $n.Trim() + ']') }
+    $ty=''; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }
+    if (($ty -replace 'ControlType\.','') -eq 'CheckBox') {
+      $n=''; $r=$null; $st='no TogglePattern'
+      try { $n = $e.Current.Name } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+      try { $tp = $e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); $st = $tp.Current.ToggleState } catch { }
+      Beat ('  checkbox [' + $n + '] state: ' + $st + ' at ' + [int]$r.Left + ',' + [int]$r.Top + ' ' + [int]$r.Width + 'x' + [int]$r.Height)
+      Rec ('checkbox [' + $n + '] state: ' + $st)
+    }
   }
-  return $out
+}
+function AiText($win) { return (@(Page-Text $win) -join ' || ') }
+function LinkFileDump([string]$tag) {
+  foreach ($p in @((Join-Path $env:APPDATA 'RYXO AI\ryxo-link.json'), (Join-Path $env:APPDATA 'Ryxo\ryxo-link.json'))) {
+    if (Test-Path $p) {
+      Beat ('  ' + $tag + ' ' + $p + ':')
+      $raw = ''
+      try { $raw = (Get-Content $p -Raw -ErrorAction SilentlyContinue) } catch { }
+      foreach ($line in ($raw -split "`n")) { Beat ('    | ' + $line.TrimEnd()) }
+      Rec ($tag + ' ' + $p + ': ' + ($raw -replace "`r?`n", ' '))
+    } else { Beat ('  ' + $tag + ' no file at ' + $p) }
+  }
+}
+function BigFiles([string]$tag) {
+  $base = Join-Path $env:APPDATA 'RYXO AI'
+  if (-not (Test-Path $base)) { Beat ('  ' + $tag + ' no ' + $base); return }
+  $all = @(Get-ChildItem $base -Recurse -File -ErrorAction SilentlyContinue | Sort-Object Length -Descending | Select-Object -First 15)
+  Beat ('  ' + $tag + ' largest files under ' + $base + ':')
+  foreach ($f in $all) { Beat ('    ' + [math]::Round($f.Length / 1MB, 1) + ' MB  ' + $f.FullName) }
+  foreach ($pat in @('*sd15*', '*sd-*', '*image*', '*gguf*')) {
+    foreach ($f in @(Get-ChildItem $base -Recurse -File -Filter $pat -ErrorAction SilentlyContinue | Select-Object -First 8)) { Beat ('    match ' + $pat + ': ' + [math]::Round($f.Length / 1MB, 1) + ' MB ' + $f.FullName) }
+  }
 }
 
-Beat ('W0: RYXO AI first-run setup, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
+Beat ('A0: RYXO AI setup audit, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
 $az = Join-Path $env:RUNNER_TEMP 'ai.zip'
 Get-Pkg $AiUrl $AiSha $az | Out-Null
 $aiRoot = 'C:\ryxo-ai'
@@ -335,6 +364,11 @@ if (Test-Path $aiRoot) { Remove-Item $aiRoot -Recurse -Force }
 Expand-Archive -Path $az -DestinationPath $aiRoot -Force
 $aiBat = @(Get-ChildItem $aiRoot -Recurse -File -Filter 'ryxo-ai.bat' -ErrorAction SilentlyContinue | Select-Object -First 1)
 Beat ('  launcher: ' + $aiBat[0].FullName)
+Beat '  the package files that carry a version string:'
+foreach ($f in @(Get-ChildItem $aiRoot -Recurse -File -Include '*.json','*.txt','*.properties','*.bat','*.cmd','*.md','*.yaml','*.yml' -ErrorAction SilentlyContinue | Select-Object -First 40)) {
+  $hit = @(Select-String -Path $f.FullName -Pattern '11\.11','version','1\.0\.0' -SimpleMatch -ErrorAction SilentlyContinue | Select-Object -First 3)
+  if ($hit.Count -gt 0) { foreach ($h in $hit) { Beat ('    ' + $f.FullName + ':' + $h.LineNumber + ' ' + $h.Line.Trim().Substring(0, [Math]::Min(160, $h.Line.Trim().Length))) } }
+}
 Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $aiBat[0].FullName + '"')) -WorkingDirectory $aiBat[0].DirectoryName | Out-Null
 $aiWin = $null; $aiPid = 0; $t = 0
 while ($t -lt 240 -and -not $aiWin) {
@@ -344,36 +378,52 @@ while ($t -lt 240 -and -not $aiWin) {
     if ($x) { $aiWin = $x; $aiPid = $pp.Id; Beat ('  AI window after ' + $t + ' s: [' + $x.Current.Name + '], pid ' + $pp.Id); break }
   }
 }
-if (-not $aiWin) { Beat '  no AI window within 240 s'; Rec 'no ai window'; exit 1 }
+if (-not $aiWin) { Beat '  no AI window'; Rec 'no ai window'; exit 1 }
 [DS]::ShowWindow($aiWin.Current.NativeWindowHandle, 3) | Out-Null
 Start-Sleep -Seconds 2
 [DS]::Focus($aiWin.Current.NativeWindowHandle) | Out-Null
 Start-Sleep -Seconds 1
-$prev = ''
-$step = 0
-while ($step -lt 30) {
-  $step++
-  $now = (@(Page-Text $aiWin) -join ' || ')
-  if ($now -ne $prev) { Beat ('W' + $step + ' page: ' + $now); Rec ('W' + $step + ' page: ' + $now) }
-  $prev = $now
-  Capture ('wiz-' + $step)
-  $ctl = @(Controls $aiWin)
-  Beat ('  controls (' + $ctl.Count + '): ' + ($ctl -join ' | '))
-  $target = $null; $want = ''
-  foreach ($w in @('Get started','Continue','Next','I agree','Agree','Accept','Install','Download','Start','Choose','Select','Finish','Done','Begin','Allow','Save and continue')) {
-    $cand = Find-Like $aiWin ('(?i)^' + [regex]::Escape($w) + '$') 'Button'
-    if ($cand) { $target = $cand; $want = $w; break }
-  }
-  if (-not $target) { Beat '  no forward button on this screen, stopping here'; break }
-  Press1 $aiWin $target $want | Out-Null
-  Start-Sleep -Seconds 8
-  $after = (@(Page-Text $aiWin) -join ' || ')
-  if ($after -match '(?i)download|installing|preparing|%|mb of|verifying') { Beat ('  work in progress: ' + $after); Start-Sleep -Seconds 90 }
+Capture 'audit-1-welcome'
+Beat ('  window title: [' + $aiWin.Current.Name + ']')
+Beat ('  screen 1: ' + (AiText $aiWin))
+Press1 $aiWin (Find-Like $aiWin '(?i)^get started$' 'Button') 'Get started' | Out-Null
+Start-Sleep -Seconds 10
+Capture 'audit-2-edition'
+Beat ('  screen 2: ' + (AiText $aiWin))
+Press1 $aiWin (Find-Like $aiWin '(?i)^next$' 'Button') 'Next' | Out-Null
+Start-Sleep -Seconds 10
+Capture 'audit-3-components-before'
+Beat ('  screen 3 before touching anything: ' + (AiText $aiWin))
+Beat '  the checkboxes on screen 3, read from the automation tree, not the pixels:'
+Checks $aiWin
+LinkFileDump 'before install'
+Beat '  pressing Install once, and not again'
+$ok = Press1 $aiWin (Find-Like $aiWin '(?i)^install$' 'Button') 'Install' | Out-Null
+if (-not $ok) { Beat '  no Install button'; Rec 'no install button'; exit 1 }
+$prevT = ''; $t = 0; $done = $false
+while ($t -lt 1800 -and -not $done) {
+  Start-Sleep -Seconds 30; $t += 30
+  $now = AiText $aiWin
+  if ($now -ne $prevT) { Beat ('  at ' + $t + ' s: ' + $now); Rec ('at ' + $t + ' s: ' + $now); $prevT = $now }
+  if ($now -match '(?i)is ready|start chatting|14 installed|installed, .* failed') { $done = $true }
 }
-Beat ('  final page: ' + ((Page-Text $aiWin) -join ' || '))
-Rec ('final: ' + ((Page-Text $aiWin) -join ' || '))
-Capture 'wizard-final'
+Capture 'audit-4-installed'
+Beat ('  after the install: ' + (AiText $aiWin))
+Rec ('after install: ' + (AiText $aiWin))
+BigFiles 'after install'
+LinkFileDump 'after install'
+Beat '  the AI log lines about components and the image model:'
 $ailog = @(Get-ChildItem (Join-Path $env:APPDATA 'RYXO AI') -Recurse -File -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
-if ($ailog.Count -gt 0) { foreach ($l in @(Get-Content $ailog[0].FullName -ErrorAction SilentlyContinue | Select-Object -Last 80)) { Beat ('  ai: ' + $l) } } else { Beat '  no AI log' }
-Rec ('screens walked: ' + $step)
+if ($ailog.Count -gt 0) {
+  Beat ('  AI log: ' + $ailog[0].FullName)
+  foreach ($l in @(Get-Content $ailog[0].FullName -ErrorAction SilentlyContinue | Select-Object -Last 400)) { if ($l -match '(?i)image|sd15|sd-|component|installed|declined|optional|encrypt|version|edition') { Beat ('    ai: ' + $l) } }
+}
+Beat '  About and the version the app shows for itself:'
+$about = Find-Like $aiWin '(?i)^about$' 'Button'
+if ($about) { Press1 $aiWin $about 'About' | Out-Null; Start-Sleep -Seconds 4; Capture 'audit-5-about'; Beat ('  about page: ' + (AiText $aiWin)); Rec ('about: ' + (AiText $aiWin)) } else { Beat '  no About button in the AI window'; Rec 'no about button' }
+$setupBtn = Find-Like $aiWin '(?i)^setup$' 'Button'
+if ($setupBtn) { Press1 $aiWin $setupBtn 'Setup' | Out-Null; Start-Sleep -Seconds 4; Capture 'audit-6-setup'; Beat ('  setup page: ' + (AiText $aiWin)); Rec ('setup: ' + (AiText $aiWin)) }
+Beat ('  window title at the end: [' + $aiWin.Current.Name + ']')
+Rec ('window title: ' + $aiWin.Current.Name)
+foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^java' })) { try { $pp.Kill() } catch { } }
 Beat 'done'
