@@ -292,7 +292,12 @@ function Ask($win, [string]$q, [string]$tag) {
   Beat ('  ' + $tag + ': the field holds [' + $v + ']')
   $send = Find-Like $win '(?i)^send$' 'Button'
   if (-not $send) { $send = Find-Like $win '(?i)^(ask|send message|ask the assistant)$' 'Button' }
-  if ($send) { Press $win $send ($tag + ' send') | Out-Null } else { Beat ('  ' + $tag + ': there is no Send button on the page'); return $false }
+  if ($send) {
+    try { $send.SetFocus() } catch { }
+    Start-Sleep -Milliseconds 300
+    [KB6]::Space(); Start-Sleep -Seconds 2
+    Beat ('  ' + $tag + ': pressed Send once')
+  } else { Beat ('  ' + $tag + ': there is no Send button on the page'); return $false }
   return $true
 }
 function NewText($win, [string[]]$before) {
@@ -338,7 +343,8 @@ $before = @(Page-Text $w)
 Rec ('F1 page text: ' + ($before -join ' || '))
 Beat ('  the page before asking (' + $before.Count + ' text elements), first 40:')
 foreach ($x in ($before | Select-Object -First 40)) { Beat ('    ' + $x) }
-Beat ('  asking [' + $Question + '] with RYXO AI never started: ' + (Ask $w $Question 'fresh'))
+$asked1 = Ask $w $Question 'fresh'
+Beat ('  asking [' + $Question + '] with RYXO AI never started: ' + $asked1)
 $answer = $null; $t = 0; $hit = 0
 while ($t -lt 180 -and -not $hit) {
   Start-Sleep -Seconds 10; $t += 10
@@ -346,9 +352,17 @@ while ($t -lt 180 -and -not $hit) {
   if ($new.Count -gt 0 -and -not ($new.Count -eq 1 -and $new[0] -eq $Question)) { $hit = $t }
   Beat ('  at ' + $t + ' s: ' + $(if ($new.Count) { 'new text: ' + ($new -join ' || ') } else { 'no new text on the page' }))
 }
-if ($hit) { Start-Sleep -Seconds 20 }
-$new = @(NewText $w $before)
-$answer = ($new -join ' || ')
+if ($hit) {
+  $prev = ''
+  for ($k = 0; $k -lt 12; $k++) {
+    Start-Sleep -Seconds 10
+    $cur = (@(NewText $w $before) -join ' || ')
+    if ($cur -eq $prev -and $k -gt 2) { break }
+    $prev = $cur
+    Beat ('  settling at +' + ($k * 10) + ' s: [' + $cur + ']')
+  }
+}
+$answer = (@(NewText $w $before) -join ' || ')
 Beat ('  after ' + $hit + ' s, all new text on the page: [' + $answer + ']')
 Capture 'answer-fresh'
 Beat '  the log lines about the assistant and the engine (last 200 lines):'
@@ -413,7 +427,8 @@ Start-Sleep -Seconds 3
 Beat ('  back on the assistant page, header: [' + (Header $w) + ']')
 $before2 = @(Page-Text $w)
 Rec ('F4 assistant page text: ' + ($before2 -join ' || '))
-Beat ('  asking [' + $Question + '] with RYXO AI running: ' + (Ask $w $Question 'linked'))
+$asked2 = Ask $w $Question 'linked'
+Beat ('  asking [' + $Question + '] with RYXO AI running: ' + $asked2)
 $answer2 = $null; $t = 0; $hit2 = 0
 while ($t -lt 300 -and -not $hit2) {
   Start-Sleep -Seconds 15; $t += 15
@@ -421,7 +436,16 @@ while ($t -lt 300 -and -not $hit2) {
   if ($new2.Count -gt 0 -and -not ($new2.Count -eq 1 -and $new2[0] -eq $Question)) { $hit2 = $t }
   Beat ('  at ' + $t + ' s: ' + $(if ($new2.Count) { 'new text: ' + ($new2 -join ' || ') } else { 'no new text on the page' }))
 }
-if ($hit2) { Start-Sleep -Seconds 20 }
+if ($hit2) {
+  $prev = ''
+  for ($k = 0; $k -lt 12; $k++) {
+    Start-Sleep -Seconds 10
+    $cur = (@(NewText $w $before2) -join ' || ')
+    if ($cur -eq $prev -and $k -gt 2) { break }
+    $prev = $cur
+    Beat ('  settling at +' + ($k * 10) + ' s: [' + $cur + ']')
+  }
+}
 $answer2 = (@(NewText $w $before2) -join ' || ')
 Beat ('  after ' + $hit2 + ' s with AI running, all new text: [' + $answer2 + ']')
 Capture 'answer-linked'
@@ -438,7 +462,8 @@ Start-Sleep -Seconds 3
 Beat ('  page header: [' + (Header $w) + ']')
 $before3 = @(Page-Text $w)
 Rec ('F5 assistant page text: ' + ($before3 -join ' || '))
-Beat ('  asking [' + $Question + '] after RYXO AI was killed: ' + (Ask $w $Question 'after close'))
+$asked3 = Ask $w $Question 'after close'
+Beat ('  asking [' + $Question + '] after RYXO AI was killed: ' + $asked3)
 $answer3 = $null; $t = 0; $hit3 = 0
 while ($t -lt 240 -and -not $hit3) {
   Start-Sleep -Seconds 15; $t += 15
@@ -446,7 +471,16 @@ while ($t -lt 240 -and -not $hit3) {
   if ($new3.Count -gt 0 -and -not ($new3.Count -eq 1 -and $new3[0] -eq $Question)) { $hit3 = $t }
   Beat ('  at ' + $t + ' s: ' + $(if ($new3.Count) { 'new text: ' + ($new3 -join ' || ') } else { 'no new text on the page' }))
 }
-if ($hit3) { Start-Sleep -Seconds 20 }
+if ($hit3) {
+  $prev = ''
+  for ($k = 0; $k -lt 12; $k++) {
+    Start-Sleep -Seconds 10
+    $cur = (@(NewText $w $before3) -join ' || ')
+    if ($cur -eq $prev -and $k -gt 2) { break }
+    $prev = $cur
+    Beat ('  settling at +' + ($k * 10) + ' s: [' + $cur + ']')
+  }
+}
 $answer3 = (@(NewText $w $before3) -join ' || ')
 Beat ('  after ' + $hit3 + ' s, all new text: [' + $answer3 + ']')
 Capture 'answer-after-close'
@@ -458,4 +492,7 @@ Start-Sleep -Seconds 3
 Capture 'settings-after-close'
 foreach ($x in (Page-Text $w | Where-Object { $_ -match '(?i)engine|ai|connect|link|disconnect|built' } | Select-Object -First 30)) { Beat ('    ' + $x) }
 foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^java' })) { try { $pp.Kill() } catch { } }
+Rec ('asked: fresh ' + $asked1 + ', linked ' + $asked2 + ', after close ' + $asked3)
+Beat ('  asked: fresh ' + $asked1 + ', linked ' + $asked2 + ', after close ' + $asked3)
+if (-not ($asked1 -and $asked2 -and $asked3)) { Beat 'HARNESS FAULT: at least one of the three questions was never put to the assistant, so this run says nothing about the fallback'; exit 1 }
 Beat 'done'
