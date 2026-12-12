@@ -253,10 +253,12 @@ function AppLog([string]$pattern, [int]$last) {
 }
 function Page-Text($win) {
   $t = @()
-  foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-    $n=''; $ty=''; try { $n = $e.Current.Name } catch { }; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }
-    if ($n -and ($ty -replace 'ControlType\.', '') -match 'Text|Edit|Document') { $t += $n.Trim() }
-  }
+  try {
+    foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $n=''; $ty=''; try { $n = $e.Current.Name } catch { }; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }
+      if ($n -and ($ty -replace 'ControlType\.', '') -match 'Text|Edit|Document') { $t += $n.Trim() }
+    }
+  } catch { Beat ('  the window stopped answering the automation tree: ' + $_.Exception.Message) }
   return $t
 }
 
@@ -398,14 +400,16 @@ Beat '  the checkboxes on screen 3, read from the automation tree, not the pixel
 Checks $aiWin
 LinkFileDump 'before install'
 Beat '  pressing Install once, and not again'
-$ok = Press1 $aiWin (Find-Like $aiWin '(?i)^install$' 'Button') 'Install' | Out-Null
-if (-not $ok) { Beat '  no Install button'; Rec 'no install button'; exit 1 }
-$prevT = ''; $t = 0; $done = $false
-while ($t -lt 1800 -and -not $done) {
+$installBtn = Find-Like $aiWin '(?i)^install$' 'Button'
+if (-not $installBtn) { Beat '  no Install button'; Rec 'no install button'; exit 1 }
+$ok = Press1 $aiWin $installBtn 'Install'
+if (-not $ok) { Beat '  the Install press did not take'; Rec 'install press did not take'; exit 1 }
+$prevT = ''; $t = 0; $quiet = 0; $done = $false
+while ($t -lt 2400 -and -not $done) {
   Start-Sleep -Seconds 30; $t += 30
   $now = AiText $aiWin
-  if ($now -ne $prevT) { Beat ('  at ' + $t + ' s: ' + $now); Rec ('at ' + $t + ' s: ' + $now); $prevT = $now }
-  if ($now -match '(?i)is ready|start chatting|14 installed|installed, .* failed') { $done = $true }
+  if ($now -ne $prevT) { Beat ('  at ' + $t + ' s: ' + $now); Rec ('at ' + $t + ' s: ' + $now); $prevT = $now; $quiet = 0 } else { $quiet++ }
+  if ($now -match '(?i)is ready|start chatting' -and $now -notmatch '(?i)gb of' -and $quiet -ge 2) { $done = $true }
 }
 Capture 'audit-4-installed'
 Beat ('  after the install: ' + (AiText $aiWin))
@@ -418,11 +422,14 @@ if ($ailog.Count -gt 0) {
   Beat ('  AI log: ' + $ailog[0].FullName)
   foreach ($l in @(Get-Content $ailog[0].FullName -ErrorAction SilentlyContinue | Select-Object -Last 400)) { if ($l -match '(?i)image|sd15|sd-|component|installed|declined|optional|encrypt|version|edition') { Beat ('    ai: ' + $l) } }
 }
+Beat '  pressing Start chatting, then reading About'
+$sc = Find-Like $aiWin '(?i)^start chatting$' 'Button'
+if ($sc) { Press1 $aiWin $sc 'Start chatting' | Out-Null; Start-Sleep -Seconds 30; [DS]::Focus($aiWin.Current.NativeWindowHandle) | Out-Null; Start-Sleep -Seconds 2; Capture 'audit-5-chatting'; Beat ('  after Start chatting: ' + (AiText $aiWin)); Rec ('after start chatting: ' + (AiText $aiWin)) } else { Beat '  no Start chatting button' }
 Beat '  About and the version the app shows for itself:'
 $about = Find-Like $aiWin '(?i)^about$' 'Button'
-if ($about) { Press1 $aiWin $about 'About' | Out-Null; Start-Sleep -Seconds 4; Capture 'audit-5-about'; Beat ('  about page: ' + (AiText $aiWin)); Rec ('about: ' + (AiText $aiWin)) } else { Beat '  no About button in the AI window'; Rec 'no about button' }
+if ($about) { Press1 $aiWin $about 'About' | Out-Null; Start-Sleep -Seconds 4; Capture 'audit-6-about'; Beat ('  about page: ' + (AiText $aiWin)); Rec ('about: ' + (AiText $aiWin)) } else { Beat '  no About button in the AI window'; Rec 'no about button' }
 $setupBtn = Find-Like $aiWin '(?i)^setup$' 'Button'
-if ($setupBtn) { Press1 $aiWin $setupBtn 'Setup' | Out-Null; Start-Sleep -Seconds 4; Capture 'audit-6-setup'; Beat ('  setup page: ' + (AiText $aiWin)); Rec ('setup: ' + (AiText $aiWin)) }
+if ($setupBtn) { Press1 $aiWin $setupBtn 'Setup' | Out-Null; Start-Sleep -Seconds 4; Capture 'audit-7-setup'; Beat ('  setup page: ' + (AiText $aiWin)); Rec ('setup: ' + (AiText $aiWin)) }
 Beat ('  window title at the end: [' + $aiWin.Current.Name + ']')
 Rec ('window title: ' + $aiWin.Current.Name)
 foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^java' })) { try { $pp.Kill() } catch { } }

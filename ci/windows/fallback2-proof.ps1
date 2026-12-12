@@ -255,10 +255,12 @@ function AppLog([string]$pattern, [int]$last) {
 }
 function Page-Text($win) {
   $t = @()
-  foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-    $n=''; $ty=''; try { $n = $e.Current.Name } catch { }; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }
-    if ($n -and ($ty -replace 'ControlType\.', '') -match 'Text|Edit|Document') { $t += $n.Trim() }
-  }
+  try {
+    foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $n=''; $ty=''; try { $n = $e.Current.Name } catch { }; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }
+      if ($n -and ($ty -replace 'ControlType\.', '') -match 'Text|Edit|Document') { $t += $n.Trim() }
+    }
+  } catch { Beat ('  the window stopped answering the automation tree: ' + $_.Exception.Message) }
   return $t
 }
 
@@ -384,7 +386,7 @@ if (-not $aiWin) { Beat '  no AI window within 240 s'; Rec 'no ai window'; exit 
 Start-Sleep -Seconds 2
 [DS]::Focus($aiWin.Current.NativeWindowHandle) | Out-Null
 Start-Sleep -Seconds 1
-$prev = ''; $step = 0; $stuck = ''
+$prev = ''; $step = 0; $stuck = ''; $installPressed = $false
 while ($step -lt 30) {
   $step++
   $now = (@(Page-Text $aiWin) -join ' || ')
@@ -399,6 +401,8 @@ while ($step -lt 30) {
     if ($cand) { $target = $cand; $want = $w; break }
   }
   if (-not $target) { $stuck = 'no forward button on screen ' + $step; Beat ('  ' + $stuck + ', stopping the setup here'); break }
+  if ($want -eq 'Install' -and $installPressed) { Beat '  Install was already pressed once; waiting instead of pressing it again'; Start-Sleep -Seconds 60; continue }
+  if ($want -eq 'Install') { $installPressed = $true }
   Press1 $aiWin $target $want | Out-Null
   Start-Sleep -Seconds 8
   $after = (@(Page-Text $aiWin) -join ' || ')
