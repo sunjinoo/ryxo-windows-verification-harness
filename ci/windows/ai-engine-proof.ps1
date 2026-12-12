@@ -518,7 +518,10 @@ while ($t -lt 2400) {
   Start-Sleep -Seconds 30; $t += 30
   $now = AiText $aiWin
   if ($now -ne $prevT) { Beat ('  at ' + $t + ' s: ' + $now); $prevT = $now; $quiet = 0 } else { $quiet++ }
-  if ($now -match '(?i)is ready|start chatting' -and $now -notmatch '(?i)gb of' -and $quiet -ge 2) { break }
+  $tallySeen = ($now -match '(?i)[0-9]+ installed, [0-9]+ already there')
+  $noInstall = -not [bool](Find-Like $aiWin '(?i)^install$' 'Button')
+  if ($tallySeen -and $now -notmatch '(?i)gb of' -and $quiet -ge 2) { Beat ('  the setup reports a tally, so the install is done'); break }
+  if ($noInstall -and $now -notmatch '(?i)gb of' -and $quiet -ge 2) { Beat '  the Install button is gone and the page has settled, so the install is done'; break }
 }
 $tally = ''
 $m = [regex]::Match($(AiText $aiWin), '[0-9]+ installed, [0-9]+ already there, [0-9]+ declined, [0-9]+ failed')
