@@ -455,6 +455,9 @@ Start-Sleep -Seconds 3
 $logPath = AiLogPath
 $logSkip = 0
 if ($logPath) { $logSkip = @(Get-Content $logPath -ErrorAction SilentlyContinue).Count; Beat ('  app log ' + $logPath + ' has ' + $logSkip + ' lines at launch; everything after that is this run') } else { Beat '  no app log yet at launch' }
+Start-Sleep -Seconds 4
+Beat '  the first twenty lines this run added to the app log:'
+foreach ($l in (LogFrom $logPath $logSkip | Select-Object -First 20)) { Beat ('    ai: ' + $l) }
 [DS]::ShowWindow($aiWin.Current.NativeWindowHandle, 3) | Out-Null
 Start-Sleep -Seconds 2
 [DS]::Focus($aiWin.Current.NativeWindowHandle) | Out-Null
@@ -520,6 +523,9 @@ if ($llama) {
   Verdict 'B its command line binds 127.0.0.1' ($cl -match '--host\s+127\.0\.0\.1') ($cl)
 } else {
   Verdict 'B a llama-server process exists after the press' $false 'none within 120 s'
+  Beat '  the last engine lines this run logged, for the record:'
+  $eng = @(LogFrom $logPath $logSkip | Where-Object { $_ -match '(?i)engine|start requested|prepare|memory|skip' })
+  foreach ($l in ($eng | Select-Object -Last 10)) { Beat ('    last engine line: ' + $l) }
 }
 
 Beat 'E5: C - the port, from the app line and from the socket table'

@@ -1072,7 +1072,7 @@ jobs:
           PKG_TOKEN: ${{ secrets.PKG_TOKEN }}
           RYXO_READ_TOKEN: ${{ secrets.RYXO_READ_TOKEN }}
         run: |
-          ./ci/windows/ai-engine-proof.ps1 -AiAsset 'https://api.github.com/repos/sunjinoo/ryxo-ai-downloads/releases/assets/870576234' -AiSha '52947b48f83ffae00af1de4235ae7d60736f31a668cc45583b347f949c5aa5dd' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+          ./ci/windows/ai-engine-proof.ps1 -AiAsset 'https://api.github.com/repos/sunjinoo/ryxo-ai-downloads/releases/assets/871139469' -AiSha '89170a97e17c2dc7fc468ac0646db43598d9705281fce7ee049103bec50f3c75' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
       - name: 'The engine run must leave its own record, or this run is red'
         if: ${{ always() && inputs.job == 'aifix2' }}
