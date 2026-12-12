@@ -517,6 +517,16 @@ if ($mdlBtn) {
   Rec ('after activation: ' + (AiText $aiWin))
   $st = Join-Path $env:APPDATA 'RYXO AI\models\.state.json'
   if (Test-Path $st) { Beat ('  models\.state.json: ' + ((Get-Content $st -Raw -ErrorAction SilentlyContinue) -replace "`r?`n", ' ')) } else { Beat '  still no models\.state.json' }
+  Start-Sleep -Seconds 10
+  Beat '  the engine process and the AI''s sockets right after activation:'
+  foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '(?i)llama' })) {
+    $cl = ''
+    try { $cl = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $pp.Id) -ErrorAction SilentlyContinue).CommandLine } catch { }
+    Beat ('    process ' + $pp.ProcessName + ' pid ' + $pp.Id + ' cmd: ' + $cl)
+  }
+  $l0 = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -eq $aiPid })
+  Beat ('    AI pid ' + $aiPid + ' listening on: ' + (($l0 | ForEach-Object { $_.LocalAddress + ':' + $_.LocalPort }) -join ', '))
+  foreach ($f in @(Get-ChildItem (Join-Path $env:APPDATA 'RYXO AI\logs') -File -ErrorAction SilentlyContinue)) { Beat ('    log file ' + $f.Name + ' ' + $f.Length + ' bytes, last written ' + $f.LastWriteTime) }
   foreach ($b in @(Controls $aiWin)) { Beat ('    control: ' + $b) }
   Capture 'fix-5b-models-after'
   Rec ('models after: ' + (AiText $aiWin))
@@ -531,7 +541,7 @@ Start-Sleep -Seconds 20
 Start-Sleep -Seconds 2
 Capture 'fix-5-chatting'
 $started = $false; $t = 0; $prevS = ''
-while ($t -lt 900 -and -not $started) {
+while ($t -lt 300 -and -not $started) {
   Start-Sleep -Seconds 30; $t += 30
   $s = AiText $aiWin
   $line = (@($s -split ' \|\| ' | Where-Object { $_ -match '(?i)starting|is here|ready|loaded|error|failed|exited' } | Select-Object -Unique) -join ' / ')
@@ -555,12 +565,22 @@ Start-Sleep -Seconds 15
 Capture 'fix-7-answer'
 $newA = (@(@(Page-Text $aiWin) | Where-Object { $b -notcontains $_ }) -join ' || ')
 Beat ('  the AI answer, as new text on its page: [' + $newA + ']')
+Beat '  the engine process and the AI''s sockets after asking:'
+foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '(?i)llama' })) {
+  $cl = ''
+  try { $cl = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $pp.Id) -ErrorAction SilentlyContinue).CommandLine } catch { }
+  Beat ('    process ' + $pp.ProcessName + ' pid ' + $pp.Id + ' cmd: ' + $cl)
+}
+$l1 = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -eq $aiPid })
+Beat ('    AI pid ' + $aiPid + ' listening on: ' + (($l1 | ForEach-Object { $_.LocalAddress + ':' + $_.LocalPort }) -join ', '))
+$l2 = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -ge 50000 -and $_.LocalPort -le 60000 })
+Beat ('    any listener between 50000 and 60000: ' + (($l2 | ForEach-Object { $_.LocalAddress + ':' + $_.LocalPort + ' pid ' + $_.OwningProcess }) -join ', '))
 Rec ('ai answer: ' + $newA)
 Beat '  the AI log lines that name a model or an engine:'
 $ailog = @(Get-ChildItem (Join-Path $env:APPDATA 'RYXO AI') -Recurse -File -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
 if ($ailog.Count -gt 0) {
   Beat ('  AI log: ' + $ailog[0].FullName)
-  foreach ($l in @(Get-Content $ailog[0].FullName -ErrorAction SilentlyContinue | Select-Object -Last 250)) { Beat ('    ai: ' + $l) }
+  foreach ($l in @(Get-Content $ailog[0].FullName -ErrorAction SilentlyContinue | Select-Object -Last 600)) { Beat ('    ai: ' + $l) }
 }
 LinkDump 'after chatting'
 
