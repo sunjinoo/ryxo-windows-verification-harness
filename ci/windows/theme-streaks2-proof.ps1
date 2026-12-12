@@ -129,6 +129,14 @@ Add-Type -TypeDefinition $code -Language CSharp -ErrorAction SilentlyContinue
 function Win-Of([int]$procId) {
   $root = [System.Windows.Automation.AutomationElement]::RootElement
   $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $procId)
+  $all = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $c)
+  $best = $null; $bestArea = 0
+  foreach ($w in $all) {
+    try { $n = $w.Current.Name; $r = $w.Current.BoundingRectangle } catch { continue }
+    $area = [double]$r.Width * [double]$r.Height
+    if ($area -gt $bestArea -and $n -match '(?i)^ryxo') { $best = $w; $bestArea = $area }
+  }
+  if ($best) { return $best }
   return $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $c)
 }
 function Elems($win) {
@@ -172,7 +180,7 @@ function Crop([string]$src, [string]$tag, [int]$x, [int]$y, [int]$w, [int]$h) {
 }
 function Header($win) {
   $els = Elems $win
-  $h = $els | Where-Object { $_.Type -eq 'Text' -and $_.Y -lt 120 -and $_.X -gt 200 -and $_.W -gt 40 } | Sort-Object Y | Select-Object -First 1
+  $h = $els | Where-Object { $_.Type -eq 'Text' -and $_.Y -lt 160 -and $_.X -gt 240 -and $_.W -gt 40 } | Sort-Object H -Descending | Select-Object -First 1
   if ($h) { return $h.Name }
   return '(no header found)'
 }
@@ -200,7 +208,7 @@ $inst = Join-Path $env:LOCALAPPDATA 'Ryxo'
 $bat = @(Get-ChildItem $inst -Recurse -File -Include 'ryxo.bat' -ErrorAction SilentlyContinue | Sort-Object FullName)
 Beat ('  installed jar sha256 ' + (Get-FileHash (Join-Path $inst 'lib\ryxo.jar') -Algorithm SHA256).Hash.ToLower() + ', files ' + @(Get-ChildItem $inst -Recurse -File -ErrorAction SilentlyContinue).Count)
 
-foreach ($scr in @('1024x768', '1280x800')) {
+foreach ($scr in @($Screen)) {
   Beat ('T1: ' + $scr)
   Beat ('  ' + [DS]::SetMode([int]($scr -split 'x')[0], [int]($scr -split 'x')[1]))
   Start-Sleep -Seconds 3

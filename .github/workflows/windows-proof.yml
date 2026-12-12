@@ -827,7 +827,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 45
         run: |
-          ./ci/windows/theme-streaks2-proof.ps1 -Url '${{ inputs.package_url }}' -Sha256 '${{ inputs.package_sha256 }}' -Edition '${{ inputs.edition }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+          ./ci/windows/theme-streaks2-proof.ps1 -Url '${{ inputs.package_url }}' -Sha256 '${{ inputs.package_sha256 }}' -Edition '${{ inputs.edition }}' -Screen '${{ inputs.screen }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
       - name: 'The band run must leave its own record, or this run is red'
         if: ${{ always() && inputs.job == 'streaks2' }}
