@@ -253,6 +253,53 @@ function Page-Text($win) {
   return $t
 }
 
+function Edits($win) {
+  $out = @()
+  foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+    $ty=''; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }
+    if (($ty -replace 'ControlType\.','') -match 'Edit|Document') {
+      $n=''; $h=''; $aid=''; $r=$null
+      try { $n = $e.Current.Name } catch { }; try { $h = $e.Current.HelpText } catch { }; try { $aid = $e.Current.AutomationId } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+      $out += [pscustomobject]@{ El=$e; Name=$n; Help=$h; Aid=$aid; W=[double]$r.Width; H=[double]$r.Height; X=[double]$r.Left; Y=[double]$r.Top }
+    }
+  }
+  return $out
+}
+function Composer($win) {
+  $c = @(Edits $win | Where-Object { $_.W -gt 60 -and $_.H -gt 8 } | Sort-Object @{ Expression = { $_.W * $_.H }; Descending = $true })
+  if ($c.Count -gt 0) { return $c[0] } else { return $null }
+}
+function Ask($win, [string]$q, [string]$tag) {
+  $c = Composer $win
+  if (-not $c) { Beat ('  ' + $tag + ': no composer field anywhere on the page'); return $false }
+  Beat ('  ' + $tag + ': composer name [' + $c.Name + '] help [' + $c.Help + '] id [' + $c.Aid + '] at ' + [int]$c.X + ',' + [int]$c.Y + ' ' + [int]$c.W + 'x' + [int]$c.H)
+  try { $c.El.SetFocus() } catch { }
+  Start-Sleep -Milliseconds 500
+  $set = $false
+  try { $vp = $c.El.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern); $vp.SetValue($q); $set = $true } catch { }
+  if (-not $set) { try { [System.Windows.Forms.SendKeys]::SendWait($q) } catch { } }
+  Start-Sleep -Milliseconds 600
+  $v = ''
+  try { $v = $c.El.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { }
+  if ($v -ne $q) {
+    Beat ('  ' + $tag + ': the field read [' + $v + '], so click it and type with the keyboard')
+    [DS]::Click([int]($c.X + ($c.W / 2)), [int]($c.Y + ($c.H / 2)))
+    Start-Sleep -Milliseconds 500
+    try { [System.Windows.Forms.SendKeys]::SendWait($q) } catch { }
+    Start-Sleep -Milliseconds 600
+    try { $v = $c.El.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { }
+  }
+  Beat ('  ' + $tag + ': the field holds [' + $v + ']')
+  $send = Find-Like $win '(?i)^send$' 'Button'
+  if (-not $send) { $send = Find-Like $win '(?i)^(ask|send message|ask the assistant)$' 'Button' }
+  if ($send) { Press $win $send ($tag + ' send') | Out-Null } else { Beat ('  ' + $tag + ': there is no Send button on the page'); return $false }
+  return $true
+}
+function NewText($win, [string[]]$before) {
+  $now = @(Page-Text $win)
+  return @($now | Where-Object { $before -notcontains $_ -and $_.Trim().Length -gt 1 })
+}
+
 Beat ('F0: the Desktop-to-AI fallback, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
 $dz = Join-Path $env:RUNNER_TEMP 'desk.zip'; $az = Join-Path $env:RUNNER_TEMP 'ai.zip'
 Get-Pkg $DeskUrl $DeskSha $dz | Out-Null
@@ -287,20 +334,22 @@ Capture 'assistant-fresh'
 $els = Page-Text $w
 Beat ('  page text and fields (' + $els.Count + '):')
 foreach ($x in ($els | Select-Object -First 40)) { Beat ('    ' + $x) }
-$field = Find-Like $w '' 'Edit|Document|TextField'
-if (-not $field) { $field = Find-Like $w '(?i)ask|message|question|type' 'Edit|Document|TextField' }
-Type-Into $w $field $Question | Out-Null
-$sendBtn = Find-Like $w '(?i)^(ask|send|ask the assistant|send message)$' 'Button'
-Press $w $sendBtn 'send' | Out-Null
-Beat '  waiting up to 180 s for an answer'
-$answer = $null; $t = 0
-while ($t -lt 180 -and -not $answer) {
+$before = @(Page-Text $w)
+Rec ('F1 page text: ' + ($before -join ' || '))
+Beat ('  the page before asking (' + $before.Count + ' text elements), first 40:')
+foreach ($x in ($before | Select-Object -First 40)) { Beat ('    ' + $x) }
+Beat ('  asking [' + $Question + '] with RYXO AI never started: ' + (Ask $w $Question 'fresh'))
+$answer = $null; $t = 0; $hit = 0
+while ($t -lt 180 -and -not $hit) {
   Start-Sleep -Seconds 10; $t += 10
-  $txt = Page-Text $w
-  $cand = $txt | Where-Object { $_ -match '(?i)four|4|built-in|built in|engine' -and $_.Length -gt 8 } | Select-Object -First 3
-  if ($cand) { $answer = $cand -join ' || ' }
-  Beat ('  at ' + $t + ' s: ' + $(if ($answer) { 'text on the page: ' + $answer } else { 'nothing yet' }))
+  $new = @(NewText $w $before)
+  if ($new.Count -gt 0 -and -not ($new.Count -eq 1 -and $new[0] -eq $Question)) { $hit = $t }
+  Beat ('  at ' + $t + ' s: ' + $(if ($new.Count) { 'new text: ' + ($new -join ' || ') } else { 'no new text on the page' }))
 }
+if ($hit) { Start-Sleep -Seconds 20 }
+$new = @(NewText $w $before)
+$answer = ($new -join ' || ')
+Beat ('  after ' + $hit + ' s, all new text on the page: [' + $answer + ']')
 Capture 'answer-fresh'
 Beat '  the log lines about the assistant and the engine (last 200 lines):'
 foreach ($l in (AppLog '(?i)assistant|engine|fallback|built-in|built in|ryxo ai|link|answer' 200)) { Beat ('    ' + $l) }
@@ -343,20 +392,38 @@ Press $w (Find-Like $w '(?i)ai assistant|assistant' 'Button|MenuButton|ToggleBut
 Start-Sleep -Seconds 3
 foreach ($b in @('Connect', 'Link', 'Connect RYXO AI', 'Use RYXO AI', 'Link RYXO AI', 'Integration Manager', 'Integrations')) {
   $e2 = Find-Like $w ('(?i)^' + $b + '$') 'Button|MenuButton|ToggleButton'
-  if ($e2) { Press $w $e2 $b | Out-Null; Start-Sleep -Seconds 3; Capture ('after-' + ($b -replace ' ', '-')); break }
+  if ($e2) { Press $w $e2 $b | Out-Null; Start-Sleep -Seconds 3; Capture ('after-' + ($b -replace ' ', '-')); Beat ('  pressed [' + $b + '], page header now: [' + (Header $w) + ']'); break }
 }
-foreach ($x in (Page-Text $w | Where-Object { $_ -match '(?i)engine|connect|link|ai' } | Select-Object -First 25)) { Beat ('    ' + $x) }
-$field2 = Find-Like $w '' 'Edit|Document|TextField'
-Type-Into $w $field2 $Question | Out-Null
-Press $w (Find-Like $w '(?i)^(ask|send|ask the assistant|send message)$' 'Button') 'send again' | Out-Null
-Beat '  waiting up to 300 s for an answer with AI running'
-$answer2 = $null; $t = 0
-while ($t -lt 300 -and -not $answer2) {
+$linkPage = @(Page-Text $w)
+Rec ('F4 link page: ' + ($linkPage -join ' || '))
+foreach ($x in $linkPage) { Beat ('    ' + $x) }
+$conn = Find-Like $w '(?i)^connect to ryxo ai$' 'Button'
+if ($conn) {
+  Press $w $conn 'Connect to RYXO AI' | Out-Null
+  Start-Sleep -Seconds 20
+  Capture 'after-connect-press'
+  Beat ('  after pressing Connect to RYXO AI, the page says:')
+  foreach ($x in (Page-Text $w)) { Beat ('    ' + $x) }
+  Rec ('F4 after connect: ' + ((Page-Text $w) -join ' || '))
+  foreach ($l in (AppLog '(?i)link|connect|pair|ai|assistant|engine' 120)) { Beat ('    log: ' + $l) }
+} else { Beat '  there is no Connect to RYXO AI button on this page'; Rec 'F4 no connect button' }
+[DS]::Focus($w.Current.NativeWindowHandle) | Out-Null; Start-Sleep -Seconds 2
+Press $w (Find-Like $w '(?i)ai assistant|assistant' 'Button|MenuButton|ToggleButton') 'rail AI Assistant again' | Out-Null
+Start-Sleep -Seconds 3
+Beat ('  back on the assistant page, header: [' + (Header $w) + ']')
+$before2 = @(Page-Text $w)
+Rec ('F4 assistant page text: ' + ($before2 -join ' || '))
+Beat ('  asking [' + $Question + '] with RYXO AI running: ' + (Ask $w $Question 'linked'))
+$answer2 = $null; $t = 0; $hit2 = 0
+while ($t -lt 300 -and -not $hit2) {
   Start-Sleep -Seconds 15; $t += 15
-  $cand = Page-Text $w | Where-Object { $_ -match '(?i)four|4|built-in|built in|engine|qwen|model' -and $_.Length -gt 8 } | Select-Object -First 3
-  if ($cand) { $answer2 = $cand -join ' || ' }
-  Beat ('  at ' + $t + ' s: ' + $(if ($answer2) { $answer2 } else { 'nothing yet' }))
+  $new2 = @(NewText $w $before2)
+  if ($new2.Count -gt 0 -and -not ($new2.Count -eq 1 -and $new2[0] -eq $Question)) { $hit2 = $t }
+  Beat ('  at ' + $t + ' s: ' + $(if ($new2.Count) { 'new text: ' + ($new2 -join ' || ') } else { 'no new text on the page' }))
 }
+if ($hit2) { Start-Sleep -Seconds 20 }
+$answer2 = (@(NewText $w $before2) -join ' || ')
+Beat ('  after ' + $hit2 + ' s with AI running, all new text: [' + $answer2 + ']')
 Capture 'answer-linked'
 foreach ($l in (AppLog '(?i)assistant|engine|fallback|built-in|ryxo ai|link|answer|qwen' 250)) { Beat ('    ' + $l) }
 Rec ('linked: ' + $answer2)
@@ -364,18 +431,24 @@ Rec ('linked: ' + $answer2)
 Beat 'F5: close RYXO AI and ask again'
 foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^java' -and $_.Id -ne $deskPid })) { try { $pp.Kill(); Beat ('  killed java pid ' + $pp.Id) } catch { } }
 Start-Sleep -Seconds 5
+Beat ('  java processes left besides the desktop: ' + @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^java' -and $_.Id -ne $deskPid }).Count)
 [DS]::Focus($w.Current.NativeWindowHandle) | Out-Null
-$field3 = Find-Like $w '' 'Edit|Document|TextField'
-Type-Into $w $field3 $Question | Out-Null
-Press $w (Find-Like $w '(?i)^(ask|send|ask the assistant|send message)$' 'Button') 'send after closing AI' | Out-Null
-Beat '  waiting up to 240 s after the AI was closed'
-$answer3 = $null; $t = 0
-while ($t -lt 240 -and -not $answer3) {
+Press $w (Find-Like $w '(?i)ai assistant|assistant' 'Button|MenuButton|ToggleButton') 'rail AI Assistant after close' | Out-Null
+Start-Sleep -Seconds 3
+Beat ('  page header: [' + (Header $w) + ']')
+$before3 = @(Page-Text $w)
+Rec ('F5 assistant page text: ' + ($before3 -join ' || '))
+Beat ('  asking [' + $Question + '] after RYXO AI was killed: ' + (Ask $w $Question 'after close'))
+$answer3 = $null; $t = 0; $hit3 = 0
+while ($t -lt 240 -and -not $hit3) {
   Start-Sleep -Seconds 15; $t += 15
-  $cand = Page-Text $w | Where-Object { $_ -match '(?i)four|4|built-in|built in|engine|fallback|not running|unavailable' -and $_.Length -gt 8 } | Select-Object -First 4
-  if ($cand) { $answer3 = $cand -join ' || ' }
-  Beat ('  at ' + $t + ' s: ' + $(if ($answer3) { $answer3 } else { 'nothing yet' }))
+  $new3 = @(NewText $w $before3)
+  if ($new3.Count -gt 0 -and -not ($new3.Count -eq 1 -and $new3[0] -eq $Question)) { $hit3 = $t }
+  Beat ('  at ' + $t + ' s: ' + $(if ($new3.Count) { 'new text: ' + ($new3 -join ' || ') } else { 'no new text on the page' }))
 }
+if ($hit3) { Start-Sleep -Seconds 20 }
+$answer3 = (@(NewText $w $before3) -join ' || ')
+Beat ('  after ' + $hit3 + ' s, all new text: [' + $answer3 + ']')
 Capture 'answer-after-close'
 foreach ($l in (AppLog '(?i)assistant|engine|fallback|built-in|ryxo ai|link|answer|disconnect' 250)) { Beat ('    ' + $l) }
 Rec ('after close: ' + $answer3)
