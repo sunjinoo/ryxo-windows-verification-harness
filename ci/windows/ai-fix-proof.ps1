@@ -376,6 +376,44 @@ function Checks($win) {
     }
   }
 }
+function Controls($win) {
+  $out = @()
+  try {
+    foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $n=''; $ty=''; $r=$null
+      try { $n = $e.Current.Name } catch { }; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+      if ($n -and ($ty -replace 'ControlType\.','') -match 'Button|RadioButton|CheckBox|ComboBox|ListItem|Hyperlink') { $out += (($ty -replace 'ControlType\.','') + ' [' + $n.Trim() + '] at ' + [int]$r.Left + ',' + [int]$r.Top) }
+    }
+  } catch { }
+  return $out
+}
+function UseEngine($win, [string]$modelPattern) {
+  $row = $null
+  try {
+    foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $n=''; $r=$null
+      try { $n = $e.Current.Name } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+      if ($n -and $n.Trim() -match $modelPattern) { $row = $r; break }
+    }
+  } catch { }
+  if (-not $row) { Beat ('  no row on the Models page matching ' + $modelPattern); return $false }
+  Beat ('  the ' + $modelPattern + ' row is at ' + [int]$row.Left + ',' + [int]$row.Top)
+  $best = $null; $bestDy = 100000
+  try {
+    foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $n=''; $ty=''; $r=$null
+      try { $n = $e.Current.Name } catch { }; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+      if ($n -and ($ty -replace 'ControlType\.','') -eq 'Button' -and $n.Trim() -match '(?i)^use this engine$') {
+        $dy = [double]$r.Top - [double]$row.Top
+        Beat ('    candidate [Use this engine] at ' + [int]$r.Left + ',' + [int]$r.Top + ', ' + [int]$dy + ' px below the row')
+        if ($dy -ge 0 -and $dy -lt $bestDy) { $bestDy = $dy; $best = $e }
+      }
+    }
+  } catch { }
+  if (-not $best) { Beat '  no Use this engine button found'; return $false }
+  Beat ('  pressing the [Use this engine] that is ' + [int]$bestDy + ' px below the row')
+  return (Press1 $win $best 'Use this engine')
+}
 function AiText($win) { return (@(Page-Text $win) -join ' || ') }
 function LinkDump([string]$tag) {
   $p = Join-Path $env:APPDATA 'RYXO AI\ryxo-link.json'
@@ -472,10 +510,13 @@ if ($mdlBtn) {
   Capture 'fix-5a-models-page'
   Beat ('  the Models page: ' + (AiText $aiWin))
   Rec ('models page: ' + (AiText $aiWin))
-  foreach ($w in @('Activate','Use','Load','Start','Set active','Activate model','Use this model','Enable')) {
-    $b = Find-Like $aiWin ('(?i)^' + [regex]::Escape($w) + '$') 'Button'
-    if ($b) { Press1 $aiWin $b $w | Out-Null; Start-Sleep -Seconds 15; Beat ('  after pressing [' + $w + ']: ' + (AiText $aiWin)); break }
-  }
+  $used = UseEngine $aiWin '(?i)Qwen2\.5-7B-Instruct\s+Q6_K'
+  Beat ('  use this engine for Qwen2.5-7B-Instruct Q6_K: ' + $used)
+  Start-Sleep -Seconds 20
+  Beat ('  after the activation press: ' + (AiText $aiWin))
+  Rec ('after activation: ' + (AiText $aiWin))
+  $st = Join-Path $env:APPDATA 'RYXO AI\models\.state.json'
+  if (Test-Path $st) { Beat ('  models\.state.json: ' + ((Get-Content $st -Raw -ErrorAction SilentlyContinue) -replace "`r?`n", ' ')) } else { Beat '  still no models\.state.json' }
   foreach ($b in @(Controls $aiWin)) { Beat ('    control: ' + $b) }
   Capture 'fix-5b-models-after'
   Rec ('models after: ' + (AiText $aiWin))
