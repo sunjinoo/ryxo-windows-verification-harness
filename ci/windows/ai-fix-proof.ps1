@@ -349,6 +349,8 @@ function JarInfo([string]$jar, [string]$tag) {
   Rec ($tag + ' jar sha256 ' + $h + ' entries ' + $n)
 }
 function CacheList([string]$tag) {
+  $st = Join-Path $env:APPDATA 'RYXO AI\models\.state.json'
+  if (Test-Path $st) { Beat ('  ' + $tag + ' models\.state.json: ' + ((Get-Content $st -Raw -ErrorAction SilentlyContinue) -replace "`r?`n", ' ')) } else { Beat ('  ' + $tag + ' no models\.state.json') }
   $base = Join-Path $env:APPDATA 'RYXO AI\cache\components'
   Beat ('  ' + $tag + ' the components cache, ' + $base + ':')
   if (-not (Test-Path $base)) { Beat '    no such directory'; Rec ($tag + ' no cache dir'); return }
@@ -462,6 +464,23 @@ CacheList 'after install'
 $imgBtn = Find-Like $aiWin '(?i)^images$' 'Button'
 if ($imgBtn) { Press1 $aiWin $imgBtn 'Images' | Out-Null; Start-Sleep -Seconds 5; Capture 'fix-4-images-page'; Beat ('  the Images page: ' + (AiText $aiWin)); Rec ('images page: ' + (AiText $aiWin)) } else { Beat '  no Images button' }
 
+Beat 'X2a: activate the model on the Models page'
+$mdlBtn = Find-Like $aiWin '(?i)^models$' 'Button'
+if ($mdlBtn) {
+  Press1 $aiWin $mdlBtn 'Models' | Out-Null
+  Start-Sleep -Seconds 6
+  Capture 'fix-5a-models-page'
+  Beat ('  the Models page: ' + (AiText $aiWin))
+  Rec ('models page: ' + (AiText $aiWin))
+  foreach ($w in @('Activate','Use','Load','Start','Set active','Activate model','Use this model','Enable')) {
+    $b = Find-Like $aiWin ('(?i)^' + [regex]::Escape($w) + '$') 'Button'
+    if ($b) { Press1 $aiWin $b $w | Out-Null; Start-Sleep -Seconds 15; Beat ('  after pressing [' + $w + ']: ' + (AiText $aiWin)); break }
+  }
+  foreach ($b in @(Controls $aiWin)) { Beat ('    control: ' + $b) }
+  Capture 'fix-5b-models-after'
+  Rec ('models after: ' + (AiText $aiWin))
+} else { Beat '  no Models button' }
+
 Beat 'X2: Start chatting, and stay with it'
 $sc = Find-Like $aiWin '(?i)^start chatting$' 'Button'
 if (-not $sc) { $sc = Find-Like $aiWin '(?i)^chat$' 'Button' }
@@ -500,7 +519,7 @@ Beat '  the AI log lines that name a model or an engine:'
 $ailog = @(Get-ChildItem (Join-Path $env:APPDATA 'RYXO AI') -Recurse -File -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
 if ($ailog.Count -gt 0) {
   Beat ('  AI log: ' + $ailog[0].FullName)
-  foreach ($l in @(Get-Content $ailog[0].FullName -ErrorAction SilentlyContinue | Select-Object -Last 400)) { if ($l -match '(?i)model|engine|llama|answer|token|loaded|error|split') { Beat ('    ai: ' + $l) } }
+  foreach ($l in @(Get-Content $ailog[0].FullName -ErrorAction SilentlyContinue | Select-Object -Last 250)) { Beat ('    ai: ' + $l) }
 }
 LinkDump 'after chatting'
 
