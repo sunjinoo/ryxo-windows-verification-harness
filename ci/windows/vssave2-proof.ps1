@@ -190,7 +190,7 @@ function Layout-Files {
   return $out
 }
 
-Beat ('V0: Undo, two panels, and the page's own sentences, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
+Beat ('V0: Undo, two panels, and the page own sentences, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
 Invoke-WebRequest -Uri $Url -OutFile (Join-Path $env:RUNNER_TEMP 'vs.zip') -UseBasicParsing -TimeoutSec 1800
 $zip = Join-Path $env:RUNNER_TEMP 'vs.zip'
 Beat ('  zip: ' + (Get-Item $zip).Length + ' bytes, sha256 ' + (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() + ', matches: ' + ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -eq ([string]$Sha256).Trim().ToLower()))
@@ -220,7 +220,7 @@ foreach ($e in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [S
 function Status([string]$tag) {
   $st = $null; $panels = @(); $saved = @()
   foreach ($e in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-    $n=''; try { $n = $e.Current.Name } catch { }
+    $n = ''; try { $n = $e.Current.Name } catch { }
     if (-not $n) { continue }
     $n = $n.Trim()
     if ($n -match '(?i)widgets? on the desktop') { $st = $n }
@@ -232,39 +232,50 @@ function Status([string]$tag) {
   Beat ('  ' + $tag + ' saved-layout lines: ' + ($saved -join ' | '))
   return [pscustomobject]@{ Status = $st; Panels = $panels; Saved = $saved }
 }
+function Files([string]$tag) {
+  $fs = Layout-Files
+  foreach ($f in $fs) {
+    $fi = Get-Item $f.FullName
+    $sha = (Get-FileHash $fi.FullName -Algorithm SHA256).Hash.ToLower()
+    Beat ('    ' + $tag + ' file: ' + $fi.FullName + ', ' + $fi.Length + ' bytes, sha256 ' + $sha)
+    Beat ('    ' + $tag + ' content: ' + (Get-Content $fi.FullName -Raw))
+    Rec ($tag + ' ' + $fi.Name + ' ' + $fi.Length + ' ' + $sha)
+  }
+  if ($fs.Count -eq 0) { Beat ('    ' + $tag + ': no layout files') }
+}
 
 Beat '  pressing Add panel: Digital clock, then Calendar'
 Press $w (Find-Like $w '(?i)digital clock' 'Button|MenuButton|ToggleButton') 'Add panel Digital clock' | Out-Null
 Start-Sleep -Seconds 2
-Press $w (Find-Like $w '(?i)^\+ calendar$|(?i)calendar' 'Button|MenuButton|ToggleButton') 'Add panel Calendar' | Out-Null
+Press $w (Find-Like $w '(?i)calendar' 'Button|MenuButton|ToggleButton') 'Add panel Calendar' | Out-Null
 Start-Sleep -Seconds 2
 Capture 'two-panels'
-$s1 = Status 'after two adds'
+Status 'after two adds' | Out-Null
 Beat '  pressing Save layout as...'
 Press $w (Find-Like $w '(?i)^save layout' 'Button|MenuButton|ToggleButton') 'Save layout as' | Out-Null
 Start-Sleep -Seconds 3
 Capture 'after-save'
-$s2 = Status 'after the save'
-$files1 = Layout-Files
-foreach ($f in $files1) { $fi = Get-Item $f.FullName; Beat ('    file: ' + $fi.FullName + ', ' + $fi.Length + ' bytes, sha256 ' + (Get-FileHash $fi.FullName -Algorithm SHA256).Hash.ToLower()); Beat ('    content: ' + (Get-Content $fi.FullName -Raw)); Rec ('before undo ' + $fi.Name + ' ' + $fi.Length + ' ' + (Get-FileHash $fi.FullName -Algorithm SHA256).Hash.ToLower()) }
+Status 'after the save' | Out-Null
+Files 'before undo'
 $undos = @()
 foreach ($e in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-  $n=''; $t=''; $r=$null
-  try { $n = $e.Current.Name } catch { }; try { $t = $e.Current.ControlType.ProgrammaticName } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+  $n = ''; $t = ''; $r = $null
+  try { $n = $e.Current.Name } catch { }
+  try { $t = $e.Current.ControlType.ProgrammaticName } catch { }
+  try { $r = $e.Current.BoundingRectangle } catch { }
   if ($n -and $n.Trim() -eq 'Undo') { $undos += [pscustomobject]@{ El = $e; Type = ($t -replace 'ControlType\.', ''); X = [int]$r.Left; Y = [int]$r.Top; W = [int]$r.Width; H = [int]$r.Height } }
 }
 Beat ('  elements named Undo: ' + $undos.Count)
 foreach ($u in $undos) { Beat ('    ' + $u.Type + ' at ' + $u.X + ',' + $u.Y + ' ' + $u.W + 'x' + $u.H) }
-$target = $undos | Where-Object { $_.Type -match 'Button' } | Select-Object -Last 1
+$target = @($undos | Where-Object { $_.Type -match 'Button' }) | Select-Object -Last 1
 if (-not $target) { $target = $undos | Select-Object -Last 1 }
 if ($target) {
   Beat ('  pressing the Undo at ' + $target.X + ',' + $target.Y + ' (' + $target.Type + ')')
   Press $w $target.El 'the second Undo' | Out-Null
   Start-Sleep -Seconds 3
   Capture 'after-undo'
-  $s3 = Status 'after Undo'
-  $files2 = Layout-Files
-  foreach ($f in $files2) { $fi = Get-Item $f.FullName; Beat ('    file after undo: ' + $fi.FullName + ', ' + $fi.Length + ' bytes, sha256 ' + (Get-FileHash $fi.FullName -Algorithm SHA256).Hash.ToLower()); Rec ('after undo ' + $fi.Name + ' ' + $fi.Length + ' ' + (Get-FileHash $fi.FullName -Algorithm SHA256).Hash.ToLower()) }
+  Status 'after Undo' | Out-Null
+  Files 'after undo'
 } else { Beat '  no Undo element found' }
 $p2 = $null
 foreach ($base in @((Join-Path $env:APPDATA 'Ryxo'), (Join-Path $env:LOCALAPPDATA 'Ryxo'))) { if (Test-Path $base) { $c = @(Get-ChildItem $base -Recurse -File -Filter 'ryxo.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending); if ($c.Count -gt 0) { $p2 = $c[0].FullName; break } } }
