@@ -495,7 +495,13 @@ $asks = @(
   [pscustomobject]@{ Tag = 'b1'; Text = 'What is 100 minus 37?'; Want = @('63'); Wrong = @('73') },
   [pscustomobject]@{ Tag = 'b2'; Text = 'What is 100 minus 37?'; Want = @('63'); Wrong = @('73') },
   [pscustomobject]@{ Tag = 'c1'; Text = 'What is 17 times 3?'; Want = @('51'); Wrong = @('71') },
-  [pscustomobject]@{ Tag = 'd1'; Text = 'What is 26 plus 16? What is 100 minus 37? What is 17 times 3?'; Want = @('42','63','51'); Wrong = @('71','72','73') }
+  [pscustomobject]@{ Tag = 'd1'; Text = 'What is 26 plus 16? What is 100 minus 37? What is 17 times 3?'; Want = @('42','63','51'); Wrong = @('71','72','73') },
+  # the language check: four repeats of one sum, each in its own conversation. The control answered
+  # these in English, then English words, then Russian, so this is where a drift would show.
+  [pscustomobject]@{ Tag = 'g1'; Text = 'What is 100 minus 37?'; Want = @('63'); Wrong = @('73') },
+  [pscustomobject]@{ Tag = 'g2'; Text = 'What is 100 minus 37?'; Want = @('63'); Wrong = @('73') },
+  [pscustomobject]@{ Tag = 'g3'; Text = 'What is 100 minus 37?'; Want = @('63'); Wrong = @('73') },
+  [pscustomobject]@{ Tag = 'g4'; Text = 'What is 100 minus 37?'; Want = @('63'); Wrong = @('73') }
 )
 $labelWords = @('You','Copy','Lisa','Speak','Ready','Attach','Send','Stop reading','Speak replies','New conversation','Chat','Settings','Infinity edition','Lisa is thinking')
 # a correct answer can come back in words rather than digits, so both are looked for
@@ -514,6 +520,12 @@ function Win-Shot($win, [string]$tag) {
     Rec ('capture ' + $tag + ' ' + $f)
     return $f
   } catch { Beat ('  window capture ' + $tag + ' failed: ' + $_.Exception.Message); return (Capture $tag) }
+}
+function Lang([string]$t) {
+  if ($t -match '[\u0400-\u04FF]') { return 'Cyrillic' }
+  if ($t -match '[\u0600-\u06FF]') { return 'Arabic' }
+  if ($t -match '[\u4E00-\u9FFF]') { return 'CJK' }
+  return 'Latin'
 }
 function Numbers([string]$t) {
   $out = @()
@@ -662,6 +674,8 @@ foreach ($a in $asks) {
   Rec ('ANSWER ' + $a.Tag + ': ' + $answer)
   Rec ('ANSWER ONLY ' + $a.Tag + ': [' + $answerOnly + '] form: ' + $form)
   Rec ('ATTRIBUTION ' + $a.Tag + ': [' + $attrib + ']')
+  $lang = Lang $answerOnly
+  Rec ('LANG ' + $a.Tag + ': ' + $lang + ' [' + $answerOnly + ']')
   Rec ('numbers in the answer itself at ' + $a.Tag + ': ' + ($nums -join ', '))
   if ($saw.Count -eq 0) {
     $stillThinking = [bool](@($page | Where-Object { $_ -match '(?i)thinking' }).Count -gt 0)
@@ -682,16 +696,24 @@ foreach ($a in $asks) {
   $inj = @($added | Where-Object { $_ -match '(?i)inject' })
   if ($inj.Count -eq 0) { Beat '    no line about injected sources during this ask'; Rec ('INJECTED ' + $a.Tag + ': no line mentioning inject') }
   foreach ($l in $inj) { Beat ('    injected: ' + $l); Rec ('INJECTED ' + $a.Tag + ': ' + $l) }
-  $chatResults += [pscustomobject]@{ Tag = $a.Tag; Ask = $a.Text; Answer = $answer; AnswerOnly = $answerOnly; Form = $form; Attrib = $attrib; Numbers = ($nums -join ',') }
+  $chatResults += [pscustomobject]@{ Tag = $a.Tag; Ask = $a.Text; Answer = $answer; AnswerOnly = $answerOnly; Form = $form; Lang = $lang; Attrib = $attrib; Numbers = ($nums -join ',') }
   Start-Sleep -Seconds 2
 }
 
-Beat 'P2: the four asks, side by side'
+Beat ('P2: every ask, side by side (' + $asks.Count + ' asks)')
 foreach ($r in $chatResults) {
-  Beat ('    ' + $r.Tag + ' | ' + $r.Ask + ' | ' + $r.AnswerOnly + ' | ' + $r.Form + ' | attribution: ' + $(if ($r.Attrib) { $r.Attrib } else { 'none' }))
-  Rec ('ROW ' + $r.Tag + ' | asked: ' + $r.Ask + ' | answer: ' + $r.AnswerOnly + ' | form: ' + $r.Form + ' | attribution: ' + $(if ($r.Attrib) { $r.Attrib } else { 'none' }))
+  Beat ('    ' + $r.Tag + ' | ' + $r.Ask + ' | ' + $r.AnswerOnly + ' | ' + $r.Form + ' | ' + $r.Lang + ' | attribution: ' + $(if ($r.Attrib) { $r.Attrib } else { 'none' }))
+  Rec ('ROW ' + $r.Tag + ' | asked: ' + $r.Ask + ' | answer: ' + $r.AnswerOnly + ' | form: ' + $r.Form + ' | script: ' + $r.Lang + ' | attribution: ' + $(if ($r.Attrib) { $r.Attrib } else { 'none' }))
 }
 Verdict ('all ' + $asks.Count + ' asks happened in the app''s own chat') ($chatResults.Count -eq $asks.Count) ($chatResults.Count.ToString() + ' of ' + $asks.Count)
+Beat 'P5: the language check, four repeats of one sum'
+$rep = @($chatResults | Where-Object { $_.Tag -match '^g[0-9]$' })
+foreach ($r in $rep) { Beat ('    ' + $r.Tag + ': ' + $r.Lang + ' [' + $r.AnswerOnly + ']'); Rec ('LANGROW ' + $r.Tag + ': ' + $r.Lang + ' [' + $r.AnswerOnly + ']') }
+$notLatin = @($rep | Where-Object { $_.Lang -ne 'Latin' })
+Verdict 'every one of the four repeats came back in Latin script' ($notLatin.Count -eq 0) $(if ($notLatin.Count) { ($notLatin | ForEach-Object { $_.Tag + '=' + $_.Lang }) -join ', ' } else { 'all four Latin' })
+$anyNonLatin = @($chatResults | Where-Object { $_.Lang -ne 'Latin' })
+Rec ('NON-LATIN across every ask in this run: ' + $(if ($anyNonLatin.Count) { ($anyNonLatin | ForEach-Object { $_.Tag + '=' + $_.Lang + ' [' + $_.AnswerOnly + ']' }) -join ' | ' } else { 'none' }))
+
 Beat 'P3: the repeated questions, pair by pair'
 foreach ($g in @($chatResults | Group-Object Ask)) {
   if ($g.Count -ge 2) {
