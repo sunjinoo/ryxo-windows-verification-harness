@@ -154,7 +154,7 @@ jobs:
           }
           if ($bad -ne 0) { throw 'a test script does not parse' }
       - name: Download the package and check its hash
-        if: ${{ inputs.job != 'installer' && inputs.job != 'parse' && inputs.job != 'trust' && inputs.job != 'published' && inputs.job != 'publishedlinux' && inputs.job != 'publishedreplace' && inputs.job != 'doclines' && inputs.job != 'publishedai' && inputs.job != 'modelload' && inputs.job != 'linkjoin' && inputs.job != 'aifeatures' && inputs.job != 'forge' }}
+        if: ${{ inputs.job != 'installer' && inputs.job != 'parse' && inputs.job != 'trust' && inputs.job != 'published' && inputs.job != 'publishedlinux' && inputs.job != 'publishedreplace' && inputs.job != 'doclines' && inputs.job != 'publishedai' && inputs.job != 'modelload' && inputs.job != 'linkjoin' && inputs.job != 'aifeatures' && inputs.job != 'forge' && inputs.job != 'achat' }}
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
