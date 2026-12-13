@@ -17,14 +17,6 @@ on:
         description: 'URL of the Windows package zip to test'
         required: true
         type: string
-      ai_asset_id:
-        description: 'the ryxo-ai-downloads release asset id to prove, when a job takes one from an input'
-        required: false
-        default: ''
-      ai_sha256:
-        description: 'the sha256 that asset must have, printed by whoever cut it'
-        required: false
-        default: ''
       package_sha256:
         description: 'SHA-256 the zip must match (empty to skip the check)'
         required: false
@@ -1208,7 +1200,10 @@ jobs:
           PKG_TOKEN: ${{ secrets.PKG_TOKEN }}
           RYXO_READ_TOKEN: ${{ secrets.RYXO_READ_TOKEN }}
         run: |
-          ./ci/windows/chat-arith-proof.ps1 -AiAsset 'https://api.github.com/repos/sunjinoo/ryxo-ai-downloads/releases/assets/${{ inputs.ai_asset_id }}' -AiSha '${{ inputs.ai_sha256 }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+          # the package_url and package_sha256 inputs carry the AI asset for this job, because this
+          # job takes no Desktop package and adding two more inputs puts the workflow over GitHub's
+          # limit of 25, which is what run 49098497291 hit: "you may only define up to 25 inputs"
+          ./ci/windows/chat-arith-proof.ps1 -AiAsset '${{ inputs.package_url }}' -AiSha '${{ inputs.package_sha256 }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
       - name: 'The rebuilt-package run must leave its own record, or this run is red'
         if: ${{ always() && inputs.job == 'achatnew' }}
