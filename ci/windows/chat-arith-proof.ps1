@@ -497,7 +497,9 @@ $asks = @(
   [pscustomobject]@{ Tag = 'c1'; Text = 'What is 17 times 3?'; Want = @('51'); Wrong = @('71') },
   [pscustomobject]@{ Tag = 'd1'; Text = 'What is 26 plus 16? What is 100 minus 37? What is 17 times 3?'; Want = @('42','63','51'); Wrong = @('71','72','73') }
 )
-$labelWords = @('You','Copy','Lisa','Speak','Ready','Attach','Send','Stop reading','Speak replies','New conversation','Chat','Settings','Infinity edition')
+$labelWords = @('You','Copy','Lisa','Speak','Ready','Attach','Send','Stop reading','Speak replies','New conversation','Chat','Settings','Infinity edition','Lisa is thinking')
+# a correct answer can come back in words rather than digits, so both are looked for
+$wordFor = @{ '42' = 'forty-two'; '51' = 'fifty-one'; '63' = 'sixty-three'; '71' = 'seventy-one'; '72' = 'seventy-two'; '73' = 'seventy-three' }
 function Win-Shot($win, [string]$tag) {
   try {
     $r = $win.Current.BoundingRectangle
@@ -641,11 +643,24 @@ foreach ($a in $asks) {
   Beat ('  the whole page after the answer (' + $page.Count + ' element(s)), written to ' + $dump)
   Rec ('PAGE ' + $a.Tag + ': ' + ($page -join ' || '))
   $answer = ($saw -join ' || ')
-  $nums = Numbers $answer
+  # the old build wrote two different sentences for the same thing; run 49096887412 showed the
+  # second one on the spider question, and my first detector missed it
+  $attrib = ''
+  foreach ($pat in @('This was from the conversation[^\r\n|]*', '\(I used information from the conversation[^\r\n|]*')) {
+    $am = [regex]::Match($answer, $pat)
+    if ($am.Success) { $attrib = $am.Value.Trim(); break }
+  }
+  $answerOnly = $answer
+  if ($attrib) { $answerOnly = ($answer -replace [regex]::Escape($attrib), '').Trim() }
+  $form = $(if ($answerOnly -match '^[0-9]{1,6}$') { 'bare number' } else { 'sentence or other' })
+  $nums = Numbers $answerOnly
   Rec ('ANSWER ' + $a.Tag + ': ' + $answer)
-  Rec ('numbers in the new text at ' + $a.Tag + ': ' + ($nums -join ', '))
+  Rec ('ANSWER ONLY ' + $a.Tag + ': [' + $answerOnly + '] form: ' + $form)
+  Rec ('ATTRIBUTION ' + $a.Tag + ': [' + $attrib + ']')
+  Rec ('numbers in the answer itself at ' + $a.Tag + ': ' + ($nums -join ', '))
   Verdict ($a.Tag + ' an answer appeared after the question') ($saw.Count -gt 0) $(if ($saw.Count) { $answer } else { 'nothing new on the page in ' + $t + ' s' })
-  $missing = @($a.Want | Where-Object { $nums -notcontains $_ })
+  Verdict ($a.Tag + ' the bubble carries a line saying where the answer came from') ([bool]$attrib) $(if ($attrib) { $attrib } else { 'no attribution line' })
+  $missing = @($a.Want | Where-Object { ($nums -notcontains $_) -and -not ($wordFor.ContainsKey($_) -and ($answerOnly.ToLower() -match [regex]::Escape($wordFor[$_]))) })
   Verdict ($a.Tag + ' the answer arithmetic gives is on the page (' + ($a.Want -join ' and ') + ')') ($missing.Count -eq 0) ('numbers seen: ' + ($nums -join ', ') + '; missing: ' + $(if ($missing.Count) { $missing -join ', ' } else { 'none' }))
   $bad = @($a.Wrong | Where-Object { $nums -contains $_ })
   Verdict ($a.Tag + ' the 7-prefixed answer the probe got is absent (' + ($a.Wrong -join ', ') + ')') ($bad.Count -eq 0) ('7-prefixed seen: ' + $(if ($bad.Count) { $bad -join ', ' } else { 'none' }))
@@ -657,14 +672,14 @@ foreach ($a in $asks) {
   $inj = @($added | Where-Object { $_ -match '(?i)inject' })
   if ($inj.Count -eq 0) { Beat '    no line about injected sources during this ask'; Rec ('INJECTED ' + $a.Tag + ': no line mentioning inject') }
   foreach ($l in $inj) { Beat ('    injected: ' + $l); Rec ('INJECTED ' + $a.Tag + ': ' + $l) }
-  $chatResults += [pscustomobject]@{ Tag = $a.Tag; Ask = $a.Text; Answer = $answer; Numbers = ($nums -join ',') }
+  $chatResults += [pscustomobject]@{ Tag = $a.Tag; Ask = $a.Text; Answer = $answer; AnswerOnly = $answerOnly; Form = $form; Attrib = $attrib; Numbers = ($nums -join ',') }
   Start-Sleep -Seconds 2
 }
 
 Beat 'P2: the four asks, side by side'
 foreach ($r in $chatResults) {
-  Beat ('    ' + $r.Tag + ' | ' + $r.Ask + ' | ' + $r.Answer + ' | numbers ' + $r.Numbers)
-  Rec ('ROW ' + $r.Tag + ' | asked: ' + $r.Ask + ' | on the page: ' + $r.Answer + ' | numbers ' + $r.Numbers)
+  Beat ('    ' + $r.Tag + ' | ' + $r.Ask + ' | ' + $r.AnswerOnly + ' | ' + $r.Form + ' | attribution: ' + $(if ($r.Attrib) { $r.Attrib } else { 'none' }))
+  Rec ('ROW ' + $r.Tag + ' | asked: ' + $r.Ask + ' | answer: ' + $r.AnswerOnly + ' | form: ' + $r.Form + ' | attribution: ' + $(if ($r.Attrib) { $r.Attrib } else { 'none' }))
 }
 Verdict ('all ' + $asks.Count + ' asks happened in the app''s own chat') ($chatResults.Count -eq $asks.Count) ($chatResults.Count.ToString() + ' of ' + $asks.Count)
 Beat 'P3: the repeated questions, pair by pair'
