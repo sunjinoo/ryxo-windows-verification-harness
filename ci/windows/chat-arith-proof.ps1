@@ -667,7 +667,7 @@ foreach ($a in $asks) {
     $t2 = 0; $streamed = $false
     while ($t2 -lt 90 -and -not $streamed) {
       Start-Sleep -Seconds 2; $t2 += 2
-      $now2 = @(Page-Text $win)
+      $now2 = @(Page-Text $aiWin)
       $new2 = @($now2 | Where-Object { $before -notcontains $_ -and $_.Trim().Length -ge 1 } | Select-Object -Unique)
       if ($new2.Count -gt 0) {
         $streamed = $true
@@ -676,12 +676,12 @@ foreach ($a in $asks) {
         Rec ('STOPPRE a1: at ' + $t2 + ' s the page showed: ' + $stopAtPress)
       }
     }
-    foreach ($b in @(Controls $win)) { Beat ('    button while answering: ' + $b); Rec ('STOPBTN ' + $b) }
-    $stopBtn = Find-Like $win '(?i)^(stop|stop generating|stop response|stop answering|stop writing)$' 'Button'
+    foreach ($b in @(Controls $aiWin)) { Beat ('    button while answering: ' + $b); Rec ('STOPBTN ' + $b) }
+    $stopBtn = Find-Like $aiWin '(?i)^(stop|stop generating|stop response|stop answering|stop writing)$' 'Button'
     if ($stopBtn) {
       $stopName = ''
       try { $stopName = $stopBtn.Current.Name } catch { }
-      Press1 $win $stopBtn 'Stop' | Out-Null
+      Press1 $aiWin $stopBtn 'Stop' | Out-Null
       $stopPressed = $true
       Beat ('  pressed Stop: [' + $stopName + ']')
       Rec ('STOPPRESS a1: pressed [' + $stopName + ']')
@@ -743,7 +743,7 @@ foreach ($a in $asks) {
     $stillThinking = [bool](@($page | Where-Object { $_ -match '(?i)thinking' }).Count -gt 0)
     # the page tree reports each text element twice, so the question as asked is two entries and a
     # second bubble holding the same text makes four: an echo is an answer, not a missing one
-    $rawPage = @(Page-Text $win)
+    $rawPage = @(Page-Text $aiWin)
     $qCopies = @($rawPage | Where-Object { $_.Trim() -eq $a.Text }).Count
     $echoAnswer = ($qCopies -ge 4)
     Beat ('  no new text after ' + $t + ' s; the page still says it is thinking: ' + $stillThinking + '; copies of the question on the page: ' + $qCopies + ' (an echo is four or more)')
