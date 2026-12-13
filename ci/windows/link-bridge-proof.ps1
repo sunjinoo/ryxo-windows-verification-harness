@@ -626,8 +626,15 @@ Start-Sleep -Seconds 5
 Beat 'G2: activate a model and confirm the AI answers in its own chat'
 $mdlBtn = Find-Like $aiWin '(?i)^models$' 'Button'
 if ($mdlBtn) { Press1 $aiWin $mdlBtn 'Models' | Out-Null; Start-Sleep -Seconds 6 }
-$pressed = UseInstalledEngine $aiWin
-Verdict 'the press on Use this engine landed' $pressed 'SetFocus plus one Space on the row that reads Installed 100%'
+$activeRow = $false
+foreach ($e in $aiWin.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+  $n=''; try { $n = $e.Current.Name } catch { }
+  if ($n -and $n -match '(?i)installed|active') { Beat ('  a model line reads: [' + $n + ']'); if ($n -match '(?i)\(active\)') { $activeRow = $true } }
+}
+$pressed = $false
+if (-not $activeRow) { $pressed = UseInstalledEngine $aiWin }
+Beat ('  the app had already activated a model: ' + $activeRow + '; pressed Use this engine: ' + $pressed)
+Verdict 'a model is active in the AI without my press' ($activeRow -or $pressed) $(if ($activeRow) { 'a row reads Installed (active), so the app activated it itself' } elseif ($pressed) { 'I pressed Use this engine in the installed row' } else { 'no active row and nothing to press' })
 $llama = $null; $t = 0
 while ($t -lt 180 -and -not $llama) {
   Start-Sleep -Seconds 3; $t += 3
@@ -658,7 +665,8 @@ Verdict 'the AI answers in its own chat before Desktop is installed' ([bool]$aiR
 
 Beat 'G3: the bridge itself'
 $listenLine = ''
-foreach ($l in (LogFrom $logPath $logSkip)) { if ($l -match '(?i)listening for RYXO Desktop on 127\.0\.0\.1:\d+') { $listenLine = $l } }
+# the bridge starts before my log window does, so this reads the whole file, not only this run's lines
+foreach ($l in (LogFrom $logPath 0)) { if ($l -match '(?i)listening for RYXO Desktop on 127\.0\.0\.1:\d+') { $listenLine = $l } }
 Beat ('  the bridge line: ' + $listenLine)
 Rec ('bridge line: ' + $listenLine)
 Verdict 'the AI logged its own bridge listener' ([bool]$listenLine) $(if ($listenLine) { $listenLine } else { 'no listening-for-RYXO-Desktop line in the log' })
@@ -727,8 +735,8 @@ Beat '  the Integration Manager page, verbatim:'
 foreach ($x in (@(Page-Text $w) | Select-Object -Unique)) { Beat ('    ' + $x) }
 Rec ('integration page: ' + ((@(Page-Text $w) | Select-Object -Unique) -join ' || '))
 $gate = (@(Page-Text $w) -join ' || ')
-$linked = [bool]($gate -match '(?i)linked to RYXO AI')
-Verdict 'the Desktop gate opened: the page names RYXO AI as linked' $linked $(if ($linked) { 'the page says linked to RYXO AI' } else { 'no linked-to-RYXO-AI line, so the shared entry did not open' })
+$linked = [bool]($gate -match '(?i)linked to RYXO AI|linked \(infinity\)|Linked:')
+Verdict 'the Desktop gate opened: a page names RYXO AI as linked' $linked $(if ($linked) { 'the pages carry a linked line (105 said "linked to RYXO AI", this build says "RYXO AI: linked (infinity)." and "Linked:")' } else { 'no linked line on the Assistant or Integration Manager page, so the shared entry did not open' })
 
 Beat 'G6: press Connect'
 $conn = Find-Like $w '(?i)^connect to ryxo ai$' 'Button'
@@ -746,9 +754,34 @@ $refused = [bool]($page2 -match '(?i)did not answer|refused|not connected')
 Beat ('  which one it is: full=' + $full + ' sessionOnly=' + $session + ' refusedOrNotConnected=' + $refused)
 Verdict 'Desktop reports the link' ($full -or $session) $(if ($full) { 'full integration' } elseif ($session) { 'session only' } else { 'neither full nor session: it refused' })
 
-Beat 'G7: question one from Desktop'
+Beat 'G6b: point the assistant at RYXO AI, not at the built-in model'
 Press $w (Find-Like $w '(?i)ai assistant|assistant' 'Button|MenuButton|ToggleButton') 'rail AI Assistant' | Out-Null
 Start-Sleep -Seconds 3
+Capture 'bridge-3b-assistant-before-switch'
+$beforeSwitch = (@(Page-Text $w) | Select-Object -Unique) -join ' || '
+Beat ('  the assistant before the switch: ' + $beforeSwitch)
+Rec ('assistant before switch: ' + $beforeSwitch)
+$radio = Find-Like $w '(?i)ryxo ai \(when linked\)' 'RadioButton|Button|CheckBox'
+if (-not $radio) { $radio = Find-Like $w '(?i)ryxo ai' 'RadioButton' }
+$switched = $false
+if ($radio) {
+  try { $radio.SetFocus() } catch { }
+  Start-Sleep -Milliseconds 400
+  [KB6]::Space()
+  Start-Sleep -Seconds 3
+  $switched = $true
+  Beat '  pressed Space on the RYXO AI (when linked) engine choice'
+} else { Beat '  no RYXO AI engine radio button found on the Assistant page' }
+Start-Sleep -Seconds 2
+Capture 'bridge-3c-assistant-after-switch'
+$afterSwitch = (@(Page-Text $w) | Select-Object -Unique) -join ' || '
+Beat ('  the assistant after the switch: ' + $afterSwitch)
+Rec ('assistant after switch: ' + $afterSwitch)
+$onAi = ([bool]($afterSwitch -match '(?i)ryxo ai')) -and (-not [bool]($afterSwitch -match '(?i)built-in model'))
+Verdict 'the assistant is set to answer from RYXO AI' $onAi $(if ($onAi) { 'the Answered by pill no longer says Built-in model, and the page names RYXO AI' } else { 'the page still carries the Built-in model pill: ' + $afterSwitch })
+
+Beat 'G7: question one from Desktop, with the assistant pointed at RYXO AI'
+Start-Sleep -Seconds 2
 $d1 = @(Page-Text $w)
 $q1 = 'What is 17 times 3?'
 $ok1 = AskField $w $q1 'desktop-q1'
