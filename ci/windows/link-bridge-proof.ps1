@@ -670,6 +670,18 @@ foreach ($l in (LogFrom $logPath 0)) { if ($l -match '(?i)listening for RYXO Des
 Beat ('  the bridge line: ' + $listenLine)
 Rec ('bridge line: ' + $listenLine)
 Verdict 'the AI logged its own bridge listener' ([bool]$listenLine) $(if ($listenLine) { $listenLine } else { 'no listening-for-RYXO-Desktop line in the log' })
+
+# the runtime extraction is the diagnostic main asked for: did it run twice, and did the open fail
+$extracts = @(LogFrom $logPath 0 | Where-Object { $_ -match '(?i)decrypted runtime:llama-cpp-windows-cpu-x64' })
+$cannotOpen = @(LogFrom $logPath 0 | Where-Object { $_ -match '(?i)cannot open the encrypted runtime' })
+$notEmpty = @(LogFrom $logPath 0 | Where-Object { $_ -match '(?i)DirectoryNotEmptyException|deleteTree' })
+Beat ('  runtime extraction lines for llama-cpp-windows-cpu-x64 in the whole log: ' + $extracts.Count)
+foreach ($l in $extracts) { Beat ('    ai: ' + $l); Rec ('extract: ' + $l) }
+Beat ('  "cannot open the encrypted runtime" lines: ' + $cannotOpen.Count)
+foreach ($l in $cannotOpen) { Beat ('    ai: ' + $l); Rec ('cannot open: ' + $l) }
+foreach ($l in $notEmpty) { Beat ('    ai: ' + $l); Rec ('not empty: ' + $l) }
+Verdict 'the runtime extraction did not run twice' ($extracts.Count -le 1) ($extracts.Count.ToString() + ' extraction line(s) for llama-cpp-windows-cpu-x64 in the whole log')
+Verdict 'no "cannot open the encrypted runtime" line in this build' ($cannotOpen.Count -eq 0) ($cannotOpen.Count.ToString() + ' such line(s), and ' + $notEmpty.Count + ' deleteTree or DirectoryNotEmpty line(s)')
 $portTaken = @(LogFrom $logPath $logSkip | Where-Object { $_ -match '(?i)dials this port and no other|portTaken|in use' })
 foreach ($l in $portTaken) { Beat ('  a port-taken line: ' + $l) }
 if ($portTaken.Count -gt 0) { Rec ('port taken: ' + ($portTaken -join ' | ')) }
