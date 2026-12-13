@@ -533,6 +533,16 @@ function Lang([string]$t) {
   if ($t -match '[\u4E00-\u9FFF]') { return 'CJK' }
   return 'Latin'
 }
+function RoleTokens([string]$t) {
+  # a chat-template role label printed inside the answer is a fault in its own right, so it gets
+  # its own field: on the rebuilt build "assistant" and "user" came back as lines of a bubble
+  $hits = @()
+  foreach ($line in ($t -split "`r?`n")) {
+    $l = $line.Trim()
+    if ($l -match '^(?i)"?(user|assistant|system|tool)"?:?$') { $hits += $l }
+  }
+  return $hits
+}
 function Numbers([string]$t) {
   $out = @()
   foreach ($m in [regex]::Matches($t, '(?<![0-9])[0-9]{1,4}(?![0-9])')) { $out += $m.Value }
@@ -684,6 +694,9 @@ foreach ($a in $asks) {
   Rec ('ANSWER ' + $a.Tag + ': ' + $flat)
   Rec ('ANSWER ONLY ' + $a.Tag + ': [' + $flatOnly + '] form: ' + $form)
   Rec ('ATTRIBUTION ' + $a.Tag + ': [' + $attrib + ']')
+  $roles = @(RoleTokens $answer)
+  Rec ('ROLETOKEN ' + $a.Tag + ': ' + $(if ($roles.Count) { ($roles -join ', ') } else { 'none' }))
+  Verdict ($a.Tag + ' the bubble contains no chat-template role token') ($roles.Count -eq 0) $(if ($roles.Count) { 'found: ' + ($roles -join ', ') } else { 'none' })
   $lang = Lang $answerOnly
   Rec ('LANG ' + $a.Tag + ': ' + $lang + ' [' + $answerOnly + ']')
   Rec ('numbers in the answer itself at ' + $a.Tag + ': ' + ($nums -join ', '))
@@ -706,16 +719,22 @@ foreach ($a in $asks) {
   $inj = @($added | Where-Object { $_ -match '(?i)inject' })
   if ($inj.Count -eq 0) { Beat '    no line about injected sources during this ask'; Rec ('INJECTED ' + $a.Tag + ': no line mentioning inject') }
   foreach ($l in $inj) { Beat ('    injected: ' + $l); Rec ('INJECTED ' + $a.Tag + ': ' + $l) }
-  $chatResults += [pscustomobject]@{ Tag = $a.Tag; Ask = $a.Text; Answer = $answer; AnswerOnly = $answerOnly; Form = $form; Lang = $lang; Attrib = $attrib; Numbers = ($nums -join ',') }
+  $chatResults += [pscustomobject]@{ Tag = $a.Tag; Ask = $a.Text; Answer = $answer; AnswerOnly = $answerOnly; Form = $form; Lang = $lang; Roles = ($roles -join ','); Attrib = $attrib; Numbers = ($nums -join ',') }
   Start-Sleep -Seconds 2
 }
 
 Beat ('P2: every ask, side by side (' + $asks.Count + ' asks)')
 foreach ($r in $chatResults) {
   Beat ('    ' + $r.Tag + ' | ' + $r.Ask + ' | ' + $r.AnswerOnly + ' | ' + $r.Form + ' | ' + $r.Lang + ' | attribution: ' + $(if ($r.Attrib) { $r.Attrib } else { 'none' }))
-  Rec ('ROW ' + $r.Tag + ' | asked: ' + $r.Ask + ' | answer: ' + ($r.AnswerOnly -replace "`r?`n", ' / ') + ' | form: ' + $r.Form + ' | script: ' + $r.Lang + ' | attribution: ' + $(if ($r.Attrib) { $r.Attrib } else { 'none' }))
+  Rec ('ROW ' + $r.Tag + ' | asked: ' + $r.Ask + ' | answer: ' + ($r.AnswerOnly -replace "`r?`n", ' / ') + ' | form: ' + $r.Form + ' | script: ' + $r.Lang + ' | role tokens: ' + $(if ($r.Roles) { $r.Roles } else { 'none' }) + ' | attribution: ' + $(if ($r.Attrib) { $r.Attrib } else { 'none' }))
 }
 Verdict ('all ' + $asks.Count + ' asks happened in the app''s own chat') ($chatResults.Count -eq $asks.Count) ($chatResults.Count.ToString() + ' of ' + $asks.Count)
+Beat 'P6: chat-template role tokens, ask by ask'
+$withRoles = @($chatResults | Where-Object { $_.Roles })
+if ($withRoles.Count -eq 0) { Beat '  no bubble in this run contains a chat-template role token'; Rec 'ROLETOKEN SUMMARY: none in this run' }
+foreach ($r in $withRoles) { Beat ('    ' + $r.Tag + ': ' + $r.Roles + ' inside [' + ($r.Answer -replace "`r?`n", ' / ') + ']'); Rec ('ROLETOKEN SUMMARY ' + $r.Tag + ': ' + $r.Roles) }
+Verdict 'no bubble in this run contains a chat-template role token' ($withRoles.Count -eq 0) ($withRoles.Count.ToString() + ' of ' + $chatResults.Count + ' bubbles')
+
 Beat 'P5: the language check, four repeats of one sum'
 $rep = @($chatResults | Where-Object { $_.Tag -match '^g[0-9]$' })
 foreach ($r in $rep) { Beat ('    ' + $r.Tag + ': ' + $r.Lang + ' [' + $r.AnswerOnly + ']'); Rec ('LANGROW ' + $r.Tag + ': ' + $r.Lang + ' [' + $r.AnswerOnly + ']') }
