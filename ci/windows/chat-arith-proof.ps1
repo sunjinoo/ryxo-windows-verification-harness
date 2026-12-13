@@ -14,6 +14,7 @@ app is mangling short numeric answers.
 #>
 param(
   [string]$AiAsset = '', [string]$AiSha = '',
+  [int]$CairoParagraphs = 0,
   [switch]$PressStop,
   [switch]$PressSend,
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots')
@@ -830,6 +831,70 @@ Beat 'P4: every line this run added that mentions an injected source'
 $allInj = @(LogFrom $logPath $logSkip | Where-Object { $_ -match '(?i)inject' })
 if ($allInj.Count -eq 0) { Beat '  the AI log has no line mentioning an injected source in this run'; Rec 'INJECTED: none in this run' }
 foreach ($l in $allInj) { Beat ('    injected: ' + $l); Rec ('INJECTED ALL: ' + $l) }
+if ($CairoParagraphs -gt 0) {
+  Beat ('P7: the Cairo paragraph ' + $CairoParagraphs + ' times, each in a fresh conversation, every app log line recorded')
+  # the language retry logs "retry kind=language (start|third-script|not-english)", so this phase records
+  # every line the app log adds during each ask, whole, and the final answer beside it
+  $paraText = 'Write a short paragraph about Cairo.'
+  $englishWords = @('the','and','is','of','a','in','to','it','was','has','with','for','city','cairo','egypt','on','as','that','from','are','by','its','an','at','which','this')
+  $paraRows = @()
+  for ($k = 1; $k -le $CairoParagraphs; $k++) {
+    $ptag = 'para' + $k
+    Beat ('P7 ' + $ptag + ': asking [' + $paraText + ']')
+    Rec ('ASK ' + $ptag + ': ' + $paraText)
+    [DS]::ShowWindow($aiWin.Current.NativeWindowHandle, 3) | Out-Null
+    Start-Sleep -Milliseconds 500
+    [DS]::Focus($aiWin.Current.NativeWindowHandle) | Out-Null
+    Start-Sleep -Seconds 1
+    $chatBtn2 = Find-Like $aiWin '(?i)^chat$' 'Button'
+    if ($chatBtn2) { Press1 $aiWin $chatBtn2 'Chat' | Out-Null; Start-Sleep -Seconds 3 }
+    $nc2 = Find-Like $aiWin '(?i)^\+ new conversation$' 'Button'
+    if ($nc2) { Press1 $aiWin $nc2 'New conversation' | Out-Null; Start-Sleep -Seconds 4 }
+    $comp2 = Composer $aiWin
+    if (-not $comp2) { Beat ('  HARNESS FAULT: no composer at ' + $ptag); Rec ('HARNESS FAULT: no composer at ' + $ptag); break }
+    $before2 = @(Page-Text $aiWin)
+    $skip2 = 0
+    if ($logPath) { $skip2 = @(Get-Content $logPath -ErrorAction SilentlyContinue).Count }
+    Ask2 $aiWin $comp2 $paraText ('ask ' + $ptag) | Out-Null
+    $echo2 = Echoed $aiWin $paraText 20
+    Rec ('echo ' + $ptag + ': ' + $echo2)
+    $t2 = 0; $stable2 = 0; $prev2 = ($before2 -join '|'); $saw2 = @()
+    while ($t2 -lt 300) {
+      Start-Sleep -Seconds 3; $t2 += 3
+      $now2 = @(Page-Text $aiWin)
+      $new2 = @($now2 | Where-Object { $before2 -notcontains $_ -and $_.Trim().Length -ge 1 -and $_ -ne $paraText -and $labelWords -notcontains $_.Trim() })
+      if ($new2.Count -gt 0) { $saw2 = $new2 }
+      $key2 = ($now2 -join '|')
+      if ($key2 -eq $prev2) { $stable2++ } else { $stable2 = 0; $prev2 = $key2 }
+      if ($new2.Count -gt 0 -and $stable2 -ge 2 -and $t2 -ge 9) { break }
+    }
+    Win-Shot $aiWin ($ptag + '-after') | Out-Null
+    $page2 = @(Page-Text $aiWin)
+    Set-Content -Path (Join-Path $OutDir ('chat-' + $ptag + '.txt')) -Value $page2 -Encoding utf8
+    $ans2 = ($saw2 -join ' || ')
+    $flat2 = ($ans2 -replace "`r?`n", ' / ')
+    Rec ('ANSWER ' + $ptag + ': ' + $flat2)
+    $first2 = @(($ans2 -split "`r?`n") | Where-Object { $_.Trim() })[0]
+    Rec ('FIRSTLINE ' + $ptag + ': ' + $first2)
+    $lines2 = @()
+    if ($logPath) { $lines2 = @(LogFrom $logPath $skip2) }
+    foreach ($l in $lines2) { Rec ('APPLOG ' + $ptag + ': ' + $l) }
+    $retry2 = @($lines2 | Where-Object { $_ -match '(?i)retry kind=language' })
+    Rec ('RETRY ' + $ptag + ': ' + $(if ($retry2.Count) { ($retry2 -join ' | ') } else { 'none' }))
+    $words2 = @([regex]::Matches($ans2, '[A-Za-z0-9\u0600-\u06FF\u0400-\u04FF\u4E00-\u9FFF]+') | ForEach-Object { $_.Value })
+    $dig2 = @($words2 | Where-Object { $_ -match '[A-Za-z]' -and $_ -match '[0-9]' })
+    $eng2 = @($words2 | Where-Object { $englishWords -contains $_.ToLower() })
+    $lang2 = Lang $ans2
+    Rec ('MEASURE ' + $ptag + ': words ' + $words2.Count + ', digit words ' + $dig2.Count + ', English words ' + $eng2.Count + ', script ' + $lang2 + ', seconds ' + $t2)
+    $paraRows += [pscustomobject]@{ Tag = $ptag; Retry = ($retry2 -join ' | '); Words = $words2.Count; Digit = $dig2.Count; Eng = $eng2.Count; Script = $lang2; Answer = $flat2 }
+    Start-Sleep -Seconds 2
+  }
+  foreach ($r in $paraRows) {
+    Beat ('    ' + $r.Tag + ' retry: ' + $(if ($r.Retry) { $r.Retry } else { 'none' }) + ' | ' + $r.Script + ', ' + $r.Words + ' words, ' + $r.Eng + ' English, ' + $r.Digit + ' digit words')
+  }
+  Rec ('PARA SUMMARY: ' + (($paraRows | ForEach-Object { $_.Tag + ' retry=' + $(if ($_.Retry) { 'yes' } else { 'no' }) + ' script=' + $_.Script + ' eng=' + $_.Eng }) -join '; '))
+}
+
 Rec ('verdicts: ' + ($Verdicts -join '; '))
 foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(java|llama)' })) { try { $pp.Kill() } catch { } }
 Beat 'done'
