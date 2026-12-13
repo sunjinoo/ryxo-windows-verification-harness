@@ -15,6 +15,7 @@ app is mangling short numeric answers.
 param(
   [string]$AiAsset = '', [string]$AiSha = '',
   [switch]$PressStop,
+  [switch]$PressSend,
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots')
 )
 $ErrorActionPreference = 'Continue'
@@ -663,7 +664,7 @@ foreach ($a in $asks) {
   # and the build that ships has a retry behind it that must not fire silently
   $stopAtPress = ''
   $stopPressed = $false
-  if ($PressStop -and $a.Tag -eq 'a1') {
+  if (($PressStop -or $PressSend) -and $a.Tag -eq 'a1') {
     $t2 = 0; $streamed = $false
     while ($t2 -lt 90 -and -not $streamed) {
       Start-Sleep -Seconds 2; $t2 += 2
@@ -677,17 +678,35 @@ foreach ($a in $asks) {
       }
     }
     foreach ($b in @(Controls $aiWin)) { Beat ('    button while answering: ' + $b); Rec ('STOPBTN ' + $b) }
-    $stopBtn = Find-Like $aiWin '(?i)^(stop|stop generating|stop response|stop answering|stop writing)$' 'Button'
-    if ($stopBtn) {
-      $stopName = ''
-      try { $stopName = $stopBtn.Current.Name } catch { }
-      Press1 $aiWin $stopBtn 'Stop' | Out-Null
-      $stopPressed = $true
-      Beat ('  pressed Stop: [' + $stopName + ']')
-      Rec ('STOPPRESS a1: pressed [' + $stopName + ']')
+    if ($PressSend) {
+      # press Send while the answer is arriving: the sentence the app shows back is the reading
+      $sendBtn = Find-Like $aiWin '(?i)^send$' 'Button'
+      if ($sendBtn) {
+        Press1 $aiWin $sendBtn 'Send (mid-answer)' | Out-Null
+        $stopPressed = $true
+        Beat '  pressed Send while the answer was arriving'
+        Rec ('SENDPRESS a1: pressed [Send] at ' + (Get-Date -Format 'HH:mm:ss.fff') + '; the page showed: ' + $stopAtPress)
+        Start-Sleep -Seconds 4
+        $afterSend = @(Page-Text $aiWin | Select-Object -Unique)
+        Beat ('  the page 4 s after that press: ' + (($afterSend -join ' || ') -replace "`r?`n", ' / '))
+        Rec ('SENDAFTER a1: ' + (($afterSend -join ' || ') -replace "`r?`n", ' / '))
+      } else {
+        Beat '  there is no Send button on the page while it is answering'
+        Rec 'SENDPRESS a1: no Send button on the page while it was answering'
+      }
     } else {
-      Beat '  there is no Stop button on the page while it is answering'
-      Rec 'STOPPRESS a1: no Stop button on the page while it was answering; the buttons are listed above'
+      $stopBtn = Find-Like $aiWin '(?i)^(stop|stop generating|stop response|stop answering|stop writing)$' 'Button'
+      if ($stopBtn) {
+        $stopName = ''
+        try { $stopName = $stopBtn.Current.Name } catch { }
+        Press1 $aiWin $stopBtn 'Stop' | Out-Null
+        $stopPressed = $true
+        Beat ('  pressed Stop: [' + $stopName + ']')
+        Rec ('STOPPRESS a1: pressed [' + $stopName + ']')
+      } else {
+        Beat '  there is no Stop button on the page while it is answering'
+        Rec 'STOPPRESS a1: no Stop button on the page while it was answering; the buttons are listed above'
+      }
     }
   }
   $t = 0; $stable = 0; $prev = ($before -join '|'); $saw = @()
