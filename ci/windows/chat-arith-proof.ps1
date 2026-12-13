@@ -677,8 +677,12 @@ foreach ($a in $asks) {
   if ($attrib) { $answerOnly = ($answer -replace [regex]::Escape($attrib), '').Trim() }
   $form = $(if ($answerOnly -match '^[0-9]{1,6}$') { 'bare number' } else { 'sentence or other' })
   $nums = Numbers $answerOnly
-  Rec ('ANSWER ' + $a.Tag + ': ' + $answer)
-  Rec ('ANSWER ONLY ' + $a.Tag + ': [' + $answerOnly + '] form: ' + $form)
+  # a bubble can hold several lines; the record keeps them on one line so nothing after the
+  # first newline is lost, and the page dump beside it keeps the layout as it was
+  $flat = ($answer -replace "`r?`n", ' / ')
+  $flatOnly = ($answerOnly -replace "`r?`n", ' / ')
+  Rec ('ANSWER ' + $a.Tag + ': ' + $flat)
+  Rec ('ANSWER ONLY ' + $a.Tag + ': [' + $flatOnly + '] form: ' + $form)
   Rec ('ATTRIBUTION ' + $a.Tag + ': [' + $attrib + ']')
   $lang = Lang $answerOnly
   Rec ('LANG ' + $a.Tag + ': ' + $lang + ' [' + $answerOnly + ']')
@@ -709,7 +713,7 @@ foreach ($a in $asks) {
 Beat ('P2: every ask, side by side (' + $asks.Count + ' asks)')
 foreach ($r in $chatResults) {
   Beat ('    ' + $r.Tag + ' | ' + $r.Ask + ' | ' + $r.AnswerOnly + ' | ' + $r.Form + ' | ' + $r.Lang + ' | attribution: ' + $(if ($r.Attrib) { $r.Attrib } else { 'none' }))
-  Rec ('ROW ' + $r.Tag + ' | asked: ' + $r.Ask + ' | answer: ' + $r.AnswerOnly + ' | form: ' + $r.Form + ' | script: ' + $r.Lang + ' | attribution: ' + $(if ($r.Attrib) { $r.Attrib } else { 'none' }))
+  Rec ('ROW ' + $r.Tag + ' | asked: ' + $r.Ask + ' | answer: ' + ($r.AnswerOnly -replace "`r?`n", ' / ') + ' | form: ' + $r.Form + ' | script: ' + $r.Lang + ' | attribution: ' + $(if ($r.Attrib) { $r.Attrib } else { 'none' }))
 }
 Verdict ('all ' + $asks.Count + ' asks happened in the app''s own chat') ($chatResults.Count -eq $asks.Count) ($chatResults.Count.ToString() + ' of ' + $asks.Count)
 Beat 'P5: the language check, four repeats of one sum'
