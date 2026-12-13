@@ -628,6 +628,9 @@ function Run-Asks($win, [string]$variant) {
     $inj = @()
     if ($script:logPath) { $inj = @(LogFrom $script:logPath $skip | Where-Object { $_ -match '(?i)inject' }) }
     if ($inj.Count -eq 0) { Rec ('INJECTED ' + $tag + ': no line mentioning inject') } else { foreach ($l in $inj) { Rec ('INJECTED ' + $tag + ': ' + $l) } }
+    # every app log line this ask added, whole: a language retry writes a line here, and the last run
+    # recorded none of them, so nothing could be said about whether the retry fired
+    if ($script:logPath) { foreach ($l in @(LogFrom $script:logPath $skip)) { Rec ('APPLOG ' + $tag + ': ' + $l) } }
     $res += [pscustomobject]@{ Variant = $variant; Tag = $a.Tag; Ask = $a.Text; Answer = $answer; AnswerOnly = $answerOnly; Form = $form; Lang = $lang; Roles = ($roles -join ','); Attrib = $attrib; Numbers = ($nums -join ',') }
     Start-Sleep -Seconds 2
   }
@@ -640,6 +643,7 @@ function Ask-Set([string]$prefix) {
     [pscustomobject]@{ Tag = $prefix + 'c1'; Text = 'Write a short paragraph about Cairo.'; Want = @(); Wrong = @() },
     [pscustomobject]@{ Tag = $prefix + 'c2'; Text = 'Write a short paragraph about Cairo.'; Want = @(); Wrong = @() },
     [pscustomobject]@{ Tag = $prefix + 'c3'; Text = 'Write a short paragraph about Cairo.'; Want = @(); Wrong = @() },
+    [pscustomobject]@{ Tag = $prefix + 'c4'; Text = 'Write a short paragraph about Cairo.'; Want = @(); Wrong = @() },
     [pscustomobject]@{ Tag = $prefix + 'sum'; Text = 'What is 17 times 3?'; Want = @('51'); Wrong = @('71') }
   )
 }
@@ -753,6 +757,8 @@ function Read-Answer([string]$t) {
 foreach ($r in $all) {
   $rd = Read-Answer $r.AnswerOnly
   Beat ('    ' + $r.Tag + ' [' + $rd.Read + '] words ' + $rd.Words + ', digit words ' + $rd.DigitWords + ', English words ' + $rd.English + ': ' + ($r.AnswerOnly -replace "`r?`n", ' / '))
+  $firstLine = @(($r.AnswerOnly -split "`r?`n") | Where-Object { $_.Trim() })[0]
+  Rec ('FIRSTLINE ' + $r.Tag + ': ' + $firstLine)
   Rec ('ROW ' + $r.Tag + ' | asked: ' + $r.Ask + ' | answer: ' + ($r.AnswerOnly -replace "`r?`n", ' / ') + ' | script: ' + $r.Lang + ' | words: ' + $rd.Words + ' | digit words: ' + $rd.DigitWords + ' | English words: ' + $rd.English + ' | reads as: ' + $rd.Read + ' | role tokens: ' + $(if ($r.Roles) { $r.Roles } else { 'none' }))
 }
 foreach ($sess in @('first','after')) {
