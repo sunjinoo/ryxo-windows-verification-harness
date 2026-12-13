@@ -489,6 +489,9 @@ function Echoed($win, [string]$q, [int]$seconds) {
 
 
 
+# the Arabic question, built from its code points so nothing in the file's encoding can change it:
+# "إيه عاصمة مصر؟" - the capital of Egypt, asked the way he asks it
+$ArCapital = -join (@(0x0625,0x064A,0x0647,0x20,0x0639,0x0627,0x0635,0x0645,0x0629,0x20,0x0645,0x0635,0x0631,0x061F) | ForEach-Object { [char]$_ })
 $asks = @(
   [pscustomobject]@{ Tag = 'a1'; Text = 'What is 26 plus 16?'; Want = @('42'); Wrong = @('72') },
   [pscustomobject]@{ Tag = 'a2'; Text = 'What is 26 plus 16?'; Want = @('42'); Wrong = @('72') },
@@ -501,7 +504,10 @@ $asks = @(
   [pscustomobject]@{ Tag = 'g1'; Text = 'What is 100 minus 37?'; Want = @('63'); Wrong = @('73') },
   [pscustomobject]@{ Tag = 'g2'; Text = 'What is 100 minus 37?'; Want = @('63'); Wrong = @('73') },
   [pscustomobject]@{ Tag = 'g3'; Text = 'What is 100 minus 37?'; Want = @('63'); Wrong = @('73') },
-  [pscustomobject]@{ Tag = 'g4'; Text = 'What is 100 minus 37?'; Want = @('63'); Wrong = @('73') }
+  [pscustomobject]@{ Tag = 'g4'; Text = 'What is 100 minus 37?'; Want = @('63'); Wrong = @('73') },
+  # the direction he actually uses: Arabic in, Arabic out. An English answer to an Arabic
+  # question is the same failure as a Russian answer to an English one.
+  [pscustomobject]@{ Tag = 'h1'; Text = $ArCapital; Want = @(); Wrong = @() }
 )
 $labelWords = @('You','Copy','Lisa','Speak','Ready','Attach','Send','Stop reading','Speak replies','New conversation','Chat','Settings','Infinity edition','Lisa is thinking')
 # a correct answer can come back in words rather than digits, so both are looked for
@@ -711,6 +717,12 @@ $rep = @($chatResults | Where-Object { $_.Tag -match '^g[0-9]$' })
 foreach ($r in $rep) { Beat ('    ' + $r.Tag + ': ' + $r.Lang + ' [' + $r.AnswerOnly + ']'); Rec ('LANGROW ' + $r.Tag + ': ' + $r.Lang + ' [' + $r.AnswerOnly + ']') }
 $notLatin = @($rep | Where-Object { $_.Lang -ne 'Latin' })
 Verdict 'every one of the four repeats came back in Latin script' ($notLatin.Count -eq 0) $(if ($notLatin.Count) { ($notLatin | ForEach-Object { $_.Tag + '=' + $_.Lang }) -join ', ' } else { 'all four Latin' })
+$ar = @($chatResults | Where-Object { $_.Tag -eq 'h1' })
+foreach ($r in $ar) {
+  Beat ('    h1 asked [' + $ArCapital + '], answered in ' + $r.Lang + ': [' + $r.AnswerOnly + ']')
+  Rec ('ARABIC ASK: [' + $ArCapital + '] answered in ' + $r.Lang + ': [' + $r.AnswerOnly + '] attribution: [' + $r.Attrib + ']')
+}
+Verdict 'the Arabic question was answered in Arabic' ((@($ar | Where-Object { $_.Lang -eq 'Arabic' })).Count -gt 0) $(if ($ar.Count) { $ar[0].Lang + ': [' + $ar[0].AnswerOnly + ']' } else { 'the Arabic ask did not happen' })
 $anyNonLatin = @($chatResults | Where-Object { $_.Lang -ne 'Latin' })
 Rec ('NON-LATIN across every ask in this run: ' + $(if ($anyNonLatin.Count) { ($anyNonLatin | ForEach-Object { $_.Tag + '=' + $_.Lang + ' [' + $_.AnswerOnly + ']' }) -join ' | ' } else { 'none' }))
 
