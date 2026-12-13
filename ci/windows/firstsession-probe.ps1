@@ -495,6 +495,111 @@ function Echoed($win, [string]$q, [int]$seconds) {
 # empty string because this definition was missing from this script, so h1 was never tested there.
 $ArCapital = -join (@(0x0625,0x064A,0x0647,0x20,0x0639,0x0627,0x0635,0x0645,0x0629,0x20,0x0645,0x0635,0x0631,0x061F) | ForEach-Object { [char]$_ })
 
+function Kill-Ai() {
+  foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(java|llama)' })) { try { $pp.Kill(); Beat ('  closed ' + $pp.ProcessName + ' pid ' + $pp.Id) } catch { } }
+  Start-Sleep -Seconds 5
+}
+function Start-Ai([string]$bat, [string]$batDir) {
+  Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $bat + '"')) -WorkingDirectory $batDir | Out-Null
+  $win = $null; $t = 0
+  while ($t -lt 240 -and -not $win) {
+    Start-Sleep -Seconds 5; $t += 5
+    foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^java' })) {
+      $x = App-Win $pp.Id '(?i)ryxo ai'
+      if ($x) { $win = $x; Beat ('  AI window after ' + $t + ' s: [' + $x.Current.Name + '], pid ' + $pp.Id); break }
+    }
+  }
+  return $win
+}
+function Run-Asks($win, [string]$variant) {
+  $res = @()
+  foreach ($a in $asks) {
+    $tag = $variant + '-' + $a.Tag
+    Beat ('P2 ' + $tag + ': asking [' + $a.Text + ']')
+    Rec ('ASK ' + $tag + ': ' + $a.Text)
+    [DS]::ShowWindow($win.Current.NativeWindowHandle, 3) | Out-Null
+    Start-Sleep -Milliseconds 500
+    [DS]::Focus($win.Current.NativeWindowHandle) | Out-Null
+    Start-Sleep -Seconds 1
+    $chatBtn = Find-Like $win '(?i)^chat$' 'Button'
+    if ($chatBtn) { Press1 $win $chatBtn 'Chat' | Out-Null; Start-Sleep -Seconds 3 }
+    $nc = Find-Like $win '(?i)^\+ new conversation$' 'Button'
+    $fresh = $false
+    if ($nc) { Press1 $win $nc 'New conversation' | Out-Null; Start-Sleep -Seconds 4; $fresh = $true }
+    Rec ('FRESH ' + $tag + ': ' + $fresh)
+    $comp = Composer $win
+    if (-not $comp) { Beat ('  HARNESS FAULT: no composer for ' + $tag); Rec ('HARNESS FAULT: no composer at ' + $tag); break }
+    $before = @(Page-Text $win)
+    $skip = 0; if ($script:logPath) { $skip = @(Get-Content $script:logPath -ErrorAction SilentlyContinue).Count }
+    Win-Shot $win ($tag + '-before') | Out-Null
+    Ask2 $win $comp $a.Text ('ask ' + $tag) | Out-Null
+    $echo = Echoed $win $a.Text 20
+    if (-not $echo) {
+      $sb = Find-Like $win '(?i)^send$' 'Button'
+      if ($sb) { Press1 $win $sb 'Send' | Out-Null; $echo = Echoed $win $a.Text 15 }
+    }
+    Rec ('echo ' + $tag + ': ' + $echo)
+    $t = 0; $stable = 0; $prev = ($before -join '|'); $saw = @()
+    while ($t -lt 300) {
+      Start-Sleep -Seconds 3; $t += 3
+      $now = @(Page-Text $win)
+      $new = @($now | Where-Object { $before -notcontains $_ -and $_.Trim().Length -ge 1 -and $_ -ne $a.Text -and $labelWords -notcontains $_.Trim() } | Select-Object -Unique)
+      if ($new.Count -gt 0) { $saw = $new }
+      $key = ($now -join '|')
+      if ($key -eq $prev) { $stable++ } else { $stable = 0; $prev = $key }
+      Beat ('  at ' + $t + ' s, ' + $new.Count + ' new element(s), stable ' + $stable + ': ' + $(if ($new.Count) { (($new -join ' || ') -replace "`r?`n", ' / ') } else { 'nothing new' }))
+      if ($new.Count -gt 0 -and $stable -ge 2 -and $t -ge 9) { break }
+    }
+    Win-Shot $win ($tag + '-after') | Out-Null
+    $page = @(Page-Text $win | Select-Object -Unique)
+    $dump = Join-Path $OutDir ('chat-' + $tag + '.txt')
+    Set-Content -Path $dump -Value $page -Encoding utf8
+    Rec ('PAGE ' + $tag + ': ' + (($page -join ' || ') -replace "`r?`n", ' / '))
+    $answer = ($saw -join ' || ')
+    $attrib = ''
+    foreach ($pat in @('This was from the conversation[^\r\n|]*', '\(I used information from the conversation[^\r\n|]*')) {
+      $am = [regex]::Match($answer, $pat)
+      if ($am.Success) { $attrib = $am.Value.Trim(); break }
+    }
+    $answerOnly = $answer
+    if ($attrib) { $answerOnly = ($answer -replace [regex]::Escape($attrib), '').Trim() }
+    $flat = ($answer -replace "`r?`n", ' / ')
+    $flatOnly = ($answerOnly -replace "`r?`n", ' / ')
+    $form = $(if ($answerOnly -match '^[0-9]{1,6}$') { 'bare number' } else { 'sentence or other' })
+    $nums = Numbers $answerOnly
+    $lang = Lang $answerOnly
+    $roles = @(RoleTokens $answer)
+    Rec ('ANSWER ' + $tag + ': ' + $flat)
+    Rec ('ANSWER ONLY ' + $tag + ': [' + $flatOnly + '] form: ' + $form)
+    Rec ('LANG ' + $tag + ': ' + $lang)
+    Rec ('ROLETOKEN ' + $tag + ': ' + $(if ($roles.Count) { ($roles -join ', ') } else { 'none' }))
+    Rec ('ATTRIBUTION ' + $tag + ': [' + $attrib + ']')
+    if ($saw.Count -eq 0) {
+      # the page tree reports each text element twice, so the question as asked is two entries and a
+      # second bubble holding the same text makes four: an echo is an answer, not a missing one
+      $rawPage = @(Page-Text $win)
+      $qCopies = @($rawPage | Where-Object { $_.Trim() -eq $a.Text }).Count
+      Rec ('NO ANSWER ' + $tag + ': no new text after ' + $t + ' seconds; question copies on the page: ' + $qCopies)
+      if ($qCopies -ge 4) {
+        $saw = @($a.Text)
+        Rec ('ECHO ' + $tag + ': the bubble holds the question text itself, ' + $a.Text.Length + ' characters, so the model echoed the question')
+      }
+    }
+    Verdict ($tag + ' an answer appeared') ($saw.Count -gt 0) $(if ($saw.Count) { $flat } else { 'no answer after ' + $t + ' seconds' })
+    Verdict ($tag + ' no chat-template role token in the bubble') ($roles.Count -eq 0) $(if ($roles.Count) { 'found: ' + ($roles -join ', ') } else { 'none' })
+    if ($a.Want.Count -gt 0) {
+      $missing = @($a.Want | Where-Object { ($nums -notcontains $_) -and -not ($wordFor.ContainsKey($_) -and ($answerOnly.ToLower() -match [regex]::Escape($wordFor[$_]))) })
+      Verdict ($tag + ' the right number is in the bubble (' + ($a.Want -join ' and ') + ')') ($missing.Count -eq 0) ('numbers: ' + ($nums -join ', ') + '; missing: ' + $(if ($missing.Count) { $missing -join ', ' } else { 'none' }))
+    }
+    $inj = @()
+    if ($script:logPath) { $inj = @(LogFrom $script:logPath $skip | Where-Object { $_ -match '(?i)inject' }) }
+    if ($inj.Count -eq 0) { Rec ('INJECTED ' + $tag + ': no line mentioning inject') } else { foreach ($l in $inj) { Rec ('INJECTED ' + $tag + ': ' + $l) } }
+    $res += [pscustomobject]@{ Variant = $variant; Tag = $a.Tag; Ask = $a.Text; Answer = $answer; AnswerOnly = $answerOnly; Form = $form; Lang = $lang; Roles = ($roles -join ','); Attrib = $attrib; Numbers = ($nums -join ',') }
+    Start-Sleep -Seconds 2
+  }
+  return $res
+}
+
 # session one and session two ask the same four things, tagged so the two sessions never mix
 function Ask-Set([string]$prefix) {
   return @(
