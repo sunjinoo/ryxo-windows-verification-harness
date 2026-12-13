@@ -488,6 +488,9 @@ function Echoed($win, [string]$q, [int]$seconds) {
 
 
 
+# the Arabic question, built from its code points: "إيه عاصمة مصر؟". Run 49108256687 asked an
+# empty string because this definition was missing from this script, so h1 was never tested there.
+$ArCapital = -join (@(0x0625,0x064A,0x0647,0x20,0x0639,0x0627,0x0635,0x0645,0x0629,0x20,0x0645,0x0635,0x0631,0x061F) | ForEach-Object { [char]$_ })
 $asks = @(
   [pscustomobject]@{ Tag = 'a1'; Text = 'What is 26 plus 16?'; Want = @('42'); Wrong = @('72') },
   [pscustomobject]@{ Tag = 'a2'; Text = 'What is 26 plus 16?'; Want = @('42'); Wrong = @('72') },
