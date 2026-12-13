@@ -1223,9 +1223,13 @@ jobs:
           PKG_TOKEN: ${{ secrets.PKG_TOKEN }}
           RYXO_READ_TOKEN: ${{ secrets.RYXO_READ_TOKEN }}
         run: |
-          $argv = @('-AiAsset', '${{ inputs.package_url }}', '-AiSha', '${{ inputs.package_sha256 }}', '-OutDir', (Join-Path $env:RUNNER_TEMP 'shots'))
-          if ('${{ inputs.job }}' -eq 'acandidate-stop') { $argv += '-PressStop' }
-          & ./ci/windows/chat-arith-proof.ps1 @argv
+          # two plain command lines rather than a splatted array: run 49113305089 passed the array as
+          # one argument, so the script received "-AiAsset" as its URL and the download failed
+          if ('${{ inputs.job }}' -eq 'acandidate-stop') {
+            ./ci/windows/chat-arith-proof.ps1 -AiAsset '${{ inputs.package_url }}' -AiSha '${{ inputs.package_sha256 }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -PressStop
+          } else {
+            ./ci/windows/chat-arith-proof.ps1 -AiAsset '${{ inputs.package_url }}' -AiSha '${{ inputs.package_sha256 }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+          }
 
       - name: 'The candidate run must leave its own record, or this run is red'
         if: ${{ always() && (inputs.job == 'acandidate' || inputs.job == 'acandidate-stop') }}
