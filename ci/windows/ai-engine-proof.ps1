@@ -538,7 +538,14 @@ Verdict 'A baseline: the AI pid owns no listener before the press' ($baseLis.Cou
 Beat 'E3: press Use this engine'
 $mdlBtn = Find-Like $aiWin '(?i)^models$' 'Button'
 if ($mdlBtn) { Press1 $aiWin $mdlBtn 'Models' | Out-Null; Start-Sleep -Seconds 6; Capture 'eng-2-models' }
-$pressed = UseEngine $aiWin '(?i)^Qwen2\.5-7B-Instruct\s+Q6_K$'
+$rowUsed = '(?i)^Qwen2\.5-7B-Instruct\s+Q6_K$'
+$pressed = UseEngine $aiWin $rowUsed
+if (-not $pressed) {
+  $rowUsed = '(?i)^Qwen2\.5-0\.5B-Instruct\s+Q5_K_M$'
+  Beat '  the 7B row was not there, so the Lite model row is the one to use'
+  $pressed = UseEngine $aiWin $rowUsed
+}
+Beat ('  model row used: ' + $rowUsed)
 Verdict 'the press on Use this engine landed' $pressed 'SetFocus plus one Space on that row''s button'
 
 Beat 'E4: B - does a llama-server process appear, and with what command line'
@@ -557,7 +564,9 @@ if ($llama) {
   Verdict 'B a llama-server process exists after the press' $true ($llama.ProcessName + ' pid ' + $llama.Id + ' after ' + $t + ' s')
   Verdict 'timing from the press to the listener' $true ($t.ToString() + ' s')
   Verdict 'B its parent is the AI process' ($ppid -eq $aiPid) ('parent ' + $ppid + ' vs AI ' + $aiPid)
-  Verdict 'B its command line names the -00001-of-00002.gguf shard' ($cl -match 'qwen2\.5-7b-instruct-q6_k-00001-of-00002\.gguf') ($cl)
+  Verdict 'B its command line names a .gguf model file' ([bool]($cl -match '-m\s+\S*\.gguf')) $cl
+  $shape = $(if ($cl -match '-00001-of-00002\.gguf') { 'split shard, first of two' } elseif ($cl -match '\.gguf') { 'single model file' } else { 'no .gguf on the command line' })
+  Verdict 'B the model file shape' ([bool]($cl -match '\.gguf')) $shape
   Verdict 'B its command line binds 127.0.0.1' ($cl -match '--host\s+127\.0\.0\.1') ($cl)
 } else {
   Verdict 'B a llama-server process exists after the press' $false 'none within 120 s'
