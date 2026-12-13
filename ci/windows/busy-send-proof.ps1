@@ -320,6 +320,20 @@ function Verdict([string]$name, [bool]$ok, [string]$evidence) {
   Rec ($v + ' ' + $name + ': ' + $evidence)
   $script:Verdicts += ($name + '=' + $v)
 }
+function NotTested([string]$name, [string]$why) {
+  Beat ('  NOT TESTED ' + $name + ': ' + $why)
+  Rec ('NOT TESTED ' + $name + ': ' + $why)
+  $script:Verdicts += ($name + '=NOT TESTED')
+}
+function PressFast($win, $el, [string]$label) {
+  # the busy window is about two seconds for a short answer, so this press skips the 2 s settle Press1 waits for
+  if (-not $el) { Beat ('  ' + $label + ': not found'); return $false }
+  try { $el.SetFocus() } catch { Beat ('  could not focus ' + $label); return $false }
+  Start-Sleep -Milliseconds 300
+  [KB6]::Space()
+  Beat ('  pressed ' + $label + ' once')
+  return $true
+}
 function Press1($win, $el, [string]$label) {
   if (-not $el) { Beat ('  ' + $label + ': not found'); return $false }
   try { $el.SetFocus() } catch { Beat ('  could not focus ' + $label); return $false }
@@ -488,7 +502,7 @@ function Echoed($win, [string]$q, [int]$seconds) {
 
 
 $second = 'What is 5 plus 5?'
-$first = 'What is 26 plus 16?'
+$first = 'Write a short paragraph about Cairo.'
 function Win-Shot($win, [string]$tag) {
   try {
     $r = $win.Current.BoundingRectangle
@@ -595,12 +609,11 @@ Beat 'P2: waiting for the app to say it is working on the answer, then typing a 
 # the busy state is the app's own line "Lisa is thinking", so that is what this waits for
 $arriving = ''; $t = 0
 while ($t -lt 60 -and -not $arriving) {
-  Start-Sleep -Milliseconds 400; $t += 0.4
+  Start-Sleep -Milliseconds 150; $t += 0.15
   $now = @(Page-Text $aiWin)
   if (@($now | Where-Object { $_.Trim() -eq 'Lisa is thinking' }).Count -gt 0) { $arriving = 'Lisa is thinking'; Beat ('  the app is working on the answer at ' + $t + ' s'); Rec ('BUSY at ' + $t + ' s: the page shows [Lisa is thinking]') }
 }
 if (-not $arriving) { Beat '  the app never showed its working line within 60 s, so there is no busy moment to test'; Rec 'HARNESS FAULT: the app never showed [Lisa is thinking], so nothing was typed into a busy chat' }
-Win-Shot $aiWin 'a1-arriving' | Out-Null
 
 $comp2 = Composer $aiWin
 if ($comp2) {
@@ -620,13 +633,17 @@ Beat 'P3: pressing Send while the first answer is still arriving'
 $youBefore = @(Page-Text $aiWin | Where-Object { $_.Trim() -eq 'You' }).Count
 $snapshotBefore = @(Page-Text $aiWin | Select-Object -Unique)
 Rec ('YOU COUNT BEFORE THE PRESS: ' + $youBefore + ' (one bubble is two entries in this tree)')
+$atPress = @(Page-Text $aiWin | Select-Object -Unique)
+$busyAtPress = (@($atPress | Where-Object { $_.Trim() -eq 'Lisa is thinking' }).Count -gt 0)
+Rec ('BUSY AT PRESS: ' + $(if ($busyAtPress) { 'yes - [Lisa is thinking] is on the page at the moment the key goes down' } else { 'NO - the page was already idle, so the busy path was not exercised' }))
 $sendBtn = Find-Like $aiWin '(?i)^send$' 'Button'
 if ($sendBtn) {
-  Press1 $aiWin $sendBtn 'Send (busy)' | Out-Null
-  Rec ('SENDPRESS at ' + (Get-Date -Format 'HH:mm:ss.fff') + '; the page showed: ' + $arriving)
+  PressFast $aiWin $sendBtn 'Send (busy)' | Out-Null
+  Rec ('SENDPRESS at ' + (Get-Date -Format 'HH:mm:ss.fff') + '; busy on the page at that moment: ' + $busyAtPress)
 } else {
-  Beat '  there is no Send button on the page'; Rec 'SENDPRESS: no Send button found'
+  Beat '  there is no Send button on the page'; Rec 'SENDPRESS: no Send button found'; $busyAtPress = $false
 }
+Win-Shot $aiWin 'a1-arriving' | Out-Null
 Start-Sleep -Seconds 6
 $page6 = @(Page-Text $aiWin | Select-Object -Unique)
 $flat6 = Flat ($page6 -join ' || ')
@@ -640,7 +657,11 @@ Rec ('COMPOSER AFTER SEND: [' + $composerAfter + ']')
 # the three things the fix has to do, each as its own verdict
 $youAfter = @(Page-Text $aiWin | Where-Object { $_.Trim() -eq 'You' }).Count
 Rec ('YOU COUNT AFTER THE PRESS: ' + $youAfter + ' (unchanged means the second question was refused)')
-Verdict 'the second question was NOT added to the transcript' ($youAfter -le $youBefore) ($youBefore.ToString() + ' user bubble entries before, ' + $youAfter + ' after')
+if ($busyAtPress) {
+  Verdict 'the second question was NOT added to the transcript' ($youAfter -le $youBefore) ($youBefore.ToString() + ' user bubble entries before, ' + $youAfter + ' after')
+} else {
+  NotTested 'the second question was NOT added to the transcript' ($youBefore.ToString() + ' user bubble entries before, ' + $youAfter + ' after, but the app was idle at the press so this reading is about an ordinary press')
+}
 
 $chrome = @('RYXO AI','Infinity edition','Max edition','Lite edition','<<','Settings','Chat','Voice','Memory','Setup','Documents','Knowledge','Coding','Workflows','Extensions','Images','Permissions','Notifications','Models','+ New conversation','Ready','offline','You','Copy','Lisa','Speak','Speak replies','Stop reading','Write to Lisa','Attach','Send','⋯','Lisa is thinking')
 $sentence = @(Page-Text $aiWin | Where-Object { $snapshotBefore -notcontains $_ -and $chrome -notcontains $_.Trim() -and $_ -ne $first -and $_ -ne $second } | Select-Object -Unique)
@@ -651,8 +672,17 @@ if ($sentence.Count -gt 0) {
   Beat '  the app showed no sentence at all'
   Rec 'SENTENCE: none - no new text appeared on the page when Send was pressed mid-answer'
 }
-Verdict 'the app showed a sentence when Send was pressed mid-answer' ($sentence.Count -gt 0) $(if ($sentence.Count) { Flat ($sentence -join ' || ') } else { 'no new text on the page' })
-Verdict 'the typed question is still in the composer after the refusal' ($composerAfter -eq $second) ('after the press the composer holds [' + $composerAfter + ']')
+if (-not $busyAtPress) {
+  NotTested 'the app showed a sentence when Send was pressed mid-answer' ('the page held [' + (Flat ($sentence -join ' || ')) + '] as new text, but the app was idle at the press, so it is the answer to the second question, not a refusal')
+  NotTested 'the typed question is still in the composer after the refusal' ('after the press the composer holds [' + $composerAfter + '], but the app was idle at the press')
+} elseif ($youAfter -gt $youBefore) {
+  # the message went through, so whatever new text appeared is its answer, and there is no refusal to judge
+  NotTested 'the app showed a sentence when Send was pressed mid-answer' ('the message was taken, so the new text [' + (Flat ($sentence -join ' || ')) + '] is the answer to it and not a refusal sentence')
+  Verdict 'the typed question is still in the composer after the refusal' ($composerAfter -eq $second) ('after the press the composer holds [' + $composerAfter + ']')
+} else {
+  Verdict 'the app showed a sentence when Send was pressed mid-answer' ($sentence.Count -gt 0) $(if ($sentence.Count) { Flat ($sentence -join ' || ') } else { 'no new text on the page' })
+  Verdict 'the typed question is still in the composer after the refusal' ($composerAfter -eq $second) ('after the press the composer holds [' + $composerAfter + ']')
+}
 
 Beat 'P4: letting the first answer settle'
 $t = 0; $stable = 0; $prev = ($page6 -join '|'); $last = $flat6
@@ -681,7 +711,7 @@ Beat ('  the page 8 s after the second press: ' + (Flat ($page2 -join ' || ')))
 Rec ('SENDAFTER2: ' + (Flat ($page2 -join ' || ')))
 Rec ('COMPOSER AFTER SECOND SEND: [' + (ComposerValue $aiWin) + ']')
 Win-Shot $aiWin 'a1-after-second-send' | Out-Null
-Verdict 'the composer still held the typed question at the second press' ($composerNow -eq $second) ('it held [' + $composerNow + ']')
+if ($busyAtPress) { Verdict 'the composer still held the typed question at the second press' ($composerNow -eq $second) ('it held [' + $composerNow + ']') } else { NotTested 'the composer still held the typed question at the second press' ('it held [' + $composerNow + '], but the app was idle at the first press so there was no refusal to survive') }
 Rec ('verdicts: ' + ($Verdicts -join '; '))
 foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(java|llama)' })) { try { $pp.Kill() } catch { } }
 Beat 'done'
