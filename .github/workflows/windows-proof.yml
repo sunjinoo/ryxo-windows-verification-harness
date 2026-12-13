@@ -17,6 +17,14 @@ on:
         description: 'URL of the Windows package zip to test'
         required: true
         type: string
+      ai_asset_id:
+        description: 'the ryxo-ai-downloads release asset id to prove, when a job takes one from an input'
+        required: false
+        default: ''
+      ai_sha256:
+        description: 'the sha256 that asset must have, printed by whoever cut it'
+        required: false
+        default: ''
       package_sha256:
         description: 'SHA-256 the zip must match (empty to skip the check)'
         required: false
@@ -124,7 +132,7 @@ on:
         description: 'layer, marked, arabic, rtl, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, deskcapture, desktheme, desktheme43, desktheme44, desktheme46, deskcap, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, rtl, langswitch, frame, setupmatrix, record, maxrecord, themekeys, signintray, replace, published, publishedlinux, publishedreplace, doclines, publishedai, modelload, linkjoin, aifeatures, layouts, airv, aistart, forge, forge2, swap, recut, feat, feat2, streaks, streaks2, wallapply, wallapply2, studios, b104, b104b, studios2, applystate, invoke, kbd, studios3, modes, vssave, vssave2, fallback, fallback2, aiwizard, aifix, aifix2, alink, alinkfolder, alinkbridge, alinkwrite, alinkguard, alinktoken, alinktemp, achat, achatattr, trust, parse]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, deskcapture, desktheme, desktheme43, desktheme44, desktheme46, deskcap, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, rtl, langswitch, frame, setupmatrix, record, maxrecord, themekeys, signintray, replace, published, publishedlinux, publishedreplace, doclines, publishedai, modelload, linkjoin, aifeatures, layouts, airv, aistart, forge, forge2, swap, recut, feat, feat2, streaks, streaks2, wallapply, wallapply2, studios, b104, b104b, studios2, applystate, invoke, kbd, studios3, modes, vssave, vssave2, fallback, fallback2, aiwizard, aifix, aifix2, alink, alinkfolder, alinkbridge, alinkwrite, alinkguard, alinktoken, alinktemp, achat, achatattr, achatnew, trust, parse]
         default: layer
 
 permissions:
@@ -154,7 +162,7 @@ jobs:
           }
           if ($bad -ne 0) { throw 'a test script does not parse' }
       - name: Download the package and check its hash
-        if: ${{ inputs.job != 'installer' && inputs.job != 'parse' && inputs.job != 'trust' && inputs.job != 'published' && inputs.job != 'publishedlinux' && inputs.job != 'publishedreplace' && inputs.job != 'doclines' && inputs.job != 'publishedai' && inputs.job != 'modelload' && inputs.job != 'linkjoin' && inputs.job != 'aifeatures' && inputs.job != 'forge' && inputs.job != 'achat' && inputs.job != 'achatattr' }}
+        if: ${{ inputs.job != 'installer' && inputs.job != 'parse' && inputs.job != 'trust' && inputs.job != 'published' && inputs.job != 'publishedlinux' && inputs.job != 'publishedreplace' && inputs.job != 'doclines' && inputs.job != 'publishedai' && inputs.job != 'modelload' && inputs.job != 'linkjoin' && inputs.job != 'aifeatures' && inputs.job != 'forge' && inputs.job != 'achat' && inputs.job != 'achatattr' && inputs.job != 'achatnew' }}
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
@@ -1190,6 +1198,24 @@ jobs:
         run: |
           $rec = Join-Path $env:RUNNER_TEMP 'shots/fallback-record.txt'
           if (-not (Test-Path $rec)) { throw 'the attribution run left no record, so nothing ran and this run proves nothing' }
+          Get-Content $rec
+
+      - name: 'The rebuilt AI package in its own chat: the same six asks as the control, plus the injected-source line'
+        if: ${{ inputs.job == 'achatnew' }}
+        shell: pwsh
+        timeout-minutes: 90
+        env:
+          PKG_TOKEN: ${{ secrets.PKG_TOKEN }}
+          RYXO_READ_TOKEN: ${{ secrets.RYXO_READ_TOKEN }}
+        run: |
+          ./ci/windows/chat-arith-proof.ps1 -AiAsset 'https://api.github.com/repos/sunjinoo/ryxo-ai-downloads/releases/assets/${{ inputs.ai_asset_id }}' -AiSha '${{ inputs.ai_sha256 }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: 'The rebuilt-package run must leave its own record, or this run is red'
+        if: ${{ always() && inputs.job == 'achatnew' }}
+        shell: pwsh
+        run: |
+          $rec = Join-Path $env:RUNNER_TEMP 'shots/fallback-record.txt'
+          if (-not (Test-Path $rec)) { throw 'the rebuilt-package run left no record, so nothing ran and this run proves nothing' }
           Get-Content $rec
 
       - name: 'The chat run must leave its own record, or this run is red'

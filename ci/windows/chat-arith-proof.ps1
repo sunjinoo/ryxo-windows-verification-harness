@@ -531,7 +531,12 @@ $aiBat = @(Get-ChildItem $aiRoot -Recurse -File -Filter 'ryxo-ai.bat' -ErrorActi
 $aiJar = @(Get-ChildItem $aiRoot -Recurse -File -Filter 'ryxo-ai.jar' -ErrorAction SilentlyContinue | Select-Object -First 1)
 if ($aiJar.Count -eq 0) { Beat 'HARNESS FAULT: no ryxo-ai.jar in the package'; exit 1 }
 $aiDir = $aiJar[0].DirectoryName
+$edition = Split-Path $aiDir -Leaf
 Beat ('  app jar ' + $aiJar[0].FullName + ': sha256 ' + (Get-FileHash $aiJar[0].FullName -Algorithm SHA256).Hash.ToLower())
+Beat ('  the edition folder in the package: ' + $edition)
+Rec ('EDITION: ' + $edition)
+Rec ('JAR SHA256: ' + (Get-FileHash $aiJar[0].FullName -Algorithm SHA256).Hash.ToLower())
+Rec ('PACKAGE: ' + $AiAsset + ' sha256 ' + $AiSha)
 $java = Join-Path $aiDir 'runtime\bin\java.exe'
 Beat ('  the runtime in the package: ' + $java + ', present: ' + (Test-Path $java))
 & $java -version 2>&1 | ForEach-Object { Beat ('    java: ' + $_) }
