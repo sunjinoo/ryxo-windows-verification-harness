@@ -615,6 +615,11 @@ Rec ('COMPOSER BEFORE SEND: [' + $composerBefore + ']')
 Verdict 'the second question is in the composer before the press' ($composerBefore -eq $second) $composerBefore
 
 Beat 'P3: pressing Send while the first answer is still arriving'
+# what the transcript held before the press: one user bubble per question, and the page tree reports
+# each text element twice, so one bubble is two "You" entries
+$youBefore = @(Page-Text $aiWin | Where-Object { $_.Trim() -eq 'You' }).Count
+$snapshotBefore = @(Page-Text $aiWin | Select-Object -Unique)
+Rec ('YOU COUNT BEFORE THE PRESS: ' + $youBefore + ' (one bubble is two entries in this tree)')
 $sendBtn = Find-Like $aiWin '(?i)^send$' 'Button'
 if ($sendBtn) {
   Press1 $aiWin $sendBtn 'Send (busy)' | Out-Null
@@ -631,7 +636,23 @@ Win-Shot $aiWin 'a1-after-send' | Out-Null
 $composerAfter = ComposerValue $aiWin
 Beat ('  the composer now holds: [' + $composerAfter + ']')
 Rec ('COMPOSER AFTER SEND: [' + $composerAfter + ']')
-Verdict 'the typed question survived the refusal in the composer' ($composerAfter -eq $second) ('after the press the composer holds [' + $composerAfter + ']')
+
+# the three things the fix has to do, each as its own verdict
+$youAfter = @(Page-Text $aiWin | Where-Object { $_.Trim() -eq 'You' }).Count
+Rec ('YOU COUNT AFTER THE PRESS: ' + $youAfter + ' (unchanged means the second question was refused)')
+Verdict 'the second question was NOT added to the transcript' ($youAfter -le $youBefore) ($youBefore.ToString() + ' user bubble entries before, ' + $youAfter + ' after')
+
+$chrome = @('RYXO AI','Infinity edition','Max edition','Lite edition','<<','Settings','Chat','Voice','Memory','Setup','Documents','Knowledge','Coding','Workflows','Extensions','Images','Permissions','Notifications','Models','+ New conversation','Ready','offline','You','Copy','Lisa','Speak','Speak replies','Stop reading','Write to Lisa','Attach','Send','⋯','Lisa is thinking')
+$sentence = @(Page-Text $aiWin | Where-Object { $snapshotBefore -notcontains $_ -and $chrome -notcontains $_.Trim() -and $_ -ne $first -and $_ -ne $second } | Select-Object -Unique)
+if ($sentence.Count -gt 0) {
+  Beat ('  the app showed: ' + (Flat ($sentence -join ' || ')))
+  Rec ('SENTENCE: ' + (Flat ($sentence -join ' || ')))
+} else {
+  Beat '  the app showed no sentence at all'
+  Rec 'SENTENCE: none - no new text appeared on the page when Send was pressed mid-answer'
+}
+Verdict 'the app showed a sentence when Send was pressed mid-answer' ($sentence.Count -gt 0) $(if ($sentence.Count) { Flat ($sentence -join ' || ') } else { 'no new text on the page' })
+Verdict 'the typed question is still in the composer after the refusal' ($composerAfter -eq $second) ('after the press the composer holds [' + $composerAfter + ']')
 
 Beat 'P4: letting the first answer settle'
 $t = 0; $stable = 0; $prev = ($page6 -join '|'); $last = $flat6
