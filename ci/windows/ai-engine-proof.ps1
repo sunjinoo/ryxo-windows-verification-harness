@@ -656,7 +656,10 @@ Verdict 'E a reply came back to the English question' ([bool]$reply1) $(if ($rep
 Verdict 'E the reply is not a status sentence' ([bool]($reply1 -and ($statusLines -notcontains $reply1.Trim()))) ('status sentences: ' + ($statusLines -join ' | '))
 Verdict 'E the reply answers the question' ([bool]($reply1 -match '(?i)\b51\b')) $reply1
 Verdict 'timing from Enter to the English reply' ([bool]$reply1) ($t.ToString() + ' s, or nothing in 300 s')
-$answerLine = @($lines | Where-Object { $_ -match '(?i)answered|answer from|model .* answered|reply' } | Select-Object -Last 3)
+$lines2 = LogFrom $logPath $logSkip
+$load2 = @($lines2 | Where-Object { $_ -match '(?i)load_model|loading model|server is listening|listening on|model loaded|is loaded and answering' })
+if ($load2.Count -gt 0 -and $load.Count -eq 0) { Verdict 'D the engine reported a load, read again after the first reply' $true $load2[0] }
+$answerLine = @($lines2 | Where-Object { $_ -match '(?i)answered|answer from|model .* answered|reply' } | Select-Object -Last 3)
 foreach ($l in $answerLine) { Beat ('    answer line: ' + $l) }
 Verdict 'E a log line names what answered' ($answerLine.Count -gt 0) ($answerLine.Count.ToString() + ' line(s)')
 $b2 = @(Page-Text $aiWin)
