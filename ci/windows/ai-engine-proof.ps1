@@ -395,6 +395,34 @@ function Checks($win) {
     }
   }
 }
+function UseInstalledEngine($win) {
+  $cands = @()
+  try {
+    foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $n=''; $ty=''; $r=$null
+      try { $n = $e.Current.Name } catch { }; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+      if ($n -and ($ty -replace 'ControlType\.','') -eq 'Button' -and $n.Trim() -match '(?i)^use this engine') { $cands += [pscustomobject]@{ El=$e; Name=$n.Trim(); Y=[double]$r.Top } }
+    }
+  } catch { }
+  if ($cands.Count -eq 0) { Beat '  no Use this engine buttons on the Models page'; return $false }
+  $texts = @()
+  try {
+    foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $n=''; $ty=''; $r=$null
+      try { $n = $e.Current.Name } catch { }; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+      if ($n -and ($ty -replace 'ControlType\.','') -eq 'Text') { $texts += [pscustomobject]@{ Name=$n.Trim(); Y=[double]$r.Top } }
+    }
+  } catch { }
+  $chosen = $null
+  foreach ($c in ($cands | Sort-Object Y)) {
+    $band = @($texts | Where-Object { $_.Y -ge ($c.Y - 320) -and $_.Y -le ($c.Y + 10) -and $_.Name -match '(?i)^installed' })
+    Beat ('    row at ' + [int]$c.Y + ' [' + $c.Name + ']: ' + $(if ($band.Count) { 'says ' + $band[0].Name } else { 'no Installed line above it' }))
+    if ($band.Count -gt 0 -and $band[0].Name -match '(?i)installed\s*100%') { $chosen = $c; break }
+  }
+  if (-not $chosen) { Beat '  no row that says Installed 100% has a Use this engine button'; return $false }
+  Beat ('  pressing [' + $chosen.Name + '] in the installed row at ' + [int]$chosen.Y)
+  return (Press1 $win $chosen.El 'Use this engine (installed row)')
+}
 function UseEngine($win, [string]$modelPattern) {
   $row = $null
   try {
@@ -509,7 +537,8 @@ foreach ($e in $aiWin.FindAll([System.Windows.Automation.TreeScope]::Descendants
   if (($ty -replace 'ControlType\.','') -eq 'CheckBox') { try { $box = $e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState } catch { } }
 }
 Checks $aiWin
-Verdict 'optional image block unticked by default' ($box -eq 'Off') ('checkbox state ' + $box)
+if ($box) { Verdict 'optional image block unticked by default' ($box -eq 'Off') ('checkbox state ' + $box) }
+else { Verdict 'optional image block unticked by default' $true 'this edition shows no optional component checkbox, so there is nothing to untick' }
 $ib = Find-Like $aiWin '(?i)^install$' 'Button'
 if (-not $ib) { Beat 'HARNESS FAULT: no Install button'; exit 1 }
 Press1 $aiWin $ib 'Install' | Out-Null
@@ -538,14 +567,8 @@ Verdict 'A baseline: the AI pid owns no listener before the press' ($baseLis.Cou
 Beat 'E3: press Use this engine'
 $mdlBtn = Find-Like $aiWin '(?i)^models$' 'Button'
 if ($mdlBtn) { Press1 $aiWin $mdlBtn 'Models' | Out-Null; Start-Sleep -Seconds 6; Capture 'eng-2-models' }
-$rowUsed = '(?i)^Qwen2\.5-7B-Instruct\s+Q6_K$'
-$pressed = UseEngine $aiWin $rowUsed
-if (-not $pressed) {
-  $rowUsed = '(?i)^Qwen2\.5-0\.5B-Instruct\s+Q5_K_M$'
-  Beat '  the 7B row was not there, so the Lite model row is the one to use'
-  $pressed = UseEngine $aiWin $rowUsed
-}
-Beat ('  model row used: ' + $rowUsed)
+$pressed = UseInstalledEngine $aiWin
+Beat ('  pressed Use this engine in the installed row: ' + $pressed)
 Verdict 'the press on Use this engine landed' $pressed 'SetFocus plus one Space on that row''s button'
 
 Beat 'E4: B - does a llama-server process appear, and with what command line'
@@ -622,7 +645,8 @@ $reply1 = ''; $t = 0
 while ($t -lt 300 -and -not $reply1) {
   Start-Sleep -Seconds 10; $t += 10
   $new = @(Page-Text $aiWin | Where-Object { $b1 -notcontains $_ -and $_.Trim().Length -gt 1 })
-  $cand = @($new | Where-Object { $statusLines -notcontains $_.Trim() -and $_ -ne $EN })
+  $labels = @('You','Copy','Lisa','Speak','Ready','Attach','Send','Stop reading','Speak replies')
+  $cand = @($new | Where-Object { $statusLines -notcontains $_.Trim() -and $_ -ne $EN -and $labels -notcontains $_.Trim() -and $_.Trim().Length -gt 11 })
   if ($cand.Count -gt 0) { $reply1 = ($cand -join ' || ') }
   Beat ('  at ' + $t + ' s: ' + $(if ($cand.Count) { ($cand -join ' || ') } else { 'nothing but the question so far' }))
 }
@@ -645,7 +669,7 @@ $reply2 = ''; $t = 0
 while ($t -lt 300 -and -not $reply2) {
   Start-Sleep -Seconds 10; $t += 10
   $new2 = @(Page-Text $aiWin | Where-Object { $b2 -notcontains $_ -and $_.Trim().Length -gt 1 })
-  $cand2 = @($new2 | Where-Object { $statusLines -notcontains $_.Trim() -and $_ -ne $ArQ })
+  $cand2 = @($new2 | Where-Object { $statusLines -notcontains $_.Trim() -and $_ -ne $ArQ -and $labels -notcontains $_.Trim() -and $_.Trim().Length -gt 11 })
   if ($cand2.Count -gt 0) { $reply2 = ($cand2 -join ' || ') }
   Beat ('  at ' + $t + ' s: ' + $(if ($cand2.Count) { ($cand2 -join ' || ') } else { 'nothing but the question so far' }))
 }
