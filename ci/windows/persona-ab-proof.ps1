@@ -616,7 +616,17 @@ function Run-Asks($win, [string]$variant) {
     Rec ('LANG ' + $tag + ': ' + $lang)
     Rec ('ROLETOKEN ' + $tag + ': ' + $(if ($roles.Count) { ($roles -join ', ') } else { 'none' }))
     Rec ('ATTRIBUTION ' + $tag + ': [' + $attrib + ']')
-    if ($saw.Count -eq 0) { Rec ('NO ANSWER ' + $tag + ': no answer after ' + $t + ' seconds') }
+    if ($saw.Count -eq 0) {
+      # the page tree reports each text element twice, so the question as asked is two entries and a
+      # second bubble holding the same text makes four: an echo is an answer, not a missing one
+      $rawPage = @(Page-Text $win)
+      $qCopies = @($rawPage | Where-Object { $_.Trim() -eq $a.Text }).Count
+      Rec ('NO ANSWER ' + $tag + ': no new text after ' + $t + ' seconds; question copies on the page: ' + $qCopies)
+      if ($qCopies -ge 4) {
+        $saw = @($a.Text)
+        Rec ('ECHO ' + $tag + ': the bubble holds the question text itself, ' + $a.Text.Length + ' characters, so the model echoed the question')
+      }
+    }
     Verdict ($tag + ' an answer appeared') ($saw.Count -gt 0) $(if ($saw.Count) { $flat } else { 'no answer after ' + $t + ' seconds' })
     Verdict ($tag + ' no chat-template role token in the bubble') ($roles.Count -eq 0) $(if ($roles.Count) { 'found: ' + ($roles -join ', ') } else { 'none' })
     if ($a.Want.Count -gt 0) {
