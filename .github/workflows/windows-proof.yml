@@ -124,7 +124,7 @@ on:
         description: 'layer, marked, arabic, rtl, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, deskcapture, desktheme, desktheme43, desktheme44, desktheme46, deskcap, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, rtl, langswitch, frame, setupmatrix, record, maxrecord, themekeys, signintray, replace, published, publishedlinux, publishedreplace, doclines, publishedai, modelload, linkjoin, aifeatures, layouts, airv, aistart, forge, forge2, swap, recut, feat, feat2, streaks, streaks2, wallapply, wallapply2, studios, b104, b104b, studios2, applystate, invoke, kbd, studios3, modes, vssave, vssave2, fallback, fallback2, aiwizard, aifix, aifix2, alink, alinkfolder, alinkbridge, alinkwrite, alinkguard, alinktoken, alinktemp, achat, achatattr, achatnew, apersona, acandidate, acandidate-stop, afinal, afinal-send, abusy, afinal-busy, trust, parse]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, deskcapture, desktheme, desktheme43, desktheme44, desktheme46, deskcap, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, rtl, langswitch, frame, setupmatrix, record, maxrecord, themekeys, signintray, replace, published, publishedlinux, publishedreplace, doclines, publishedai, modelload, linkjoin, aifeatures, layouts, airv, aistart, forge, forge2, swap, recut, feat, feat2, streaks, streaks2, wallapply, wallapply2, studios, b104, b104b, studios2, applystate, invoke, kbd, studios3, modes, vssave, vssave2, fallback, fallback2, aiwizard, aifix, aifix2, alink, alinkfolder, alinkbridge, alinkwrite, alinkguard, alinktoken, alinktemp, achat, achatattr, achatnew, apersona, acandidate, acandidate-stop, afinal, afinal-send, abusy, trust, parse]
         default: layer
 
 permissions:
@@ -154,7 +154,7 @@ jobs:
           }
           if ($bad -ne 0) { throw 'a test script does not parse' }
       - name: Download the package and check its hash
-        if: ${{ inputs.job != 'installer' && inputs.job != 'parse' && inputs.job != 'trust' && inputs.job != 'published' && inputs.job != 'publishedlinux' && inputs.job != 'publishedreplace' && inputs.job != 'doclines' && inputs.job != 'publishedai' && inputs.job != 'modelload' && inputs.job != 'linkjoin' && inputs.job != 'aifeatures' && inputs.job != 'forge' && inputs.job != 'achat' && inputs.job != 'achatattr' && inputs.job != 'achatnew' && inputs.job != 'apersona' && inputs.job != 'acandidate' && inputs.job != 'acandidate-stop' && inputs.job != 'afinal' && inputs.job != 'afinal-send' && inputs.job != 'abusy' && inputs.job != 'afinal-busy' }}
+        if: ${{ inputs.job != 'installer' && inputs.job != 'parse' && inputs.job != 'trust' && inputs.job != 'published' && inputs.job != 'publishedlinux' && inputs.job != 'publishedreplace' && inputs.job != 'doclines' && inputs.job != 'publishedai' && inputs.job != 'modelload' && inputs.job != 'linkjoin' && inputs.job != 'aifeatures' && inputs.job != 'forge' && inputs.job != 'achat' && inputs.job != 'achatattr' && inputs.job != 'achatnew' && inputs.job != 'apersona' && inputs.job != 'acandidate' && inputs.job != 'acandidate-stop' && inputs.job != 'afinal' && inputs.job != 'afinal-send' && inputs.job != 'abusy' }}
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
@@ -1245,18 +1245,6 @@ jobs:
             ./ci/windows/chat-arith-proof.ps1 -AiAsset '${{ inputs.package_url }}' -AiSha '${{ inputs.package_sha256 }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
           }
 
-      - name: 'Infinity in one job: the eleven asks, then a Send press while the answer is arriving'
-        if: ${{ inputs.job == 'afinal-busy' }}
-        shell: pwsh
-        timeout-minutes: 170
-        env:
-          PKG_TOKEN: ${{ secrets.PKG_TOKEN }}
-          RYXO_READ_TOKEN: ${{ secrets.RYXO_READ_TOKEN }}
-        run: |
-          # the busy run writes its own record, so it gets its own folder: the standard record must survive
-          ./ci/windows/chat-arith-proof.ps1 -AiAsset '${{ inputs.package_url }}' -AiSha '${{ inputs.package_sha256 }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
-          ./ci/windows/busy-send-proof.ps1 -AiAsset '${{ inputs.package_url }}' -AiSha '${{ inputs.package_sha256 }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots/busy')
-
       - name: 'A second question typed and Send pressed while the first answer is arriving, and whether the typed text survives the refusal'
         if: ${{ inputs.job == 'abusy' }}
         shell: pwsh
@@ -1266,19 +1254,6 @@ jobs:
           RYXO_READ_TOKEN: ${{ secrets.RYXO_READ_TOKEN }}
         run: |
           ./ci/windows/busy-send-proof.ps1 -AiAsset '${{ inputs.package_url }}' -AiSha '${{ inputs.package_sha256 }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
-
-      - name: 'The combined Infinity run must leave both records, or this run is red'
-        if: ${{ always() && inputs.job == 'afinal-busy' }}
-        shell: pwsh
-        run: |
-          $std = Join-Path $env:RUNNER_TEMP 'shots/fallback-record.txt'
-          $busy = Join-Path $env:RUNNER_TEMP 'shots/busy/fallback-record.txt'
-          if (-not (Test-Path $std)) { throw 'the standard half left no record' }
-          if (-not (Test-Path $busy)) { throw 'the busy half left no record' }
-          Write-Output '===== the eleven asks ====='
-          Get-Content $std
-          Write-Output '===== the busy press ====='
-          Get-Content $busy
 
       - name: 'The busy-send run must leave its own record, or this run is red'
         if: ${{ always() && inputs.job == 'abusy' }}
