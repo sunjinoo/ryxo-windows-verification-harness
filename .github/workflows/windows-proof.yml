@@ -124,7 +124,7 @@ on:
         description: 'layer, marked, arabic, rtl, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, deskcapture, desktheme, desktheme43, desktheme44, desktheme46, deskcap, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, rtl, langswitch, frame, setupmatrix, record, maxrecord, themekeys, signintray, replace, published, publishedlinux, publishedreplace, doclines, publishedai, modelload, linkjoin, aifeatures, layouts, airv, aistart, forge, forge2, swap, recut, feat, feat2, streaks, streaks2, wallapply, wallapply2, studios, b104, b104b, studios2, applystate, invoke, kbd, studios3, modes, vssave, vssave2, fallback, fallback2, aiwizard, aifix, aifix2, alink, alinkfolder, alinkbridge, alinkwrite, alinkguard, alinktoken, alinktemp, achat, achatattr, achatnew, apersona, trust, parse]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, deskcapture, desktheme, desktheme43, desktheme44, desktheme46, deskcap, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, rtl, langswitch, frame, setupmatrix, record, maxrecord, themekeys, signintray, replace, published, publishedlinux, publishedreplace, doclines, publishedai, modelload, linkjoin, aifeatures, layouts, airv, aistart, forge, forge2, swap, recut, feat, feat2, streaks, streaks2, wallapply, wallapply2, studios, b104, b104b, studios2, applystate, invoke, kbd, studios3, modes, vssave, vssave2, fallback, fallback2, aiwizard, aifix, aifix2, alink, alinkfolder, alinkbridge, alinkwrite, alinkguard, alinktoken, alinktemp, achat, achatattr, achatnew, apersona, acandidate, acandidate-stop, trust, parse]
         default: layer
 
 permissions:
@@ -154,7 +154,7 @@ jobs:
           }
           if ($bad -ne 0) { throw 'a test script does not parse' }
       - name: Download the package and check its hash
-        if: ${{ inputs.job != 'installer' && inputs.job != 'parse' && inputs.job != 'trust' && inputs.job != 'published' && inputs.job != 'publishedlinux' && inputs.job != 'publishedreplace' && inputs.job != 'doclines' && inputs.job != 'publishedai' && inputs.job != 'modelload' && inputs.job != 'linkjoin' && inputs.job != 'aifeatures' && inputs.job != 'forge' && inputs.job != 'achat' && inputs.job != 'achatattr' && inputs.job != 'achatnew' && inputs.job != 'apersona' }}
+        if: ${{ inputs.job != 'installer' && inputs.job != 'parse' && inputs.job != 'trust' && inputs.job != 'published' && inputs.job != 'publishedlinux' && inputs.job != 'publishedreplace' && inputs.job != 'doclines' && inputs.job != 'publishedai' && inputs.job != 'modelload' && inputs.job != 'linkjoin' && inputs.job != 'aifeatures' && inputs.job != 'forge' && inputs.job != 'achat' && inputs.job != 'achatattr' && inputs.job != 'achatnew' && inputs.job != 'apersona' && inputs.job != 'acandidate' && inputs.job != 'acandidate-stop' }}
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
@@ -1214,6 +1214,26 @@ jobs:
           RYXO_READ_TOKEN: ${{ secrets.RYXO_READ_TOKEN }}
         run: |
           ./ci/windows/persona-ab-proof.ps1 -AiAsset 'https://api.github.com/repos/sunjinoo/ryxo-ai-downloads/releases/assets/874135875' -AiSha '6ff28b477a1e3a6c40fef46fb037f1f9979c1ee07778f0e71609f48cfa6ed97d' -JarAUrl 'https://api.github.com/repos/sunjinoo/ryxo-ai-downloads/releases/assets/874321388' -JarASha '04bf9a3333597ef8baa1f0cf596607a3240368795b475b50847a970a48591147' -JarBUrl 'https://api.github.com/repos/sunjinoo/ryxo-ai-downloads/releases/assets/874321411' -JarBSha '0ce73b7213eefb4b59da9bbe24f08bad4ac0eea278c490a5431aaf96dc5c9b07' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: 'The release candidate in its own chat: the six asks, four repeats, the Arabic question, and one Stop press mid-answer on the first edition'
+        if: ${{ inputs.job == 'acandidate' || inputs.job == 'acandidate-stop' }}
+        shell: pwsh
+        timeout-minutes: 120
+        env:
+          PKG_TOKEN: ${{ secrets.PKG_TOKEN }}
+          RYXO_READ_TOKEN: ${{ secrets.RYXO_READ_TOKEN }}
+        run: |
+          $argv = @('-AiAsset', '${{ inputs.package_url }}', '-AiSha', '${{ inputs.package_sha256 }}', '-OutDir', (Join-Path $env:RUNNER_TEMP 'shots'))
+          if ('${{ inputs.job }}' -eq 'acandidate-stop') { $argv += '-PressStop' }
+          & ./ci/windows/chat-arith-proof.ps1 @argv
+
+      - name: 'The candidate run must leave its own record, or this run is red'
+        if: ${{ always() && (inputs.job == 'acandidate' || inputs.job == 'acandidate-stop') }}
+        shell: pwsh
+        run: |
+          $rec = Join-Path $env:RUNNER_TEMP 'shots/fallback-record.txt'
+          if (-not (Test-Path $rec)) { throw 'the candidate run left no record, so nothing ran and this run proves nothing' }
+          Get-Content $rec
 
       - name: 'The persona A/B run must leave its own record, or this run is red'
         if: ${{ always() && inputs.job == 'apersona' }}

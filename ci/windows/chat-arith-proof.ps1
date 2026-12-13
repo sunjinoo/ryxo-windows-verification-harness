@@ -14,6 +14,7 @@ app is mangling short numeric answers.
 #>
 param(
   [string]$AiAsset = '', [string]$AiSha = '',
+  [switch]$PressStop,
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots')
 )
 $ErrorActionPreference = 'Continue'
@@ -658,6 +659,37 @@ foreach ($a in $asks) {
   Beat ('  the question is in the transcript: ' + $echo)
   Rec ('echo ' + $a.Tag + ': ' + $echo)
   if (-not $echo) { Rec ('HARNESS FAULT: the question text never appeared on the page at ' + $a.Tag) }
+  # one Stop press, mid-answer, on the first ask only: nothing in this harness has ever pressed it,
+  # and the build that ships has a retry behind it that must not fire silently
+  $stopAtPress = ''
+  $stopPressed = $false
+  if ($PressStop -and $a.Tag -eq 'a1') {
+    $t2 = 0; $streamed = $false
+    while ($t2 -lt 90 -and -not $streamed) {
+      Start-Sleep -Seconds 2; $t2 += 2
+      $now2 = @(Page-Text $win)
+      $new2 = @($now2 | Where-Object { $before -notcontains $_ -and $_.Trim().Length -ge 1 } | Select-Object -Unique)
+      if ($new2.Count -gt 0) {
+        $streamed = $true
+        $stopAtPress = (($new2 -join ' || ') -replace "`r?`n", ' / ')
+        Beat ('  text is arriving at ' + $t2 + ' s: ' + $stopAtPress)
+        Rec ('STOPPRE a1: at ' + $t2 + ' s the page showed: ' + $stopAtPress)
+      }
+    }
+    foreach ($b in @(Controls $win)) { Beat ('    button while answering: ' + $b); Rec ('STOPBTN ' + $b) }
+    $stopBtn = Find-Like $win '(?i)^(stop|stop generating|stop response|stop answering|stop writing)$' 'Button'
+    if ($stopBtn) {
+      $stopName = ''
+      try { $stopName = $stopBtn.Current.Name } catch { }
+      Press1 $win $stopBtn 'Stop' | Out-Null
+      $stopPressed = $true
+      Beat ('  pressed Stop: [' + $stopName + ']')
+      Rec ('STOPPRESS a1: pressed [' + $stopName + ']')
+    } else {
+      Beat '  there is no Stop button on the page while it is answering'
+      Rec 'STOPPRESS a1: no Stop button on the page while it was answering; the buttons are listed above'
+    }
+  }
   $t = 0; $stable = 0; $prev = ($before -join '|'); $saw = @()
   while ($t -lt 300) {
     Start-Sleep -Seconds 3; $t += 3
@@ -691,6 +723,7 @@ foreach ($a in $asks) {
   # first newline is lost, and the page dump beside it keeps the layout as it was
   $flat = ($answer -replace "`r?`n", ' / ')
   $flatOnly = ($answerOnly -replace "`r?`n", ' / ')
+  if ($stopPressed) { Rec ('STOPRESULT a1: text at the press [' + $stopAtPress + ']; final bubble [' + $flat + ']; the two are the same: ' + ($stopAtPress -eq $flat)) }
   Rec ('ANSWER ' + $a.Tag + ': ' + $flat)
   Rec ('ANSWER ONLY ' + $a.Tag + ': [' + $flatOnly + '] form: ' + $form)
   Rec ('ATTRIBUTION ' + $a.Tag + ': [' + $attrib + ']')
@@ -701,6 +734,12 @@ foreach ($a in $asks) {
   Rec ('LANG ' + $a.Tag + ': ' + $lang + ' [' + $answerOnly + ']')
   Rec ('numbers in the answer itself at ' + $a.Tag + ': ' + ($nums -join ', '))
   if ($saw.Count -eq 0) {
+    $lisaBefore = @($before | Where-Object { $_.Trim() -eq 'Lisa' }).Count
+    $lisaAfter = @($page | Where-Object { $_.Trim() -eq 'Lisa' }).Count
+    if ($lisaAfter -gt $lisaBefore) {
+      Beat ('  an answer bubble exists with nothing in it: ' + $lisaBefore + ' Lisa label(s) before, ' + $lisaAfter + ' after')
+      Rec ('EMPTY BUBBLE ' + $a.Tag + ': a bubble appeared with no text in it (' + $lisaBefore + ' Lisa label(s) before, ' + $lisaAfter + ' after)')
+    }
     $stillThinking = [bool](@($page | Where-Object { $_ -match '(?i)thinking' }).Count -gt 0)
     # the page tree reports each text element twice, so the question as asked is two entries and a
     # second bubble holding the same text makes four: an echo is an answer, not a missing one
