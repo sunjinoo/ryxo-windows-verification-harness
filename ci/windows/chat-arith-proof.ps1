@@ -652,6 +652,11 @@ foreach ($a in $asks) {
   $added = @(LogFrom $logPath $skip)
   Beat ('  the AI log added ' + $added.Count + ' line(s) during this ask')
   foreach ($l in @($added | Select-Object -First 30)) { Beat ('    ai: ' + $l); Rec ('AI ' + $a.Tag + ': ' + $l) }
+  # the new build logs what it put into the request; the old build has no such line, so an
+  # absence here is a reading too
+  $inj = @($added | Where-Object { $_ -match '(?i)inject' })
+  if ($inj.Count -eq 0) { Beat '    no line about injected sources during this ask'; Rec ('INJECTED ' + $a.Tag + ': no line mentioning inject') }
+  foreach ($l in $inj) { Beat ('    injected: ' + $l); Rec ('INJECTED ' + $a.Tag + ': ' + $l) }
   $chatResults += [pscustomobject]@{ Tag = $a.Tag; Ask = $a.Text; Answer = $answer; Numbers = ($nums -join ',') }
   Start-Sleep -Seconds 2
 }
@@ -672,6 +677,10 @@ foreach ($g in @($chatResults | Group-Object Ask)) {
     Verdict ('the same question asked twice gave the same number both times [' + $g.Name + ']') $same ($answers -join ' then ')
   }
 }
+Beat 'P4: every line this run added that mentions an injected source'
+$allInj = @(LogFrom $logPath $logSkip | Where-Object { $_ -match '(?i)inject' })
+if ($allInj.Count -eq 0) { Beat '  the AI log has no line mentioning an injected source in this run'; Rec 'INJECTED: none in this run' }
+foreach ($l in $allInj) { Beat ('    injected: ' + $l); Rec ('INJECTED ALL: ' + $l) }
 Rec ('verdicts: ' + ($Verdicts -join '; '))
 foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(java|llama)' })) { try { $pp.Kill() } catch { } }
 Beat 'done'
