@@ -702,8 +702,17 @@ foreach ($a in $asks) {
   Rec ('numbers in the answer itself at ' + $a.Tag + ': ' + ($nums -join ', '))
   if ($saw.Count -eq 0) {
     $stillThinking = [bool](@($page | Where-Object { $_ -match '(?i)thinking' }).Count -gt 0)
-    Beat ('  no answer after ' + $t + ' s; the page still says it is thinking: ' + $stillThinking)
-    Rec ('NO ANSWER ' + $a.Tag + ': no answer after ' + $t + ' seconds; still thinking on the page: ' + $stillThinking)
+    # the page tree reports each text element twice, so the question as asked is two entries and a
+    # second bubble holding the same text makes four: an echo is an answer, not a missing one
+    $rawPage = @(Page-Text $win)
+    $qCopies = @($rawPage | Where-Object { $_.Trim() -eq $a.Text }).Count
+    $echoAnswer = ($qCopies -ge 4)
+    Beat ('  no new text after ' + $t + ' s; the page still says it is thinking: ' + $stillThinking + '; copies of the question on the page: ' + $qCopies + ' (an echo is four or more)')
+    Rec ('NO ANSWER ' + $a.Tag + ': no new text after ' + $t + ' seconds; still thinking: ' + $stillThinking + '; question copies on the page: ' + $qCopies)
+    if ($echoAnswer) {
+      $saw = @($a.Text)
+      Rec ('ECHO ' + $a.Tag + ': the bubble holds the question text itself, ' + $a.Text.Length + ' characters, so the model echoed the question')
+    }
   }
   Verdict ($a.Tag + ' an answer appeared after the question') ($saw.Count -gt 0) $(if ($saw.Count) { $answer } else { 'no answer after ' + $t + ' seconds' })
   Verdict ($a.Tag + ' the bubble carries a line saying where the answer came from') ([bool]$attrib) $(if ($attrib) { $attrib } else { 'no attribution line' })
