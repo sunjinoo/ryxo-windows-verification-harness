@@ -571,7 +571,7 @@ Start-Sleep -Seconds 4
 
 $dataDir = Join-Path $env:APPDATA 'RYXO AI'
 $runs = @()
-foreach ($n in @(1, 2)) {
+foreach ($n in @(1)) {
   $outFile = Join-Path $OutDir ('probe-' + $n + '.txt')
   Beat ('P1.' + $n + ': run ' + $n + ' of the probe')
   # the data folder has a space in it ("RYXO AI"), and Start-Process does not quote an
@@ -579,17 +579,31 @@ foreach ($n in @(1, 2)) {
   # answers "no installed model in ...\RYXO\models", which is what run 49075657253 showed
   $javaArgs = @('-cp', 'ryxo-probe.jar;ryxo-ai.jar;lib/*', 'com.ryxo.ai.test.TemperatureProbe', ('"' + $dataDir + '"'))
   Beat ('  running: ' + $java + ' -cp "ryxo-probe.jar;ryxo-ai.jar;lib/*" com.ryxo.ai.test.TemperatureProbe "' + $dataDir + '"')
-  $p = Start-Process -FilePath $java -ArgumentList $javaArgs -WorkingDirectory $aiDir -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError (Join-Path $OutDir ('probe-' + $n + '-err.txt'))
+  $errFile = Join-Path $OutDir ('probe-' + $n + '-err.txt')
+  $p = Start-Process -FilePath $java -ArgumentList $javaArgs -WorkingDirectory $aiDir -PassThru -NoNewWindow -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+  # the probe takes about an hour on four CPU threads, so its output is streamed as it
+  # arrives: a cancel or a timeout still leaves every row printed so far in the record
+  $printed = 0; $waited = 0
+  while (-not $p.HasExited) {
+    Start-Sleep -Seconds 60; $waited += 60
+    $soFar = @(Get-Content $outFile -ErrorAction SilentlyContinue)
+    if ($soFar.Count -gt $printed) {
+      for ($i = $printed; $i -lt $soFar.Count; $i++) { Beat ('    probe: ' + $soFar[$i]); Rec ('probe line: ' + $soFar[$i]) }
+      $printed = $soFar.Count
+    }
+    Beat ('  the probe is still running after ' + $waited + ' s, ' + $soFar.Count + ' line(s) so far')
+    if ($waited -ge 9000) { Beat '  the probe has run 150 minutes, which is longer than any run of this class should take'; try { $p.Kill() } catch { }; break }
+  }
+  try { $p.WaitForExit(30000) | Out-Null } catch { }
   Beat ('  run ' + $n + ' exit code ' + $p.ExitCode)
   Rec ('probe ' + $n + ' exit code ' + $p.ExitCode)
   $text = @(Get-Content $outFile -ErrorAction SilentlyContinue)
-  Beat ('  the probe said, verbatim (' + $text.Count + ' lines):')
-  foreach ($l in $text) { Beat ('    probe: ' + $l) }
+  Beat ('  the probe said, verbatim (' + $text.Count + ' lines, everything after line ' + $printed + ' is new here):')
+  for ($i = $printed; $i -lt $text.Count; $i++) { Beat ('    probe: ' + $text[$i]) }
   $err = @(Get-Content (Join-Path $OutDir ('probe-' + $n + '-err.txt')) -ErrorAction SilentlyContinue)
   if ($err.Count -gt 0) { Beat ('  stderr (' + $err.Count + ' lines):'); foreach ($l in $err) { Beat ('    err: ' + $l) } }
   Rec ('probe ' + $n + ' output: ' + ($text -join ' | '))
   $runs += [pscustomobject]@{ N=$n; Exit=$p.ExitCode; Lines=$text }
-  Start-Sleep -Seconds 3
 }
 Verdict 'the probe ran and printed a table' ($runs[0].Lines.Count -gt 5 -and [bool](($runs[0].Lines -join ' ') -match '(?i)temperature')) ('run 1 exit ' + $runs[0].Exit + ', ' + $runs[0].Lines.Count + ' lines')
 
