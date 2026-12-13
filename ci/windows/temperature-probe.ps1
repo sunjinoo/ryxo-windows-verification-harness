@@ -574,7 +574,11 @@ $runs = @()
 foreach ($n in @(1, 2)) {
   $outFile = Join-Path $OutDir ('probe-' + $n + '.txt')
   Beat ('P1.' + $n + ': run ' + $n + ' of the probe')
-  $javaArgs = @('-cp', 'ryxo-probe.jar;ryxo-ai.jar;lib/*', 'com.ryxo.ai.test.TemperatureProbe', $dataDir)
+  # the data folder has a space in it ("RYXO AI"), and Start-Process does not quote an
+  # argument for me: without these quotes the probe receives "...\Roaming\RYXO" and
+  # answers "no installed model in ...\RYXO\models", which is what run 49075657253 showed
+  $javaArgs = @('-cp', 'ryxo-probe.jar;ryxo-ai.jar;lib/*', 'com.ryxo.ai.test.TemperatureProbe', ('"' + $dataDir + '"'))
+  Beat ('  running: ' + $java + ' -cp "ryxo-probe.jar;ryxo-ai.jar;lib/*" com.ryxo.ai.test.TemperatureProbe "' + $dataDir + '"')
   $p = Start-Process -FilePath $java -ArgumentList $javaArgs -WorkingDirectory $aiDir -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError (Join-Path $OutDir ('probe-' + $n + '-err.txt'))
   Beat ('  run ' + $n + ' exit code ' + $p.ExitCode)
   Rec ('probe ' + $n + ' exit code ' + $p.ExitCode)
