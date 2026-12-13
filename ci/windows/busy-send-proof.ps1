@@ -590,15 +590,16 @@ $echo = Echoed $aiWin $first 20
 Beat ('  the first question is in the transcript: ' + $echo)
 Rec ('echo first: ' + $echo)
 
-Beat 'P2: waiting for the answer text to arrive, then typing a second question'
+Beat 'P2: waiting for the app to say it is working on the answer, then typing a second question'
+# run 49134138650 fired on the word "Ready", a status label, and pressed Send while the app was idle:
+# the busy state is the app's own line "Lisa is thinking", so that is what this waits for
 $arriving = ''; $t = 0
-while ($t -lt 120 -and -not $arriving) {
-  Start-Sleep -Seconds 1; $t += 1
+while ($t -lt 60 -and -not $arriving) {
+  Start-Sleep -Milliseconds 400; $t += 0.4
   $now = @(Page-Text $aiWin)
-  $new = @($now | Where-Object { $before -notcontains $_ -and $_.Trim().Length -ge 1 -and $_ -ne $first -and $_.Trim() -ne 'Lisa is thinking' -and $_.Trim() -ne 'You' -and $_.Trim() -ne 'Copy' -and $_.Trim() -ne 'Lisa' } | Select-Object -Unique)
-  if ($new.Count -gt 0) { $arriving = (Flat ($new -join ' || ')); Beat ('  answer text is arriving at ' + $t + ' s: ' + $arriving); Rec ('ARRIVING at ' + $t + ' s: ' + $arriving) }
+  if (@($now | Where-Object { $_.Trim() -eq 'Lisa is thinking' }).Count -gt 0) { $arriving = 'Lisa is thinking'; Beat ('  the app is working on the answer at ' + $t + ' s'); Rec ('BUSY at ' + $t + ' s: the page shows [Lisa is thinking]') }
 }
-if (-not $arriving) { Beat '  no answer text arrived within 120 s, so there is no busy moment to test'; Rec 'HARNESS FAULT: the answer never started arriving, so nothing was typed into a busy chat' }
+if (-not $arriving) { Beat '  the app never showed its working line within 60 s, so there is no busy moment to test'; Rec 'HARNESS FAULT: the app never showed [Lisa is thinking], so nothing was typed into a busy chat' }
 Win-Shot $aiWin 'a1-arriving' | Out-Null
 
 $comp2 = Composer $aiWin
