@@ -1110,7 +1110,7 @@ jobs:
           PKG_TOKEN: ${{ secrets.PKG_TOKEN }}
           RYXO_READ_TOKEN: ${{ secrets.RYXO_READ_TOKEN }}
         run: |
-          ./ci/windows/link-bridge-proof.ps1 -DeskUrl '${{ inputs.package_url }}' -DeskSha '${{ inputs.package_sha256 }}' -AiAsset 'https://api.github.com/repos/sunjinoo/ryxo-ai-downloads/releases/assets/872849722' -AiSha '5d5a66ee0c3534e20faf22ae3278ae1e335c209dc4df9f79854e0d5600673554' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+          ./ci/windows/link-bridge-proof.ps1 -DeskUrl '${{ inputs.package_url }}' -DeskSha '${{ inputs.package_sha256 }}' -AiAsset 'https://api.github.com/repos/sunjinoo/ryxo-ai-downloads/releases/assets/872980454' -AiSha 'ba76dde63110763c26b7ea2193caeff500ad15bebeb41c88c92c0710f46d8f75' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
       - name: 'The bridge run must leave its own record, or this run is red'
         if: ${{ always() && inputs.job == 'alinkbridge' }}
