@@ -6,6 +6,10 @@ name: windows-proof
 # The runner gives a real interactive desktop session (Progman present, real icons, a taskbar), which is what the
 # desktop-layer evidence needs; a service session would have no desktop at all.
 
+concurrency:
+  group: windows-proof-${{ github.run_id }}
+  cancel-in-progress: false
+
 on:
   workflow_dispatch:
     inputs:
@@ -1142,10 +1146,10 @@ jobs:
         run: |
           ./ci/windows/link-token-proof.ps1 -DeskUrl '${{ inputs.package_url }}' -DeskSha '${{ inputs.package_sha256 }}' -AiAsset 'https://api.github.com/repos/sunjinoo/ryxo-ai-downloads/releases/assets/873175953' -AiSha '78b50d2b083c61a167988a2d2b66c0f7b4fcad210e95717f100800776ad1d6f2' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
-      - name: 'The temperature probe: what the 7B answers at 0.7, 0.2 and 0, twice over'
+      - name: 'The temperature probe: what the 7B answers at 0.7, 0.2 and 0, streamed as it goes'
         if: ${{ inputs.job == 'alinktemp' }}
         shell: pwsh
-        timeout-minutes: 110
+        timeout-minutes: 240
         env:
           PKG_TOKEN: ${{ secrets.PKG_TOKEN }}
           RYXO_READ_TOKEN: ${{ secrets.RYXO_READ_TOKEN }}
