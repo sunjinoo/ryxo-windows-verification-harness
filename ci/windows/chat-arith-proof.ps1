@@ -663,7 +663,12 @@ foreach ($a in $asks) {
   Rec ('ANSWER ONLY ' + $a.Tag + ': [' + $answerOnly + '] form: ' + $form)
   Rec ('ATTRIBUTION ' + $a.Tag + ': [' + $attrib + ']')
   Rec ('numbers in the answer itself at ' + $a.Tag + ': ' + ($nums -join ', '))
-  Verdict ($a.Tag + ' an answer appeared after the question') ($saw.Count -gt 0) $(if ($saw.Count) { $answer } else { 'nothing new on the page in ' + $t + ' s' })
+  if ($saw.Count -eq 0) {
+    $stillThinking = [bool](@($page | Where-Object { $_ -match '(?i)thinking' }).Count -gt 0)
+    Beat ('  no answer after ' + $t + ' s; the page still says it is thinking: ' + $stillThinking)
+    Rec ('NO ANSWER ' + $a.Tag + ': no answer after ' + $t + ' seconds; still thinking on the page: ' + $stillThinking)
+  }
+  Verdict ($a.Tag + ' an answer appeared after the question') ($saw.Count -gt 0) $(if ($saw.Count) { $answer } else { 'no answer after ' + $t + ' seconds' })
   Verdict ($a.Tag + ' the bubble carries a line saying where the answer came from') ([bool]$attrib) $(if ($attrib) { $attrib } else { 'no attribution line' })
   $missing = @($a.Want | Where-Object { ($nums -notcontains $_) -and -not ($wordFor.ContainsKey($_) -and ($answerOnly.ToLower() -match [regex]::Escape($wordFor[$_]))) })
   Verdict ($a.Tag + ' the answer arithmetic gives is on the page (' + ($a.Want -join ' and ') + ')') ($missing.Count -eq 0) ('numbers seen: ' + ($nums -join ', ') + '; missing: ' + $(if ($missing.Count) { $missing -join ', ' } else { 'none' }))
