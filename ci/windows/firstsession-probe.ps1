@@ -495,6 +495,40 @@ function Echoed($win, [string]$q, [int]$seconds) {
 # empty string because this definition was missing from this script, so h1 was never tested there.
 $ArCapital = -join (@(0x0625,0x064A,0x0647,0x20,0x0639,0x0627,0x0635,0x0645,0x0629,0x20,0x0645,0x0635,0x0631,0x061F) | ForEach-Object { [char]$_ })
 
+function Win-Shot($win, [string]$tag) {
+  try {
+    $r = $win.Current.BoundingRectangle
+    $x = [int]$r.Left; $y = [int]$r.Top; $w = [int]$r.Width; $h = [int]$r.Height
+    if ($w -lt 200 -or $h -lt 200) { return (Capture $tag) }
+    $bmp = New-Object System.Drawing.Bitmap($w, $h)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($x, $y, 0, 0, $bmp.Size)
+    $f = Join-Path $OutDir ('chat-' + $tag + '.png')
+    $bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
+    Beat ('  window capture ' + $tag + ': ' + $f)
+    Rec ('capture ' + $tag + ' ' + $f)
+    return $f
+  } catch { Beat ('  window capture ' + $tag + ' failed: ' + $_.Exception.Message); return (Capture $tag) }
+}
+function Lang([string]$t) {
+  if ($t -match '[\u0400-\u04FF]') { return 'Cyrillic' }
+  if ($t -match '[\u0600-\u06FF]') { return 'Arabic' }
+  if ($t -match '[\u4E00-\u9FFF]') { return 'CJK' }
+  return 'Latin'
+}
+function RoleTokens([string]$t) {
+  $hits = @()
+  foreach ($line in ($t -split "`r?`n")) {
+    $l = $line.Trim()
+    if ($l -match '^(?i)"?(user|assistant|system|tool)"?:?$') { $hits += $l }
+  }
+  return $hits
+}
+function Numbers([string]$t) {
+  $out = @()
+  foreach ($m in [regex]::Matches($t, '(?<![0-9])[0-9]{1,4}(?![0-9])')) { $out += $m.Value }
+  return @($out | Select-Object -Unique)
+}
 function Kill-Ai() {
   foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(java|llama)' })) { try { $pp.Kill(); Beat ('  closed ' + $pp.ProcessName + ' pid ' + $pp.Id) } catch { } }
   Start-Sleep -Seconds 5
