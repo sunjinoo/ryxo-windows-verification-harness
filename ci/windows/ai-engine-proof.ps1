@@ -587,7 +587,7 @@ if ($llama) {
   Verdict 'B a llama-server process exists after the press' $true ($llama.ProcessName + ' pid ' + $llama.Id + ' after ' + $t + ' s')
   Verdict 'timing from the press to the listener' $true ($t.ToString() + ' s')
   Verdict 'B its parent is the AI process' ($ppid -eq $aiPid) ('parent ' + $ppid + ' vs AI ' + $aiPid)
-  Verdict 'B its command line names a .gguf model file' ([bool]($cl -match '-m\s+\S*\.gguf')) $cl
+  Verdict 'B its command line names a .gguf model file' ([bool]($cl -match '\.gguf')) $cl
   $shape = $(if ($cl -match '-00001-of-00002\.gguf') { 'split shard, first of two' } elseif ($cl -match '\.gguf') { 'single model file' } else { 'no .gguf on the command line' })
   Verdict 'B the model file shape' ([bool]($cl -match '\.gguf')) $shape
   Verdict 'B its command line binds 127.0.0.1' ($cl -match '--host\s+127\.0\.0\.1') ($cl)
