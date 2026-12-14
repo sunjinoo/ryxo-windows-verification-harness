@@ -280,9 +280,14 @@ function Ask-Once([string]$question, [string]$tag, [switch]$DumpDuring) {
   $script:lastAskAi = 0
   $script:lastAskBuiltin = 0
   Beat ('  typing the question: ' + $question)
+  Beat ('  send timing: before Set-Question at ' + (Get-Date -Format 'HH:mm:ss.fff'))
   if (-not (Set-Question $question)) { Beat '  NO QUESTION FIELD: no element on this page takes a question'; return $false }
+  Beat ('  send timing: after Set-Question at ' + (Get-Date -Format 'HH:mm:ss.fff'))
   Start-Sleep -Milliseconds 500
-  if (-not (Press-Button 'Send')) {
+  Beat ('  send timing: before the Send press at ' + (Get-Date -Format 'HH:mm:ss.fff'))
+  $pressed = Press-Button 'Send'
+  Beat ('  send timing: after the Send press at ' + (Get-Date -Format 'HH:mm:ss.fff') + ', pressed=' + $pressed)
+  if (-not $pressed) {
     $s = Find-Button-Scrolling 'Send'
     if (-not $s) { Beat '  NO SEND BUTTON: nothing on this page is named Send'; return $false }
     [DS]::Click($s.X + [int]($s.W / 2), $s.Y + [int]($s.H / 2))
@@ -292,9 +297,11 @@ function Ask-Once([string]$question, [string]$tag, [switch]$DumpDuring) {
   # the locks and what owns them), and the AI's accept loop is taken at the same moment to say whether it is sitting in
   # accept() while the Desktop sits in read().
   if ($DumpDuring) {
-    Start-Sleep -Seconds 10
+    # Three seconds after the send: the ask thread has not had time to disappear yet, so a dump here catches it in
+    # flight. If it is already gone at three seconds, it ends fast and the exception is the answer.
+    Start-Sleep -Seconds 3
     Dump-Threads $tag 1
-    Start-Sleep -Seconds 50
+    Start-Sleep -Seconds 60
     Dump-Threads $tag 2
   }
   $waited = 0
@@ -469,6 +476,41 @@ function Port-Open([int]$port) {
   } catch { return $false } finally { $c.Close() }
 }
 
+function Start-App {
+  # The launcher starts javaw.exe, which has no console, so an uncaught Throwable inside a JavaFX callback is printed by
+  # the thread's default handler to a stderr that goes nowhere. Two things here keep it:
+  #   - the runtime is started with its two streams redirected to files, without a window style, so the app still opens
+  #     its own window (a hidden start is what once made the app open no window at all),
+  #   - and JAVA_TOOL_OPTIONS carries the JVM's own unified log for exceptions into a file with a millisecond timestamp
+  #     on every line, which is where a thrown exception is written before any handler sees it.
+  $javaw = Join-Path $appDir 'runtime\bin\javaw.exe'
+  if (-not (Test-Path $javaw)) { throw ('the install produced no runtime at ' + $javaw + ', so the app cannot be started') }
+  $out = Join-Path $OutDir 'app-stdout.txt'
+  $err = Join-Path $OutDir 'app-stderr.txt'
+  $before = $env:JAVA_TOOL_OPTIONS
+  $env:JAVA_TOOL_OPTIONS = '-Xlog:exceptions=info:file=ryxo-jvm.log:time,uptime,level,tags'
+  Beat ('  starting the app: ' + $javaw + ' -cp lib\* com.dsx.ui.Main --nav=assistant; stdout and stderr to evidence, JVM exceptions to ryxo-jvm.log')
+  Start-Process -FilePath $javaw -ArgumentList @('-Dfile.encoding=UTF-8', '-cp', (Join-Path $appDir 'lib\*'), 'com.dsx.ui.Main', '--nav=assistant') -WorkingDirectory $appDir -RedirectStandardOutput $out -RedirectStandardError $err | Out-Null
+  $env:JAVA_TOOL_OPTIONS = $before
+}
+
+function Collect-App-Output {
+  # Everything the app wrote outside its own log: the two redirected streams, and the JVM's exception log from the
+  # app's folder. Each is copied into the evidence with its size, so a run that failed still carries the lines.
+  foreach ($pair in @(@('app-stdout.txt', (Join-Path $OutDir 'app-stdout.txt')), @('app-stderr.txt', (Join-Path $OutDir 'app-stderr.txt')), @('ryxo-jvm.log', (Join-Path $appDir 'ryxo-jvm.log')))) {
+    $name = $pair[0]
+    $path = $pair[1]
+    if (Test-Path $path) {
+      $size = (Get-Item $path).Length
+      Beat ('  the app output ' + $name + ': ' + $size + ' bytes')
+      if ($name -eq 'ryxo-jvm.log') { Copy-Item $path (Join-Path $OutDir 'app-jvm-exceptions.log') -Force }
+      foreach ($l in @(Get-Content $path -ErrorAction SilentlyContinue | Select-Object -Last 25)) { Beat ('    [' + $name + '] ' + $l) }
+    } else {
+      Beat ('  the app output ' + $name + ' was never written')
+    }
+  }
+}
+
 function Find-Dump-Tool {
   # The packages carry jlink-trimmed runtimes with no jcmd and no jstack: checked, neither exists in the zip. So the
   # dump comes from the runner's own JDK, and the tool and its version are printed so a reader knows which one took it.
@@ -587,7 +629,7 @@ $modelUp = $false
 if ($SkipModel) { Beat 'MODEL: skipped on request, so the AI will answer with its own "No model is active" line and the transport is what this run proves' }
 else { $modelUp = Install-Ai-Model }
 Beat ('MODEL: a model is active in the AI: ' + $modelUp + ' (a false here means state 2 can only fail, and its line will say why)')
-Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '" --nav=assistant')) -WorkingDirectory $appDir | Out-Null
+$null = Start-App
 $aw = 0; $t = 0
 while ($t -lt 90 -and $aw -eq 0) { Start-Sleep -Seconds 2; $t = $t + 2; $aw = Get-MainWindowHwnd }
 if ($aw -eq 0) { Shot 'desktop-never-opened.png'; throw 'the Desktop window never appeared, so nothing about the link can be measured' }
@@ -724,6 +766,8 @@ $s2 = ($answered.Count -ge 1) -and ($s2Ai -ge 1)
 $s3 = $stepDown -and ($boxes.Count -eq 0)
 if (-not $s3Builtin) { $s3Builtin = 0 }
 $s4 = ($answeredAfter -gt $answeredBefore) -and ($s4Ai -ge 1)
+
+Collect-App-Output
 
 Beat 'VERDICT'
 Beat ('  state 1 pair accepted by the AI:            ' + $s1 + ' (pair lines ' + $paired.Count + ', refusals ' + $refused.Count + ')')
