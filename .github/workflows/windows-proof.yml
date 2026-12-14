@@ -124,7 +124,7 @@ on:
         description: 'layer, marked, arabic, rtl, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, deskcapture, desktheme, desktheme43, desktheme44, desktheme46, deskcap, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, rtl, langswitch, frame, setupmatrix, record, maxrecord, themekeys, signintray, replace, published, publishedlinux, publishedreplace, doclines, publishedai, modelload, linkjoin, aifeatures, layouts, airv, aistart, forge, forge2, swap, recut, feat, feat2, streaks, streaks2, wallapply, wallapply2, studios, b104, b104b, studios2, applystate, invoke, kbd, studios3, modes, vssave, vssave2, fallback, fallback2, aiwizard, aifix, aifix2, alink, alinkfolder, alinkbridge, alinkwrite, alinkguard, alinktoken, alinktemp, achat, achatattr, achatnew, apersona, acandidate, acandidate-stop, afinal, afinal-send, afinalpara, abusy, agibberish, afirstsession, trust, parse]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, deskcapture, desktheme, desktheme43, desktheme44, desktheme46, deskcap, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, rtl, langswitch, frame, setupmatrix, record, maxrecord, themekeys, signintray, replace, published, publishedlinux, publishedreplace, doclines, publishedai, modelload, linkjoin, aifeatures, layouts, airv, aistart, forge, forge2, swap, recut, feat, feat2, streaks, streaks2, wallapply, wallapply2, studios, b104, b104b, studios2, applystate, invoke, kbd, studios3, modes, vssave, vssave2, fallback, fallback2, aiwizard, aifix, aifix2, alink, alinkfolder, alinkbridge, alinkwrite, alinkguard, alinktoken, alinktemp, achat, achatattr, achatnew, apersona, acandidate, acandidate-stop, afinal, afinal-send, afinalpara, abusy, agibberish, afirstsession, alinkfinal, trust, parse]
         default: layer
 
 permissions:
@@ -154,7 +154,7 @@ jobs:
           }
           if ($bad -ne 0) { throw 'a test script does not parse' }
       - name: Download the package and check its hash
-        if: ${{ inputs.job != 'installer' && inputs.job != 'parse' && inputs.job != 'trust' && inputs.job != 'published' && inputs.job != 'publishedlinux' && inputs.job != 'publishedreplace' && inputs.job != 'doclines' && inputs.job != 'publishedai' && inputs.job != 'modelload' && inputs.job != 'linkjoin' && inputs.job != 'aifeatures' && inputs.job != 'forge' && inputs.job != 'achat' && inputs.job != 'achatattr' && inputs.job != 'achatnew' && inputs.job != 'apersona' && inputs.job != 'acandidate' && inputs.job != 'acandidate-stop' && inputs.job != 'afinal' && inputs.job != 'afinal-send' && inputs.job != 'abusy' && inputs.job != 'agibberish' && inputs.job != 'afirstsession' && inputs.job != 'afinalpara' }}
+        if: ${{ inputs.job != 'installer' && inputs.job != 'parse' && inputs.job != 'trust' && inputs.job != 'published' && inputs.job != 'publishedlinux' && inputs.job != 'publishedreplace' && inputs.job != 'doclines' && inputs.job != 'publishedai' && inputs.job != 'modelload' && inputs.job != 'linkjoin' && inputs.job != 'aifeatures' && inputs.job != 'forge' && inputs.job != 'achat' && inputs.job != 'achatattr' && inputs.job != 'achatnew' && inputs.job != 'apersona' && inputs.job != 'acandidate' && inputs.job != 'acandidate-stop' && inputs.job != 'afinal' && inputs.job != 'afinal-send' && inputs.job != 'abusy' && inputs.job != 'agibberish' && inputs.job != 'afirstsession' && inputs.job != 'afinalpara' && inputs.job != 'alinkfinal' }}
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
@@ -1255,6 +1255,18 @@ jobs:
         run: |
           ./ci/windows/chat-arith-proof.ps1 -AiAsset '${{ inputs.package_url }}' -AiSha '${{ inputs.package_sha256 }}' -CairoParagraphs 6 -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
+      - name: 'The Desktop-to-AI link on the shipping bytes: pair, ask, close the AI, reopen it, ask again'
+        if: ${{ inputs.job == 'alinkfinal' }}
+        shell: pwsh
+        timeout-minutes: 150
+        env:
+          PKG_TOKEN: ${{ secrets.PKG_TOKEN }}
+          RYXO_READ_TOKEN: ${{ secrets.RYXO_READ_TOKEN }}
+        run: |
+          # the Desktop comes in package_url_max and the shipping RYXO AI in package_url, because the
+          # workflow is at its 25-input ceiling
+          ./ci/windows/link-bridge-proof.ps1 -DeskUrl '${{ inputs.package_url_max }}' -DeskSha '${{ inputs.package_sha256_max }}' -AiAsset '${{ inputs.package_url }}' -AiSha '${{ inputs.package_sha256 }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
       - name: 'One prompt, three personas: the Cairo paragraph asked three times on each jar, same data folder'
         if: ${{ inputs.job == 'agibberish' }}
         shell: pwsh
@@ -1296,6 +1308,14 @@ jobs:
           RYXO_READ_TOKEN: ${{ secrets.RYXO_READ_TOKEN }}
         run: |
           ./ci/windows/busy-send-proof.ps1 -AiAsset '${{ inputs.package_url }}' -AiSha '${{ inputs.package_sha256 }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: 'The shipping-bytes link run must leave its own record, or this run is red'
+        if: ${{ always() && inputs.job == 'alinkfinal' }}
+        shell: pwsh
+        run: |
+          $rec = Join-Path $env:RUNNER_TEMP 'shots/fallback-record.txt'
+          if (-not (Test-Path $rec)) { throw 'the link run left no record, so nothing ran and this run proves nothing' }
+          Get-Content $rec
 
       - name: 'The paragraph run must leave its own record, or this run is red'
         if: ${{ always() && inputs.job == 'afinalpara' }}

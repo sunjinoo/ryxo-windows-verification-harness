@@ -835,7 +835,59 @@ Beat ('  with the AI closed Desktop said: [' + $r3.Reply + '] after ' + $r3.Seco
 Rec ('after AI closed: ' + $r3.Reply + ' in ' + $r3.Seconds + ' s')
 Verdict 'with the AI closed Desktop still answers from its own engine' ([bool]$r3.Reply) $(if ($r3.Reply) { $r3.Reply + ' in ' + $r3.Seconds + ' s' } else { 'nothing in 180 s' })
 
-Beat 'G10: the whole app log this run added'
+Beat 'G10: reopening RYXO AI, and whether the Desktop reconnects by itself'
+# a link that needs a reinstall or a fresh press after a restart is not a link, so this starts the AI
+# again the same way a person would and asks from the Desktop without pressing Connect again
+$skipReopen = 0
+if ($logPath) { $skipReopen = @(Get-Content $logPath -ErrorAction SilentlyContinue).Count }
+Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $aiBat[0].FullName + '"')) -WorkingDirectory $aiBat[0].DirectoryName | Out-Null
+$aiWin2 = $null; $aiPid2 = 0; $t = 0
+while ($t -lt 240 -and -not $aiWin2) {
+  Start-Sleep -Seconds 5; $t += 5
+  foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^java' })) {
+    $x = App-Win $pp.Id '(?i)ryxo ai'
+    if ($x) { $aiWin2 = $x; $aiPid2 = $pp.Id; break }
+  }
+}
+Beat ('  the AI came back after ' + $t + ' s, pid ' + $aiPid2)
+Rec ('reopened AI: window after ' + $t + ' s, pid ' + $aiPid2)
+$relisten = ''; $bridgePort2 = $bridgePort; $t2 = 0
+while ($t2 -lt 240 -and -not $relisten) {
+  Start-Sleep -Seconds 5; $t2 += 5
+  foreach ($l in (LogFrom $logPath $skipReopen)) { if ($l -match '(?i)listening for RYXO Desktop on 127\.0\.0\.1:(\d+)') { $relisten = $l; $bridgePort2 = [int]$Matches[1] } }
+}
+Beat ('  the bridge line after the restart (' + $t2 + ' s): ' + $relisten)
+Rec ('bridge line after restart: ' + $relisten)
+Verdict 'the reopened AI logged its bridge listener again' ([bool]$relisten) $(if ($relisten) { $relisten } else { 'no listening-for-RYXO-Desktop line after the restart' })
+$lis2 = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -eq $bridgePort2 })
+Beat ('  listeners on ' + $bridgePort2 + ' after the restart: ' + $lis2.Count + $(if ($lis2.Count) { ' (owning pid ' + $lis2[0].OwningProcess + ', the AI is now ' + $aiPid2 + ')' } else { '' }))
+Verdict 'the reopened AI holds its bridge port' ($lis2.Count -gt 0) ($lis2.Count.ToString() + ' listener(s) on ' + $bridgePort2)
+Start-Sleep -Seconds 5
+[DS]::Focus($w.Current.NativeWindowHandle) | Out-Null
+Press $w (Find-Like $w '(?i)ai assistant|assistant' 'Button|MenuButton|ToggleButton') 'rail AI Assistant after the AI came back' | Out-Null
+Start-Sleep -Seconds 3
+$d4 = @(Page-Text $w)
+$q4 = 'What is 9 plus 9?'
+$ok4 = AskField $w $q4 'desktop-q4-ai-back'
+$r4 = [pscustomobject]@{ Reply=''; Seconds=-1 }
+if ($ok4) { $r4 = WaitReply $w $d4 $q4 300 }
+Capture 'bridge-7-ai-back'
+Beat ('  with the AI reopened, Desktop said: [' + $r4.Reply + '] after ' + $r4.Seconds + ' s')
+Rec ('after AI reopened: ' + $r4.Reply + ' in ' + $r4.Seconds + ' s')
+$backLines = @(LogFrom $logPath $skipReopen | Where-Object { $_ -match '(?i)answered by|ask ' })
+Beat ('  the reopened AI logged ' + $backLines.Count + ' ask/answer line(s) for this question')
+foreach ($l in $backLines) { Beat ('    ai: ' + $l); Rec ('ai after reopen: ' + $l) }
+Verdict 'after the AI was reopened the Desktop answered again' ([bool]$r4.Reply -and $r4.Seconds -ge 0) $(if ($r4.Reply) { $r4.Reply + ' in ' + $r4.Seconds + ' s' } else { 'nothing in 300 s' })
+Verdict 'the reopened AI is the one that answered, not the built-in engine' ($backLines.Count -gt 0) ($backLines.Count.ToString() + ' ask/answer line(s) in the AI log after the restart')
+
+$allRetry = @(LogFrom $logPath $logSkip | Where-Object { $_ -match '(?i)retry kind=language' })
+Beat ('  language retry lines in this run: ' + $allRetry.Count)
+foreach ($l in $allRetry) { Beat ('    ai: ' + $l); Rec ('retry: ' + $l) }
+Rec ('retry lines: ' + $allRetry.Count)
+Beat ('  the four replies and their times: q1 ' + $r1.Seconds + ' s, q2 ' + $r2.Seconds + ' s, q3 (AI closed) ' + $r3.Seconds + ' s, q4 (AI reopened) ' + $r4.Seconds + ' s')
+Rec ('reply seconds: q1=' + $r1.Seconds + ' q2=' + $r2.Seconds + ' q3=' + $r3.Seconds + ' q4=' + $r4.Seconds)
+
+Beat 'G11: the whole app log this run added'
 foreach ($l in (LogFrom $logPath $logSkip)) { Beat ('    ai: ' + $l) }
 Rec ('verdicts: ' + ($Verdicts -join '; '))
 foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(java|llama)' })) { try { $pp.Kill() } catch { } }
