@@ -423,20 +423,25 @@ if ($aw -eq 0) { Shot 'desktop-never-opened.png'; throw 'the Desktop window neve
 Beat ('  the Desktop window is up after ' + $t + ' s; pid(s) [' + ((App-Pids) -join ',') + ']')
 Start-Sleep -Seconds 10
 $connect = Find-Button-Scrolling 'Connect'
-if (-not $connect) {
-  Beat '  no Connect button on the assistant page yet; trying the rail item by name'
+if ($connect) {
+  Beat ('  pressing Connect at ' + ($connect.X + [int]($connect.W / 2)) + ',' + ($connect.Y + [int]($connect.H / 2)))
+  if (-not (Press-Button 'Connect')) { throw 'the Connect button was found and could not be pressed' }
+  Start-Sleep -Seconds 8
+  $null = Dump-Names 'the assistant page after Connect'
+  Shot 'state1-after-connect.png'
+} else {
+  # AssistantView shows Connect only when the remembered link state is exactly "disconnected": disconnect is visible
+  # when the link is empty (linked), and connect only after the person pressed Disconnect. So on a machine where both
+  # apps are installed with the same code the desktop comes up already linked, and the pair happens on the first
+  # question rather than on a press. That is a reading, not a failure, and it is recorded as one.
   $names = @(Get-MainElements | Where-Object { $_.Type -match 'Button|ToggleButton' } | ForEach-Object { $_.Name.Trim() } | Where-Object { $_ } | Sort-Object -Unique)
   Beat ('  the rail and page buttons: [' + ($names -join '] [') + ']')
-  $null = Click-Rail '(?i)assistant|lisa|\u2726|\*'
-  Start-Sleep -Seconds 3
-  $connect = Find-Button-Scrolling 'Connect'
+  $disc = Find-Button-Scrolling 'Disconnect'
+  if (-not $disc) { $null = Dump-Names 'the page it is on'; Shot 'no-connect-button.png'; throw 'the assistant page has neither Connect nor Disconnect, so the link state cannot be read' }
+  Beat '  the page shows Disconnect and not Connect, so this desktop is already linked: AssistantView shows Connect only after a manual Disconnect. Nothing is pressed here; the pair is expected on the first question.'
+  $null = Dump-Names 'the assistant page, already linked'
+  Shot 'state1-already-linked.png'
 }
-if (-not $connect) { $null = Dump-Names 'the page it is on'; Shot 'no-connect-button.png'; throw 'the assistant page has no button named Connect, so state 1 cannot be measured' }
-Beat ('  pressing Connect at ' + ($connect.X + [int]($connect.W / 2)) + ',' + ($connect.Y + [int]($connect.H / 2)))
-if (-not (Press-Button 'Connect')) { throw 'the Connect button was found and could not be pressed' }
-Start-Sleep -Seconds 8
-$null = Dump-Names 'the assistant page after Connect'
-Shot 'state1-after-connect.png'
 $paired = @(Ai-Link-Lines '(?i)paired with RYXO Desktop')
 $refused = @(Ai-Link-Lines '(?i)pair refused')
 Beat ('  the AI log: pair accepted lines ' + $paired.Count + ', pair refused lines ' + $refused.Count)
@@ -450,8 +455,11 @@ $null = Ask-Once 'What is this desktop for?' 'state2'
 Show-Ai-Log 'state2' 25
 $answered = @(Ai-Link-Lines '(?i)ask .* answered by ')
 $askedLines = @(Ai-Link-Lines '(?i)ask .* from RYXO Desktop')
-Beat ('  the AI log: ask lines ' + $askedLines.Count + ', answered lines ' + $answered.Count)
+$paired = @(Ai-Link-Lines '(?i)paired with RYXO Desktop')
+$refused = @(Ai-Link-Lines '(?i)pair refused')
+Beat ('  the AI log: ask lines ' + $askedLines.Count + ', answered lines ' + $answered.Count + ', pair accepted lines ' + $paired.Count + ', pair refused lines ' + $refused.Count)
 foreach ($l in ($answered | Select-Object -Last 3)) { Beat ('    AI: ' + $l) }
+foreach ($l in ($paired | Select-Object -Last 3)) { Beat ('    AI: ' + $l) }
 
 # State 3: the AI is closed, the Desktop asks, and it steps down.
 Beat 'STATE 3: close the AI, ask again, and read the step-down'
