@@ -273,7 +273,7 @@ function Set-Question([string]$text) {
   return $false
 }
 
-function Ask-Once([string]$question, [string]$tag) {
+function Ask-Once([string]$question, [string]$tag, [switch]$DumpDuring) {
   $before = @(Get-MainElements)
   $aiBefore = @($before | Where-Object { $_.Name -and ($_.Name.Trim() -eq 'RYXO AI') }).Count
   $ownBefore = @($before | Where-Object { $_.Name -and ($_.Name.Trim() -match '^Built-in') }).Count
@@ -286,6 +286,16 @@ function Ask-Once([string]$question, [string]$tag) {
     $s = Find-Button-Scrolling 'Send'
     if (-not $s) { Beat '  NO SEND BUTTON: nothing on this page is named Send'; return $false }
     [DS]::Click($s.X + [int]($s.W / 2), $s.Y + [int]($s.H / 2))
+  }
+  # Two thread dumps of both apps during the wait, 60 s apart: one shows where a thread sits, two tell a parked thread
+  # from a spinning one. The Desktop's ask thread is the one that matters, so its frame chain is taken whole (-l prints
+  # the locks and what owns them), and the AI's accept loop is taken at the same moment to say whether it is sitting in
+  # accept() while the Desktop sits in read().
+  if ($DumpDuring) {
+    Start-Sleep -Seconds 10
+    Dump-Threads $tag 1
+    Start-Sleep -Seconds 50
+    Dump-Threads $tag 2
   }
   $waited = 0
   while ($waited -lt $AnswerSeconds) {
@@ -459,6 +469,47 @@ function Port-Open([int]$port) {
   } catch { return $false } finally { $c.Close() }
 }
 
+function Find-Dump-Tool {
+  # The packages carry jlink-trimmed runtimes with no jcmd and no jstack: checked, neither exists in the zip. So the
+  # dump comes from the runner's own JDK, and the tool and its version are printed so a reader knows which one took it.
+  $cands = @()
+  foreach ($v in @('JAVA_HOME_17_X64', 'JAVA_HOME_21_X64', 'JAVA_HOME_11_X64', 'JAVA_HOME')) {
+    $h = [Environment]::GetEnvironmentVariable($v)
+    if ($h) { $cands += (Join-Path $h 'bin\jcmd.exe') }
+  }
+  $cands += @(Get-ChildItem -Path 'C:\hostedtoolcache\windows\Java' -Recurse -Filter 'jcmd.exe' -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | ForEach-Object { $_.FullName })
+  $cands += @(Get-ChildItem -Path 'C:\Program Files' -Recurse -Filter 'jcmd.exe' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+  foreach ($c in $cands) { if ($c -and (Test-Path $c)) { return $c } }
+  return ''
+}
+
+function Dump-Threads([string]$tag, [int]$round) {
+  $tool = Find-Dump-Tool
+  if (-not $tool) {
+    Beat ('  thread dump ' + $tag + ' ' + $round + ': no jcmd.exe on this runner, so no dump was taken')
+    return
+  }
+  $desk = App-Pids
+  $ai = Ai-Pids
+  Beat ('  thread dump ' + $tag + ' ' + $round + ': ' + $tool + '; Desktop pids [' + ($desk -join ',') + '], AI pids [' + ($ai -join ',') + ']')
+  Dump-Pids $tag $round 'desktop' $desk
+  Dump-Pids $tag $round 'ai' $ai
+}
+
+function Dump-Pids([string]$tag, [int]$round, [string]$label, $pids) {
+  $tool = Find-Dump-Tool
+  if (-not $pids -or $pids.Count -eq 0) { Beat ('    no ' + $label + ' process to dump'); return }
+  foreach ($p in $pids) {
+    $out = Join-Path $OutDir ('thread-' + $label + '-' + $round + '-' + $p + '.txt')
+    $err = Join-Path $OutDir ('thread-' + $label + '-' + $round + '-' + $p + '-err.txt')
+    $proc = Start-Process -FilePath $tool -ArgumentList @([string]$p, 'Thread.print', '-l') -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+    $size = 0
+    if (Test-Path $out) { $size = (Get-Item $out).Length }
+    Beat ('    ' + $label + ' pid ' + $p + ': jcmd exited ' + $proc.ExitCode + ', ' + $size + ' bytes in ' + (Split-Path $out -Leaf))
+    if (Test-Path $err) { foreach ($l in @(Get-Content $err | Select-Object -First 3)) { Beat ('      stderr: ' + $l) } }
+  }
+}
+
 function Start-Ai([string]$tag) {
   $exe = Join-Path $AiRoot 'runtime\bin\javaw.exe'
   if (-not (Test-Path $exe)) { throw ('the AI package has no runtime at ' + $exe + ', so it cannot be started') }
@@ -605,7 +656,7 @@ Beat 'STATE 4: start the AI again and ask once more, pressing nothing'
 $null = Start-Ai 'state4'
 $before = @(Ai-Link-Lines '(?i)paired with RYXO Desktop').Count
 $answeredBefore = @(Ai-Link-Lines '(?i)ask .* answered by ').Count
-$null = Ask-Once 'What is this desktop for?' 'state4'
+$null = Ask-Once 'What is this desktop for?' 'state4' -DumpDuring
 $s4Ai = $script:lastAskAi
 Show-Ai-Log 'state4' 25
 $after = @(Ai-Link-Lines '(?i)paired with RYXO Desktop').Count
