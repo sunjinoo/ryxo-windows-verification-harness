@@ -20,7 +20,8 @@ param(
   [string]$Edition = 'infinity',
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
   [int]$AiStartSeconds = 240,
-  [int]$AnswerSeconds = 180
+  [int]$AnswerSeconds = 180,
+  [switch]$SkipModel
 )
 
 $ErrorActionPreference = 'Continue'
@@ -531,7 +532,9 @@ if (Test-Path $edf) { Beat ('  installed-edition.txt says [' + ((@(Get-Content $
 # State 1: both apps up, the Desktop pairs.
 Beat 'STATE 1: start the AI, start the Desktop, press Connect, and read what each side says'
 $null = Start-Ai 'state1'
-$modelUp = Install-Ai-Model
+$modelUp = $false
+if ($SkipModel) { Beat 'MODEL: skipped on request, so the AI will answer with its own "No model is active" line and the transport is what this run proves' }
+else { $modelUp = Install-Ai-Model }
 Beat ('MODEL: a model is active in the AI: ' + $modelUp + ' (a false here means state 2 can only fail, and its line will say why)')
 Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '" --nav=assistant')) -WorkingDirectory $appDir | Out-Null
 $aw = 0; $t = 0

@@ -808,7 +808,7 @@ jobs:
           if (-not $jar) { throw ('the AI package root was not found under ' + $ai) }
           "the Desktop package: $root"
           "the AI package:      $($jar.DirectoryName)"
-          ./ci/windows/pair-proof.ps1 -Root $root -AiRoot $jar.DirectoryName -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+          ./ci/windows/pair-proof.ps1 -Root $root -AiRoot $jar.DirectoryName -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -SkipModel:('${{ inputs.modes }}' -match 'nomodel')
 
       - uses: actions/upload-artifact@v4
         if: always()
