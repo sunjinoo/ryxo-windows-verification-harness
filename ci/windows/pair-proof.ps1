@@ -273,6 +273,64 @@ function Set-Question([string]$text) {
   return $false
 }
 
+function Focus-App {
+  # The AI is a second window on the same desktop. When it starts, it comes up on top and the app loses focus, and a
+  # click into a background window only activates it: Windows does not pass that first click through. Every press in
+  # this harness is a click at coordinates, so the window has to be in front and the field focused before anything is
+  # typed or pressed, or the harness measures its own missed clicks instead of the app.
+  $h = Get-MainWindowHwnd
+  if ($h -eq 0) { Beat '  no main window to bring to the front'; return $false }
+  $ok = [DS]::SetForegroundWindow([IntPtr]$h)
+  Start-Sleep -Milliseconds 400
+  try {
+    $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+    $w.SetFocus()
+  } catch { }
+  Start-Sleep -Milliseconds 250
+  Beat ('  brought the app to the front: SetForegroundWindow=' + $ok)
+  return $true
+}
+
+function Text-Count([string]$text) {
+  # How many elements on the page carry this exact text. The question text is the same in every state, so the count is
+  # the only way to tell a question that went in from one that did not: the field holds it before the press and the
+  # transcript holds it after.
+  $h = Get-MainWindowHwnd
+  if ($h -eq 0) { return 0 }
+  $n = 0
+  try {
+    $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+    foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $nm = ''
+      try { $nm = $el.Current.Name } catch { }
+      if ($nm -eq $text) { $n++ }
+    }
+  } catch { }
+  return $n
+}
+
+function Field-Text {
+  # What the question field holds right now, read from the element that carries the prompt or the typed value.
+  $h = Get-MainWindowHwnd
+  if ($h -eq 0) { return '' }
+  try {
+    $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+    foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $nm = ''; $ct = ''
+      try { $nm = $el.Current.Name } catch { }
+      try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
+      $hit = ($nm -match '(?i)type a question') -or ($ct -match 'Edit|Document' -and $nm -match '(?i)question|ask')
+      if (-not $hit) { continue }
+      try {
+        $v = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        if ($v) { return [string]$v.Current.Value }
+      } catch { }
+      return $nm
+    }
+  } catch { }
+  return ''
+}
+
 function Ask-Once([string]$question, [string]$tag, [switch]$DumpDuring) {
   $before = @(Get-MainElements)
   $aiBefore = @($before | Where-Object { $_.Name -and ($_.Name.Trim() -eq 'RYXO AI') }).Count
@@ -280,18 +338,44 @@ function Ask-Once([string]$question, [string]$tag, [switch]$DumpDuring) {
   $script:lastAskAi = 0
   $script:lastAskBuiltin = 0
   Beat ('  typing the question: ' + $question)
-  Beat ('  send timing: before Set-Question at ' + (Get-Date -Format 'HH:mm:ss.fff'))
-  if (-not (Set-Question $question)) { Beat '  NO QUESTION FIELD: no element on this page takes a question'; return $false }
+  $null = Focus-App
+  $carried = @(Text-Count $question)
+  Beat ('  send timing: before Set-Question at ' + (Get-Date -Format 'HH:mm:ss.fff') + ', elements carrying the question ' + $carried)
+  if (-not (Set-Question $question)) { Beat '  NO QUESTION FIELD: no element on this page takes a question'; Dump-Tree ($tag + '-nofield') 0; return $false }
   Beat ('  send timing: after Set-Question at ' + (Get-Date -Format 'HH:mm:ss.fff'))
   Start-Sleep -Milliseconds 500
+  $typed = @(Text-Count $question)
+  $inField = Field-Text
+  if ($inField -ne $question) {
+    Beat ('  THE TYPING DID NOT LAND: the field holds [' + $inField + '], not the question; elements carrying it ' + $carried + ' -> ' + $typed)
+    Dump-Tree ($tag + '-notyped') 0
+    return $false
+  }
+  Beat ('  the question is in the field: elements carrying it ' + $carried + ' -> ' + $typed)
   Beat ('  send timing: before the Send press at ' + (Get-Date -Format 'HH:mm:ss.fff'))
   $pressed = Press-Button 'Send'
   Beat ('  send timing: after the Send press at ' + (Get-Date -Format 'HH:mm:ss.fff') + ', pressed=' + $pressed)
   if (-not $pressed) {
     $s = Find-Button-Scrolling 'Send'
-    if (-not $s) { Beat '  NO SEND BUTTON: nothing on this page is named Send'; return $false }
+    if (-not $s) { Beat '  NO SEND BUTTON: nothing on this page is named Send'; Dump-Tree ($tag + '-nosendbutton') 0; return $false }
     [DS]::Click($s.X + [int]($s.W / 2), $s.Y + [int]($s.H / 2))
   }
+  # The press has to show up in the transcript, or this state fails here rather than three minutes later with a verdict
+  # that reads like the app did nothing. Ten seconds is generous for a local press.
+  # The app clears the field at the top of its own send handler, so a field that still holds the question after the
+  # press is a press that never reached the app - which is exactly what happened for three runs while the verdict
+  # blamed the app for saying nothing.
+  $landed = $false
+  for ($i = 0; $i -lt 20; $i++) {
+    Start-Sleep -Milliseconds 500
+    if ((Field-Text) -ne $question) { $landed = $true; break }
+  }
+  if (-not $landed) {
+    Beat ('  THE PRESS DID NOTHING: the field still holds the question after 10 s; elements carrying it are still ' + @(Text-Count $question))
+    Dump-Tree ($tag + '-nopress') 0
+    return $false
+  }
+  Beat ('  the app took the question: the field now holds [' + (Field-Text) + '], elements carrying it ' + @(Text-Count $question))
   # Two thread dumps of both apps during the wait, 60 s apart: one shows where a thread sits, two tell a parked thread
   # from a spinning one. The Desktop's ask thread is the one that matters, so its frame chain is taken whole (-l prints
   # the locks and what owns them), and the AI's accept loop is taken at the same moment to say whether it is sitting in
@@ -770,6 +854,7 @@ else {
   Beat ('  pressing Disconnect at ' + ($disc.X + [int]($disc.W / 2)) + ',' + ($disc.Y + [int]($disc.H / 2)))
   $null = Press-Button 'Disconnect'
   Start-Sleep -Seconds 5
+  Dump-Tree 'state5-after-disconnect' 0
   $names = @(Get-MainElements | Where-Object { $_.Type -match 'Button|ToggleButton' } | ForEach-Object { $_.Name.Trim() } | Where-Object { $_ } | Sort-Object -Unique)
   Beat ('  the buttons after Disconnect: [' + ($names -join '] [') + ']')
   $con = Find-Button-Scrolling 'Connect'
@@ -778,6 +863,7 @@ else {
     Beat ('  pressing Connect at ' + ($con.X + [int]($con.W / 2)) + ',' + ($con.Y + [int]($con.H / 2)))
     $null = Press-Button 'Connect'
     Start-Sleep -Seconds 10
+    Dump-Tree 'state5-after-connect' 0
     $null = Dump-Names 'the assistant page after the pressed Connect'
     Shot 'state5-after-connect-pressed.png'
     $pairsAfter5 = @(Ai-Link-Lines '(?i)paired with RYXO Desktop').Count
