@@ -571,6 +571,8 @@ Beat 'STATE 2: ask a question and read who answered'
 if (-not (Select-Link-Mode)) { Beat '  the Engine radio named RYXO AI (when linked) was not found, so every answer will come from the built-in engine and the AI will never be dialled' }
 $null = Dump-Names 'the assistant page after choosing the engine'
 $null = Ask-Once 'What is this desktop for?' 'state2'
+$s2Ai = $script:lastAskAi
+$s2Builtin = $script:lastAskBuiltin
 Show-Ai-Log 'state2' 25
 $answered = @(Ai-Link-Lines '(?i)ask .* answered by ')
 $askedLines = @(Ai-Link-Lines '(?i)ask .* from RYXO Desktop')
@@ -601,6 +603,7 @@ $null = Start-Ai 'state4'
 $before = @(Ai-Link-Lines '(?i)paired with RYXO Desktop').Count
 $answeredBefore = @(Ai-Link-Lines '(?i)ask .* answered by ').Count
 $null = Ask-Once 'What is this desktop for?' 'state4'
+$s4Ai = $script:lastAskAi
 Show-Ai-Log 'state4' 25
 $after = @(Ai-Link-Lines '(?i)paired with RYXO Desktop').Count
 $answeredAfter = @(Ai-Link-Lines '(?i)ask .* answered by ').Count
@@ -655,6 +658,7 @@ $answeredAfter6 = $answeredBefore6
   $null = Ask-Once 'What is this desktop for?' 'state6-back'
   Show-Ai-Log 'state6' 20
   $answeredAfter6 = @(Ai-Link-Lines '(?i)ask .* answered by ').Count
+  $s6Ai = $script:lastAskAi
   Beat ('  the AI log: answered lines ' + $answeredBefore6 + ' -> ' + $answeredAfter6 + '; nothing was pressed between them')
   $s6 = $downOk -and ($boxes6.Count -eq 0) -and ($answeredAfter6 -gt $answeredBefore6) -and ($script:lastAskAi -ge 1)
 }
@@ -662,16 +666,16 @@ $answeredAfter6 = $answeredBefore6
 # ---------------------------------------------------------------- the verdict
 
 $s1 = ($paired.Count -ge 1) -and ($refused.Count -eq 0)
-$s2 = ($answered.Count -ge 1) -and ($script:lastAskAi -ge 1)
+$s2 = ($answered.Count -ge 1) -and ($s2Ai -ge 1)
 $s3 = $stepDown -and ($boxes.Count -eq 0)
 if (-not $s3Builtin) { $s3Builtin = 0 }
-$s4 = ($answeredAfter -gt $answeredBefore) -and ($script:lastAskAi -ge 1)
+$s4 = ($answeredAfter -gt $answeredBefore) -and ($s4Ai -ge 1)
 
 Beat 'VERDICT'
 Beat ('  state 1 pair accepted by the AI:            ' + $s1 + ' (pair lines ' + $paired.Count + ', refusals ' + $refused.Count + ')')
-Beat ('  state 2 the AI answered from its engine:    ' + $s2 + ' (answered lines ' + $answered.Count + ', new RYXO AI bubbles on that ask ' + $script:lastAskAi + ')')
+Beat ('  state 2 the AI answered from its engine:    ' + $s2 + ' (answered lines ' + $answered.Count + ', new RYXO AI bubbles on that ask ' + $s2Ai + ')')
 Beat ('  state 3 step-down with no error box:        ' + $s3 + ' (new built-in bubbles on that ask ' + $s3Builtin + ', error boxes ' + $boxes.Count + ')')
-Beat ('  state 4 reconnected with no second Connect: ' + $s4 + ' (answered lines ' + $answeredBefore + ' -> ' + $answeredAfter + ', new RYXO AI bubbles on that ask ' + $script:lastAskAi + ')')
+Beat ('  state 4 reconnected with no second Connect: ' + $s4 + ' (answered lines ' + $answeredBefore + ' -> ' + $answeredAfter + ', new RYXO AI bubbles on that ask ' + $s4Ai + ')')
 Beat ('  state 5 pressed Disconnect then Connect:     ' + $s5 + ' (pair lines ' + $pairsBefore5 + ' -> ' + $pairsAfter5 + ', refusals ' + $refusedBefore5 + ' -> ' + $refusedAfter5 + ')')
 Beat ('  state 6 step-down then return, nothing pressed: ' + $s6 + ' (built-in bubbles on that ask ' + $s3Builtin + ', answered lines ' + $answeredBefore6 + ' -> ' + $answeredAfter6 + ')')
 Beat '  the linked path is states 1-4; the pressed path is states 5-6'
