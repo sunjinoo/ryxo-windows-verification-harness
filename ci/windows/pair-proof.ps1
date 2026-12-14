@@ -351,14 +351,18 @@ function Field-Element {
   if ($send) {
     $midY = $send.Y + ($send.Height / 2)
     $best = $null
-    $bestW = -1
+    $bestGap = 999
     foreach ($c in $cands) {
       $b = $c[1]
       $mid = $b.Y + ($b.Height / 2)
-      if ([math]::Abs($mid - $midY) -gt 16) { continue }
-      if ($b.X -ge $send.X) { continue }
+      # Same line as Send, and its right edge stops at the Send button: the answer text above it runs to the card's own
+      # right edge, which is past the button, so the gap between its right edge and the button's left is what tells the
+      # field from the answer. The first version matched on width alone and picked the answer.
+      if ([math]::Abs($mid - $midY) -gt 12) { continue }
+      $gap = [math]::Abs(($b.X + $b.Width) - $send.X)
+      if ($gap -gt 24) { continue }
       if ($b.Width -lt 150) { continue }
-      if ($b.Width -gt $bestW) { $bestW = $b.Width; $best = $c[0] }
+      if ($gap -lt $bestGap) { $bestGap = $gap; $best = $c[0] }
     }
     if ($null -ne $best) { return $best }
   }
@@ -402,7 +406,10 @@ function Ask-Once([string]$question, [string]$tag, [switch]$DumpDuring) {
   $script:lastAskAi = 0
   $script:lastAskBuiltin = 0
   Beat ('  typing the question: ' + $question)
-  Beat ('  the question field before typing holds [' + (Field-Text) + ']')
+  $fe = Field-Element
+  $frect = 'none'
+  if ($null -ne $fe) { try { $fb = $fe.Current.BoundingRectangle; $frect = [string]([int]$fb.X) + ',' + [string]([int]$fb.Y) + ' ' + [string]([int]$fb.Width) + 'x' + [string]([int]$fb.Height) } catch { } }
+  Beat ('  the question field before typing holds [' + (Field-Text) + '] at ' + $frect)
   $null = Focus-App
   $carried = @(Text-Count $question)
   Beat ('  send timing: before Set-Question at ' + (Get-Date -Format 'HH:mm:ss.fff') + ', elements carrying the question ' + $carried)
