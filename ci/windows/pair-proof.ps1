@@ -487,6 +487,58 @@ $answeredAfter = @(Ai-Link-Lines '(?i)ask .* answered by ').Count
 Beat ('  the AI log: pair accepted lines before state 4 ' + $before + ', after ' + $after + '; answered lines ' + $answeredBefore + ' -> ' + $answeredAfter)
 Beat ('  a pair line appearing here is the Desktop asking again on its own, because nothing pressed Connect a second time')
 
+# State 5: the pressed path. Disconnect makes Connect appear, and Connect pairs for real.
+Beat 'STATE 5: press Disconnect, then Connect, and read the AI accept it'
+$pairsBefore5 = @(Ai-Link-Lines '(?i)paired with RYXO Desktop').Count
+$pairsAfter5 = $pairsBefore5
+$refusedBefore5 = @(Ai-Link-Lines '(?i)pair refused').Count
+$refusedAfter5 = $refusedBefore5
+$disc = Find-Button-Scrolling 'Disconnect'
+if (-not $disc) { Beat '  no Disconnect button, so the pressed path cannot be measured on this build'; $s5 = $false }
+else {
+  Beat ('  pressing Disconnect at ' + ($disc.X + [int]($disc.W / 2)) + ',' + ($disc.Y + [int]($disc.H / 2)))
+  $null = Press-Button 'Disconnect'
+  Start-Sleep -Seconds 5
+  $names = @(Get-MainElements | Where-Object { $_.Type -match 'Button|ToggleButton' } | ForEach-Object { $_.Name.Trim() } | Where-Object { $_ } | Sort-Object -Unique)
+  Beat ('  the buttons after Disconnect: [' + ($names -join '] [') + ']')
+  $con = Find-Button-Scrolling 'Connect'
+  if (-not $con) { Beat '  Connect did not appear after Disconnect, which is the recovery path itself failing'; $s5 = $false }
+  else {
+    Beat ('  pressing Connect at ' + ($con.X + [int]($con.W / 2)) + ',' + ($con.Y + [int]($con.H / 2)))
+    $null = Press-Button 'Connect'
+    Start-Sleep -Seconds 10
+    $null = Dump-Names 'the assistant page after the pressed Connect'
+    Shot 'state5-after-connect-pressed.png'
+    $pairsAfter5 = @(Ai-Link-Lines '(?i)paired with RYXO Desktop').Count
+    $refusedAfter5 = @(Ai-Link-Lines '(?i)pair refused').Count
+    Beat ('  the AI log: pair accepted lines ' + $pairsBefore5 + ' -> ' + $pairsAfter5 + ', refused lines ' + $refusedBefore5 + ' -> ' + $refusedAfter5)
+    foreach ($l in (@(Ai-Link-Lines '(?i)paired with RYXO Desktop') | Select-Object -Last 2)) { Beat ('    AI: ' + $l) }
+    foreach ($l in (@(Ai-Link-Lines '(?i)pair refused') | Select-Object -Last 2)) { Beat ('    AI: ' + $l) }
+    Show-Ai-Log 'state5' 20
+    $s5 = ($pairsAfter5 -gt $pairsBefore5) -and ($refusedAfter5 -eq $refusedBefore5)
+  }
+}
+
+# State 6: after the pressed pair, the step-down and the return with nothing pressed.
+Beat 'STATE 6: close the AI and ask, then reopen it and ask, pressing nothing'
+$s6 = $false
+if (-not (Stop-Ai 'state6')) { Beat '  state 6 cannot be measured: the AI would not stop' }
+else {
+  $null = Ask-Once 'What is this desktop for?' 'state6-down'
+  $downOk = ($script:lastAskBuiltin -ge 1)
+  $boxes6 = @(App-Errors)
+  Beat ('  step-down: new built-in bubbles ' + $script:lastAskBuiltin + ', error boxes ' + $boxes6.Count)
+  foreach ($b in $boxes6) { Beat ('    BOX [' + $b.Name + ']') }
+  $null = Start-Ai 'state6'
+  $answeredBefore6 = @(Ai-Link-Lines '(?i)ask .* answered by ').Count
+$answeredAfter6 = $answeredBefore6
+  $null = Ask-Once 'What is this desktop for?' 'state6-back'
+  Show-Ai-Log 'state6' 20
+  $answeredAfter6 = @(Ai-Link-Lines '(?i)ask .* answered by ').Count
+  Beat ('  the AI log: answered lines ' + $answeredBefore6 + ' -> ' + $answeredAfter6 + '; nothing was pressed between them')
+  $s6 = $downOk -and ($boxes6.Count -eq 0) -and ($answeredAfter6 -gt $answeredBefore6) -and ($script:lastAskAi -ge 1)
+}
+
 # ---------------------------------------------------------------- the verdict
 
 $s1 = ($paired.Count -ge 1) -and ($refused.Count -eq 0)
@@ -499,6 +551,9 @@ Beat ('  state 1 pair accepted by the AI:            ' + $s1 + ' (pair lines ' +
 Beat ('  state 2 the AI answered from its engine:    ' + $s2 + ' (answered lines ' + $answered.Count + ', new RYXO AI bubbles on that ask ' + $script:lastAskAi + ')')
 Beat ('  state 3 step-down with no error box:        ' + $s3 + ' (new built-in bubbles ' + $script:lastAskBuiltin + ', error boxes ' + $boxes.Count + ')')
 Beat ('  state 4 reconnected with no second Connect: ' + $s4 + ' (answered lines ' + $answeredBefore + ' -> ' + $answeredAfter + ', new RYXO AI bubbles on that ask ' + $script:lastAskAi + ')')
+Beat ('  state 5 pressed Disconnect then Connect:     ' + $s5 + ' (pair lines ' + $pairsBefore5 + ' -> ' + $pairsAfter5 + ', refusals ' + $refusedBefore5 + ' -> ' + $refusedAfter5 + ')')
+Beat ('  state 6 step-down then return, nothing pressed: ' + $s6 + ' (built-in bubble ' + $script:lastAskBuiltin + ', answered lines ' + $answeredBefore6 + ' -> ' + $answeredAfter6 + ')')
+Beat '  the linked path is states 1-4; the pressed path is states 5-6'
 Shot 'pair-final.png'
 $aiLogFinal = Save-Ai-Log 'final'
 $appLogCopy = ''
@@ -515,6 +570,6 @@ if (Test-Path $appLog) {
 foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
 foreach ($pp in (Ai-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
 
-if ($s1 -and $s2 -and $s3 -and $s4) { Beat 'PAIR PROOF: all four states held'; exit 0 }
+if ($s1 -and $s2 -and $s3 -and $s4 -and $s5 -and $s6) { Beat 'PAIR PROOF: all six states held'; exit 0 }
 Beat 'PAIR PROOF: at least one state failed, and the lines above are why'
 exit 1
