@@ -246,6 +246,23 @@ function Click-Rail([string]$regex) {
 function Set-Question([string]$text) {
   $h = Get-MainWindowHwnd
   if ($h -eq 0) { return $false }
+  # The field by what it is, before anything by what it says.
+  $el = Field-Element
+  if ($null -ne $el) {
+    try {
+      $v = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+      if ($v) { $v.SetValue($text); return $true }
+    } catch { }
+    try {
+      $b = $el.Current.BoundingRectangle
+      if ($b.Width -gt 0) {
+        [DS]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))
+        Start-Sleep -Milliseconds 400
+        [System.Windows.Forms.SendKeys]::SendWait($text)
+        return $true
+      }
+    } catch { }
+  }
   for ($pass = 0; $pass -lt 10; $pass++) {
   try {
     $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
@@ -309,26 +326,73 @@ function Text-Count([string]$text) {
   return $n
 }
 
-function Field-Text {
-  # What the question field holds right now, read from the element that carries the prompt or the typed value.
+function Field-Element {
+  # The question field, found by where it sits rather than by what it says. Its name is its text when it has text and
+  # its prompt when it is empty, and this app exposes it as a Text element rather than an Edit, so both name matching
+  # and control type fail at exactly the moment it matters. What does not move is the row: the field is the wide
+  # element to the left of the Send button, on the same line as it.
   $h = Get-MainWindowHwnd
-  if ($h -eq 0) { return '' }
+  if ($h -eq 0) { return $null }
+  $send = $null
+  $cands = @()
   try {
     $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
     foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
       $nm = ''; $ct = ''
       try { $nm = $el.Current.Name } catch { }
       try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
-      $hit = ($nm -match '(?i)type a question') -or ($ct -match 'Edit|Document' -and $nm -match '(?i)question|ask')
-      if (-not $hit) { continue }
-      try {
-        $v = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-        if ($v) { return [string]$v.Current.Value }
-      } catch { }
-      return $nm
+      $b = $null
+      try { $b = $el.Current.BoundingRectangle } catch { }
+      if (-not $b -or $b.Width -le 0) { continue }
+      if ($ct -match 'Button' -and $nm -eq 'Send' -and $null -eq $send) { $send = $b }
+      if ($ct -match 'Edit' -or $ct -match 'Text') { $cands += ,@($el, $b, $nm, $ct) }
     }
   } catch { }
+  if ($send) {
+    $midY = $send.Y + ($send.Height / 2)
+    $best = $null
+    $bestW = -1
+    foreach ($c in $cands) {
+      $b = $c[1]
+      $mid = $b.Y + ($b.Height / 2)
+      if ([math]::Abs($mid - $midY) -gt 16) { continue }
+      if ($b.X -ge $send.X) { continue }
+      if ($b.Width -lt 150) { continue }
+      if ($b.Width -gt $bestW) { $bestW = $b.Width; $best = $c[0] }
+    }
+    if ($null -ne $best) { return $best }
+  }
+  # Nothing beside a Send button: the lowest Edit control is the next best answer.
+  $bestEl = $null
+  $bestY = -1
+  foreach ($c in $cands) {
+    if ($c[3] -notmatch 'Edit') { continue }
+    $y = [int]$c[1].Y
+    if ($y -gt $bestY) { $bestY = $y; $bestEl = $c[0] }
+  }
+  return $bestEl
+}
+
+function Field-Text {
+  # What the question field holds right now: its value when the field exposes one, its name otherwise.
+  $el = Field-Element
+  if ($null -eq $el) { return '' }
+  try {
+    $v = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    if ($v) { return [string]$v.Current.Value }
+  } catch { }
+  try { return [string]$el.Current.Name } catch { }
   return ''
+}
+
+function Clear-Question {
+  # Leave the field empty, so a state that failed to type does not poison every state after it.
+  $el = Field-Element
+  if ($null -eq $el) { return }
+  try {
+    $v = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    if ($v) { $v.SetValue('') }
+  } catch { }
 }
 
 function Ask-Once([string]$question, [string]$tag, [switch]$DumpDuring) {
@@ -349,6 +413,7 @@ function Ask-Once([string]$question, [string]$tag, [switch]$DumpDuring) {
   if ($inField -ne $question) {
     Beat ('  THE TYPING DID NOT LAND: the field holds [' + $inField + '], not the question; elements carrying it ' + $carried + ' -> ' + $typed)
     Dump-Tree ($tag + '-notyped') 0
+    Clear-Question
     return $false
   }
   Beat ('  the question is in the field: elements carrying it ' + $carried + ' -> ' + $typed)
