@@ -1,0 +1,462 @@
+<#
+The four states of the Desktop and RYXO AI link, on one Windows machine, with both apps installed and running.
+
+  1. The Desktop asks the AI to pair and the AI accepts: the Desktop's own line and the AI's log line.
+  2. The Desktop asks a question and the AI answers from its own engine: the answer bubble is the AI's, and the AI's
+     log line "ask <id> answered by <model>" proves the AI answered rather than the Desktop.
+  3. The AI is closed, the Desktop asks, and the Desktop steps down to its own engine with no error box to dismiss.
+  4. The AI is reopened and the Desktop asks again WITHOUT a second press of Connect, and the AI answers.
+
+Every wait here is bounded and every failure prints the evidence it failed on: the AI's own log, the processes, the
+element names on the page, a screenshot. Nothing in this file asserts a pass without the line that shows it.
+
+The AI package is portable: this script starts runtime\bin\javaw.exe from it, so no installer runs and nothing is left
+behind outside the runner's temp folder. The AI log lives under %APPDATA% and is copied into OutDir at every state, so a
+failed run still carries the AI's own words.
+#>
+param(
+  [Parameter(Mandatory = $true)][string]$Root,
+  [Parameter(Mandatory = $true)][string]$AiRoot,
+  [string]$Edition = 'infinity',
+  [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
+  [int]$AiStartSeconds = 240,
+  [int]$AnswerSeconds = 180
+)
+
+$ErrorActionPreference = 'Continue'
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$Hb = Join-Path $OutDir 'heartbeat-pair.txt'
+
+function Beat([string]$m) {
+  $line = '[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m
+  Add-Content -Path $Hb -Value $line
+  Write-Host $line
+}
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+
+$code = @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class DS {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, IntPtr e);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+  public static string Screen() { return GetSystemMetrics(0) + "x" + GetSystemMetrics(1); }
+  public static void Click(int x, int y) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(200);
+    mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+    System.Threading.Thread.Sleep(80);
+    mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+  }
+  public static bool Focus(long h) { return SetForegroundWindow(new IntPtr(h)); }
+  private static List<string> allw;
+  private static bool AllCb(IntPtr h, IntPtr l) {
+    if (!IsWindowVisible(h)) { return true; }
+    StringBuilder c = new StringBuilder(256); GetClassNameW(h, c, 256);
+    StringBuilder t = new StringBuilder(256); GetWindowTextW(h, t, 256);
+    int pid; GetWindowThreadProcessId(h, out pid);
+    RECT r; GetWindowRect(h, out r);
+    long style = GetWindowLongPtr(h, -16).ToInt64();
+    long ex = GetWindowLongPtr(h, -20).ToInt64();
+    allw.Add(h.ToInt64() + "|" + pid + "|" + c.ToString() + "|" + t.ToString() + "|" + r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom + "|" + style.ToString("X8") + "|" + ex.ToString("X8"));
+    return true;
+  }
+  public static string[] Windows() {
+    allw = new List<string>();
+    EnumWindows(new EnumProc(AllCb), IntPtr.Zero);
+    return allw.ToArray();
+  }
+}
+'@
+Add-Type -TypeDefinition $code -Language CSharp -ErrorAction SilentlyContinue
+try { $null = [DS]::Screen(); Beat ('the win32 helper compiled; the screen reads ' + [DS]::Screen()) }
+catch { throw ('the win32 helper did not compile, so nothing here can click or read a window: ' + $_.Exception.Message) }
+
+function Shot([string]$name) {
+  $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size)
+  $p = Join-Path $OutDir $name
+  $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose(); $bmp.Dispose()
+  Beat ('  captured ' + $p + ' (' + $b.Width + 'x' + $b.Height + ')')
+}
+
+$appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
+$cfg = Join-Path $env:APPDATA 'Ryxo'
+$appLog = Join-Path $cfg 'logs\ryxo.log'
+$linkPort = 47211
+$AiRoot = (Resolve-Path $AiRoot).Path
+
+function App-Pids {
+  return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { ($_.Name -eq 'java.exe' -or $_.Name -eq 'javaw.exe') -and ($_.CommandLine -notmatch 'TaskbarWatchdog') -and ($_.CommandLine -notmatch 'com\.ryxo\.ai\.ui\.Launcher') } |
+    ForEach-Object { [int]$_.ProcessId })
+}
+
+function Ai-Pids {
+  return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { ($_.Name -eq 'java.exe' -or $_.Name -eq 'javaw.exe') -and ($_.CommandLine -match 'com\.ryxo\.ai\.ui\.Launcher') } |
+    ForEach-Object { [int]$_.ProcessId })
+}
+
+function Get-MainWindowHwnd {
+  $ap = App-Pids
+  foreach ($f in [DS]::Windows()) {
+    $q = $f.Split('|')
+    if (($ap -contains [int]$q[1]) -and $q[3] -match '^Ryxo - ') { return [int64]$q[0] }
+  }
+  return 0
+}
+
+function Get-MainElements {
+  $out = @()
+  $h = Get-MainWindowHwnd
+  if ($h -eq 0) { return $out }
+  try {
+    $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+    foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $nm = ''; try { $nm = $el.Current.Name } catch { }
+      $ct = ''; try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
+      $en = $true; try { $en = $el.Current.IsEnabled } catch { }
+      $r = $el.Current.BoundingRectangle
+      if ((-not $nm) -and ($ct -notmatch 'Image')) { continue }
+      $out = $out + [pscustomobject]@{ Name = [string]$nm; Type = [string]$ct; Enabled = [bool]$en; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
+    }
+  } catch { }
+  return $out
+}
+
+function Dump-Names([string]$label) {
+  $els = @(Get-MainElements)
+  Beat ('  ' + $label + ': ' + $els.Count + ' named elements on the page, in reading order')
+  foreach ($e in ($els | Sort-Object Y, X)) {
+    $t = $e.Type -replace 'ControlType\.', ''
+    $n = $e.Name -replace "`r", ' ' -replace "`n", ' / '
+    if ($n.Length -gt 120) { $n = $n.Substring(0, 120) + '...' }
+    if ($t -ne 'Image') { Beat ('    y=' + $e.Y + ' x=' + $e.X + ' ' + $t + ' enabled=' + $e.Enabled + ' [' + $n + ']') }
+  }
+  return $els
+}
+
+function Find-Button([string]$name) {
+  foreach ($e in (@(Get-MainElements) | Sort-Object Y, X)) {
+    if ($e.Type -match 'Button' -and $e.Name -and ($e.Name.Trim() -eq $name)) { return $e }
+  }
+  return $null
+}
+
+function Press-Button([string]$name) {
+  $h = Get-MainWindowHwnd
+  if ($h -eq 0) { return $false }
+  try {
+    $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+    foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $nm = ''; try { $nm = $el.Current.Name } catch { }
+      if (-not $nm -or $nm.Trim() -ne $name) { continue }
+      try {
+        $p = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+        if ($p) { $p.Invoke(); return $true }
+      } catch { }
+      $b = $el.Current.BoundingRectangle
+      if ($b.Width -gt 0) { [DS]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2)); return $true }
+    }
+  } catch { }
+  return $false
+}
+
+function Click-Rail([string]$regex) {
+  foreach ($e in (@(Get-MainElements) | Sort-Object Y, X)) {
+    if ($e.Type -match 'ToggleButton|Button' -and $e.Name -and ($e.Name.Trim() -match $regex)) {
+      Beat ('  clicking the rail item [' + $e.Name.Trim() + '] at ' + ($e.X + [int]($e.W / 2)) + ',' + ($e.Y + [int]($e.H / 2)))
+      [DS]::Click($e.X + [int]($e.W / 2), $e.Y + [int]($e.H / 2))
+      Start-Sleep -Seconds 4
+      return $true
+    }
+  }
+  return $false
+}
+
+function Set-Question([string]$text) {
+  $h = Get-MainWindowHwnd
+  if ($h -eq 0) { return $false }
+  try {
+    $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+    foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $nm = ''; try { $nm = $el.Current.Name } catch { }
+      $ct = ''; try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
+      $hit = ($nm -match '(?i)type a question') -or ($ct -match 'Edit|Document' -and $nm -match '(?i)question|ask')
+      if (-not $hit) { continue }
+      try {
+        $v = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        if ($v) { $v.SetValue($text); return $true }
+      } catch { }
+      $b = $el.Current.BoundingRectangle
+      if ($b.Width -gt 0) {
+        [DS]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))
+        Start-Sleep -Milliseconds 400
+        [System.Windows.Forms.SendKeys]::SendWait($text)
+        return $true
+      }
+    }
+  } catch { }
+  return $false
+}
+
+function Ask-Once([string]$question, [string]$tag) {
+  $before = @(Get-MainElements)
+  $aiBefore = @($before | Where-Object { $_.Name -and ($_.Name.Trim() -eq 'RYXO AI') }).Count
+  $ownBefore = @($before | Where-Object { $_.Name -and ($_.Name.Trim() -match '^Built-in') }).Count
+  $script:lastAskAi = 0
+  $script:lastAskBuiltin = 0
+  Beat ('  typing the question: ' + $question)
+  if (-not (Set-Question $question)) { Beat '  NO QUESTION FIELD: no element on this page takes a question'; return $false }
+  Start-Sleep -Milliseconds 500
+  if (-not (Press-Button 'Send')) { Beat '  NO SEND BUTTON: nothing on this page is named Send'; return $false }
+  $waited = 0
+  while ($waited -lt $AnswerSeconds) {
+    Start-Sleep -Seconds 5
+    $waited = $waited + 5
+    $els = @(Get-MainElements)
+    $ai = @($els | Where-Object { $_.Name -and ($_.Name.Trim() -eq 'RYXO AI') })
+    $builtin = @($els | Where-Object { $_.Name -and ($_.Name.Trim() -match '^Built-in') })
+    if ($ai.Count -gt $aiBefore -or $builtin.Count -gt $ownBefore) { break }
+  }
+  $els = @(Get-MainElements)
+  $who = @($els | Where-Object { $_.Name -and ($_.Name.Trim() -eq 'RYXO AI') }).Count
+  $own = @($els | Where-Object { $_.Name -and ($_.Name.Trim() -match '^Built-in') }).Count
+  $script:lastAskAi = $who - $aiBefore
+  $script:lastAskBuiltin = $own - $ownBefore
+  Beat ('  ' + $tag + ': new bubbles naming RYXO AI ' + $script:lastAskAi + ', new bubbles naming a built-in engine ' + $script:lastAskBuiltin + ', after ' + $waited + ' s (was ' + $aiBefore + '/' + $ownBefore + ', now ' + $who + '/' + $own + ')')
+  foreach ($e in @($els | Where-Object { $_.Name -and ($_.Name.Trim() -match '^(RYXO AI|Built-in)') } | Sort-Object Y, X)) {
+    Beat ('    engine label [' + $e.Name.Trim() + '] at y=' + $e.Y)
+  }
+  $texts = @($els | Where-Object { $_.Name -and ($_.Name.Trim().Length -gt 12) -and ($_.Name -notmatch '^(RYXO AI|Built-in)') } | Sort-Object Y, X)
+  $shown = 0
+  foreach ($t in $texts) {
+    if ($shown -ge 8) { break }
+    Beat ('    page text: [' + ($t.Name.Trim() -replace "`n", ' / ') + ']')
+    $shown++
+  }
+  Shot ('pair-' + $tag + '.png')
+  return $true
+}
+
+function Ai-Log-File {
+  $f = @(Get-ChildItem -Path $env:APPDATA -Recurse -Filter 'ryxo-ai.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+  if ($f.Count -gt 0) { return $f[0].FullName }
+  return ''
+}
+
+function Save-Ai-Log([string]$tag) {
+  $f = Ai-Log-File
+  if (-not $f) { Beat ('  no ryxo-ai.log under ' + $env:APPDATA + ' yet'); return '' }
+  $copy = Join-Path $OutDir ('ryxo-ai-' + $tag + '.log')
+  Copy-Item $f $copy -Force
+  Beat ('  the AI log (' + $f + ') copied to ' + $copy + ', ' + (Get-Item $copy).Length + ' bytes')
+  return $f
+}
+
+function Show-Ai-Log([string]$tag, [int]$tail) {
+  $f = Save-Ai-Log $tag
+  if (-not $f) { return }
+  $clean = ([string](Get-Content $f -Raw)) -replace "$([char]27)\[[0-9;]*[A-Za-z]", ''
+  $lines = @($clean -split '\r?\n' | Where-Object { $_.Trim() -ne '' })
+  $start = $lines.Count - $tail
+  if ($start -lt 0) { $start = 0 }
+  Beat ('  the AI log, last ' + ($lines.Count - $start) + ' of ' + $lines.Count + ' lines:')
+  for ($i = $start; $i -lt $lines.Count; $i++) { Beat ('    ' + $lines[$i]) }
+}
+
+function Ai-Link-Lines([string]$pattern) {
+  $f = Ai-Log-File
+  if (-not $f) { return @() }
+  return @(Get-Content $f -ErrorAction SilentlyContinue | Where-Object { $_ -match $pattern })
+}
+
+function Port-Open([int]$port) {
+  $c = New-Object System.Net.Sockets.TcpClient
+  try {
+    $t = $c.BeginConnect('127.0.0.1', $port, $null, $null)
+    if (-not $t.AsyncWaitHandle.WaitOne(1500)) { return $false }
+    $c.EndConnect($t)
+    return $true
+  } catch { return $false } finally { $c.Close() }
+}
+
+function Start-Ai([string]$tag) {
+  $exe = Join-Path $AiRoot 'runtime\bin\javaw.exe'
+  if (-not (Test-Path $exe)) { throw ('the AI package has no runtime at ' + $exe + ', so it cannot be started') }
+  $jar = Join-Path $AiRoot 'ryxo-ai.jar'
+  if (-not (Test-Path $jar)) { throw ('the AI package has no rxo-ai.jar at ' + $jar) }
+  Beat ('  starting the AI: ' + $exe + ' -cp rxo-ai.jar;lib/* com.ryxo.ai.ui.Launcher in ' + $AiRoot)
+  Start-Process -FilePath $exe -ArgumentList @('-Dfile.encoding=UTF-8', '-cp', 'ryxo-ai.jar;lib/*', 'com.ryxo.ai.ui.Launcher') -WorkingDirectory $AiRoot | Out-Null
+  $waited = 0
+  while ($waited -lt $AiStartSeconds) {
+    Start-Sleep -Seconds 3
+    $waited = $waited + 3
+    if (Port-Open $linkPort) {
+      Beat ('  the AI is listening on 127.0.0.1:' + $linkPort + ' after ' + $waited + ' s (' + $tag + ')')
+      Start-Sleep -Seconds 3
+      Show-Ai-Log $tag 12
+      return $true
+    }
+  }
+  Beat ('  THE AI DID NOT COME UP in ' + $AiStartSeconds + ' s: 127.0.0.1:' + $linkPort + ' never accepted a connection')
+  Beat ('  AI processes: [' + ((Ai-Pids) -join ',') + ']')
+  Show-Ai-Log ($tag + '-failed') 60
+  Shot ('ai-did-not-start-' + $tag + '.png')
+  throw ('RYXO AI did not listen on 127.0.0.1:' + $linkPort + ' within ' + $AiStartSeconds + ' s. Its own log is above and is saved in ' + $OutDir)
+}
+
+function Stop-Ai([string]$tag) {
+  $pids = Ai-Pids
+  Beat ('  stopping the AI: processes [' + ($pids -join ',') + ']')
+  foreach ($p in $pids) { & taskkill /f /pid $p 2>&1 | Out-Null }
+  $waited = 0
+  while ($waited -lt 60) {
+    Start-Sleep -Seconds 2
+    $waited = $waited + 2
+    if (-not (Port-Open $linkPort)) { Beat ('  the AI is gone: 127.0.0.1:' + $linkPort + ' refuses after ' + $waited + ' s'); return $true }
+  }
+  Beat ('  THE AI IS STILL LISTENING on 127.0.0.1:' + $linkPort + ' after 60 s, so state 3 cannot be measured')
+  return $false
+}
+
+function App-Errors {
+  return @(Get-MainElements | Where-Object { $_.Type -match 'Window' -and $_.Name -and ($_.Name -match '(?i)error|failed|problem|cannot|could not') })
+}
+
+# ---------------------------------------------------------------- the run
+
+Beat ('the Desktop package: ' + $Root)
+Beat ('the AI package:      ' + $AiRoot)
+Beat ('edition: ' + $Edition + '; screen ' + [DS]::Screen())
+
+$setup = Join-Path $Root 'Setup.cmd'
+if (-not (Test-Path $setup)) { throw ('no Setup.cmd in the Desktop package at ' + $setup) }
+$io = Join-Path $env:RUNNER_TEMP 'pair-setup-out.txt'
+$ie = Join-Path $env:RUNNER_TEMP 'pair-setup-err.txt'
+Beat ('installing the Desktop: Setup.cmd /install ' + $Edition + ' /quiet')
+$sp = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '" /install ' + $Edition + ' /quiet')) -WorkingDirectory $Root -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru -NoNewWindow
+$waited = 0
+while ((-not $sp.HasExited) -and ($waited -lt 300)) { Start-Sleep -Seconds 5; $waited = $waited + 5 }
+Beat ('  Setup.cmd exited ' + $sp.ExitCode + ' after ' + $waited + ' s')
+if (Test-Path $io) { foreach ($l in @(Get-Content $io -ErrorAction SilentlyContinue | Select-Object -Last 40)) { Beat ('    [setup] ' + $l) } }
+if (Test-Path $ie) { foreach ($l in @(Get-Content $ie -ErrorAction SilentlyContinue | Select-Object -Last 20)) { Beat ('    [setup err] ' + $l) } }
+$cmd = Join-Path $appDir 'Ryxo.cmd'
+if (-not (Test-Path $cmd)) { throw ('the install produced no launcher at ' + $cmd + ', so the four states cannot be measured') }
+$edf = Join-Path $appDir 'installed-edition.txt'
+if (Test-Path $edf) { Beat ('  installed-edition.txt says [' + ((@(Get-Content $edf)) -join ' ') + ']') }
+
+# State 1: both apps up, the Desktop pairs.
+Beat 'STATE 1: start the AI, start the Desktop, press Connect, and read what each side says'
+$null = Start-Ai 'state1'
+Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -WorkingDirectory $appDir | Out-Null
+$aw = 0; $t = 0
+while ($t -lt 90 -and $aw -eq 0) { Start-Sleep -Seconds 2; $t = $t + 2; $aw = Get-MainWindowHwnd }
+if ($aw -eq 0) { Shot 'desktop-never-opened.png'; throw 'the Desktop window never appeared, so nothing about the link can be measured' }
+Beat ('  the Desktop window is up after ' + $t + ' s; pid(s) [' + ((App-Pids) -join ',') + ']')
+Start-Sleep -Seconds 10
+if (-not (Click-Rail '(?i)^\s*(ai|assistant)$')) { Beat '  the rail has no item named AI or Assistant; the page list follows'; $null = Dump-Names 'the page it opened with' }
+Start-Sleep -Seconds 3
+$null = Dump-Names 'the assistant page before Connect'
+$connect = Find-Button 'Connect'
+if (-not $connect) { Shot 'no-connect-button.png'; throw 'the assistant page has no button named Connect, so state 1 cannot be measured' }
+Beat ('  pressing Connect at ' + ($connect.X + [int]($connect.W / 2)) + ',' + ($connect.Y + [int]($connect.H / 2)))
+if (-not (Press-Button 'Connect')) { throw 'the Connect button was found and could not be pressed' }
+Start-Sleep -Seconds 8
+$null = Dump-Names 'the assistant page after Connect'
+Shot 'state1-after-connect.png'
+$paired = @(Ai-Link-Lines '(?i)paired with RYXO Desktop')
+$refused = @(Ai-Link-Lines '(?i)pair refused')
+Beat ('  the AI log: pair accepted lines ' + $paired.Count + ', pair refused lines ' + $refused.Count)
+foreach ($l in ($paired | Select-Object -Last 3)) { Beat ('    AI: ' + $l) }
+foreach ($l in ($refused | Select-Object -Last 3)) { Beat ('    AI: ' + $l) }
+Show-Ai-Log 'state1' 20
+
+# State 2: ask, and the AI answers from its own engine.
+Beat 'STATE 2: ask a question and read who answered'
+$null = Ask-Once 'What is this desktop for?' 'state2'
+Show-Ai-Log 'state2' 25
+$answered = @(Ai-Link-Lines '(?i)ask .* answered by ')
+$askedLines = @(Ai-Link-Lines '(?i)ask .* from RYXO Desktop')
+Beat ('  the AI log: ask lines ' + $askedLines.Count + ', answered lines ' + $answered.Count)
+foreach ($l in ($answered | Select-Object -Last 3)) { Beat ('    AI: ' + $l) }
+
+# State 3: the AI is closed, the Desktop asks, and it steps down.
+Beat 'STATE 3: close the AI, ask again, and read the step-down'
+$boxes = @()
+$stepDown = $false
+if (-not (Stop-Ai 'state3')) { Beat '  state 3 cannot be measured: the AI would not stop' }
+else {
+  $null = Ask-Once 'What is this desktop for?' 'state3'
+  $stepDown = ($script:lastAskBuiltin -ge 1)
+  $boxes = @(App-Errors)
+  Beat ('  error boxes on the page after the step-down: ' + $boxes.Count)
+  foreach ($b in $boxes) { Beat ('    BOX [' + $b.Name + ']') }
+  Show-Ai-Log 'state3' 6
+}
+
+# State 4: the AI comes back and the Desktop reconnects without a second Connect press.
+Beat 'STATE 4: start the AI again and ask once more, pressing nothing'
+$null = Start-Ai 'state4'
+$before = @(Ai-Link-Lines '(?i)paired with RYXO Desktop').Count
+$answeredBefore = @(Ai-Link-Lines '(?i)ask .* answered by ').Count
+$null = Ask-Once 'What is this desktop for?' 'state4'
+Show-Ai-Log 'state4' 25
+$after = @(Ai-Link-Lines '(?i)paired with RYXO Desktop').Count
+$answeredAfter = @(Ai-Link-Lines '(?i)ask .* answered by ').Count
+Beat ('  the AI log: pair accepted lines before state 4 ' + $before + ', after ' + $after + '; answered lines ' + $answeredBefore + ' -> ' + $answeredAfter)
+Beat ('  a pair line appearing here is the Desktop asking again on its own, because nothing pressed Connect a second time')
+
+# ---------------------------------------------------------------- the verdict
+
+$s1 = ($paired.Count -ge 1) -and ($refused.Count -eq 0)
+$s2 = ($answered.Count -ge 1) -and ($script:lastAskAi -ge 1)
+$s3 = $stepDown -and ($boxes.Count -eq 0)
+$s4 = ($answeredAfter -gt $answeredBefore) -and ($script:lastAskAi -ge 1)
+
+Beat 'VERDICT'
+Beat ('  state 1 pair accepted by the AI:            ' + $s1 + ' (pair lines ' + $paired.Count + ', refusals ' + $refused.Count + ')')
+Beat ('  state 2 the AI answered from its engine:    ' + $s2 + ' (answered lines ' + $answered.Count + ', new RYXO AI bubbles on that ask ' + $script:lastAskAi + ')')
+Beat ('  state 3 step-down with no error box:        ' + $s3 + ' (new built-in bubbles ' + $script:lastAskBuiltin + ', error boxes ' + $boxes.Count + ')')
+Beat ('  state 4 reconnected with no second Connect: ' + $s4 + ' (answered lines ' + $answeredBefore + ' -> ' + $answeredAfter + ', new RYXO AI bubbles on that ask ' + $script:lastAskAi + ')')
+Shot 'pair-final.png'
+$aiLogFinal = Save-Ai-Log 'final'
+$appLogCopy = ''
+if (Test-Path $appLog) {
+  $appLogCopy = Join-Path $OutDir 'ryxo-desktop.log'
+  Copy-Item $appLog $appLogCopy -Force
+  Beat ('  the Desktop log copied to ' + $appLogCopy)
+  Beat '  the Desktop log, the lines about the link and the engines:'
+  foreach ($pat in @('linked', 'RYXO AI', 'fallback', 'engine', 'link')) {
+    foreach ($l in @(Get-Content $appLog -ErrorAction SilentlyContinue | Where-Object { $_ -like ('*' + $pat + '*') } | Select-Object -Last 6)) { Beat ('    [' + $pat + '] ' + $l) }
+  }
+}
+
+foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+foreach ($pp in (Ai-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+
+if ($s1 -and $s2 -and $s3 -and $s4) { Beat 'PAIR PROOF: all four states held'; exit 0 }
+Beat 'PAIR PROOF: at least one state failed, and the lines above are why'
+exit 1

@@ -18,6 +18,16 @@ on:
         required: false
         type: string
         default: ''
+      ai_url:
+        description: 'for pairproof: URL of the RYXO AI package zip to install beside the Desktop (empty to skip)'
+        required: false
+        type: string
+        default: ''
+      ai_sha256:
+        description: 'for pairproof: SHA-256 the RYXO AI zip must match'
+        required: false
+        type: string
+        default: ''
       package_url_max:
         description: 'Max edition zip, for the edition steps (empty to skip)'
         required: false
@@ -120,7 +130,7 @@ on:
         description: 'layer, marked, arabic, rtl, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, deskcapture, desktheme, desktheme43, desktheme44, desktheme46, deskcap, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, rtl, langswitch, frame, setupmatrix, record, maxrecord, themekeys, trust, parse]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, deskcapture, desktheme, desktheme43, desktheme44, desktheme46, deskcap, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, rtl, langswitch, frame, setupmatrix, record, maxrecord, themekeys, trust, pairproof, parse]
         default: layer
 
 permissions:
@@ -183,6 +193,47 @@ jobs:
           "arabic: [$ar] $(@(Get-ChildItem $ar -Recurse -File).Count) files"
           if (-not (Test-Path (Join-Path $root 'Ryxo.cmd'))) { throw 'the zip has no Ryxo.cmd at its root' }
 
+      - name: Download the RYXO AI package and check its hash
+        if: ${{ inputs.job == 'pairproof' }}
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $u = '${{ inputs.ai_url }}'.Trim()
+          if (-not $u) { throw 'ai_url is empty: the pairproof job needs the RYXO AI package, because the four states are about the link between the two apps' }
+          $zip = Join-Path $env:RUNNER_TEMP 'ryxo-ai.zip'
+          if ($u -match '(?i)^https://(api\.)?github\.com/') {
+            $tok = '${{ secrets.RYXO_READ_TOKEN }}'
+            if (-not $tok) { $tok = '${{ secrets.PKG_TOKEN }}' }
+            if (-not $tok) { throw 'the AI package sits behind GitHub, so a RYXO_READ_TOKEN or PKG_TOKEN secret is needed to fetch it' }
+            $probe = @('-s','-o','NUL','-w','%{http_code} %{redirect_url}','-H',('Authorization: Bearer ' + $tok),'-H','Accept: application/octet-stream',$u)
+            $line = (& curl.exe @probe) -join ''
+            $code = ($line -split ' ')[0]
+            $loc = ''
+            if ($line -match '^\d+\s+(\S+)$') { $loc = $Matches[1] }
+            "github answered: $code"
+            if (-not $loc) { throw ('the AI url answered ' + $code + ' and gave no download location, so nothing was fetched') }
+            "the download location: " + ($loc -replace '\?.*$', '') + ' (query stripped)'
+            & curl.exe -s -L -o $zip $loc
+          } else {
+            Invoke-WebRequest -Uri $u -OutFile $zip -MaximumRetryCount 3
+          }
+          if (-not (Test-Path $zip)) { throw 'the AI download produced no file' }
+          "AI bytes:  $((Get-Item $zip).Length)"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "AI sha256: $hash"
+          $want = '${{ inputs.ai_sha256 }}'.Trim().ToLower()
+          if (-not $want) { throw 'ai_sha256 is empty, so this run could not say which AI bytes were installed' }
+          if ($hash -ne $want) { throw "AI hash mismatch: expected $want, got $hash" }
+          $ai = Join-Path $env:RUNNER_TEMP 'ai'
+          New-Item -ItemType Directory -Force -Path $ai | Out-Null
+          Expand-Archive -Path $zip -DestinationPath $ai -Force
+          $jar = @(Get-ChildItem $ai -Recurse -Filter 'ryxo-ai.jar' -ErrorAction SilentlyContinue) | Select-Object -First 1
+          if (-not $jar) { throw 'the AI zip carries no ryxo-ai.jar' }
+          "the AI package root: " + $jar.DirectoryName
+          $rt = Join-Path $jar.DirectoryName 'runtime\bin\javaw.exe'
+          if (-not (Test-Path $rt)) { throw ('the AI package has no runtime\bin\javaw.exe at ' + $rt) }
+          "the AI runtime: " + $rt
+
       - name: The package artifact from a branch build, not from a release
         if: ${{ inputs.job == 'trust' }}
         shell: pwsh
@@ -236,7 +287,7 @@ jobs:
         shell: pwsh
         run: |
           $bad = 0
-          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/guest-windows-restart-proof.ps1', './ci/windows/guest-devm-vm-restart-proof.ps1', './ci/windows/rail-scroll-proof.ps1', './ci/windows/temp-removal-check.ps1', './ci/windows/rail-sweep-proof.ps1', './ci/windows/skin-library-proof.ps1', './ci/windows/theme-keyboard-contrast.ps1', './ci/windows/page-capture-proof.ps1', './ci/windows/skin-image-proof.ps1', './ci/windows/theme-detail-probe.ps1', './ci/windows/theme-detail-probe2.ps1', './ci/windows/theme-detail-proof.ps1', './ci/windows/theme-click-path-proof.ps1', './ci/windows/window-early-close-proof.ps1', './ci/windows/desk-capture-set.ps1', './ci/windows/rtl-capture-proof.ps1', './ci/windows/lang-switch-proof.ps1', './ci/windows/trust-chain-proof.ps1', './ci/windows/setup-matrix.ps1', './ci/windows/record-proof.ps1', './ci/windows/max-record-matrix.ps1')) {
+          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/guest-windows-restart-proof.ps1', './ci/windows/guest-devm-vm-restart-proof.ps1', './ci/windows/rail-scroll-proof.ps1', './ci/windows/temp-removal-check.ps1', './ci/windows/rail-sweep-proof.ps1', './ci/windows/skin-library-proof.ps1', './ci/windows/theme-keyboard-contrast.ps1', './ci/windows/page-capture-proof.ps1', './ci/windows/skin-image-proof.ps1', './ci/windows/theme-detail-probe.ps1', './ci/windows/theme-detail-probe2.ps1', './ci/windows/theme-detail-proof.ps1', './ci/windows/theme-click-path-proof.ps1', './ci/windows/window-early-close-proof.ps1', './ci/windows/desk-capture-set.ps1', './ci/windows/rtl-capture-proof.ps1', './ci/windows/lang-switch-proof.ps1', './ci/windows/trust-chain-proof.ps1', './ci/windows/setup-matrix.ps1', './ci/windows/record-proof.ps1', './ci/windows/max-record-matrix.ps1', './ci/windows/pair-proof.ps1')) {
             $errs = $null
             $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
             if ($errs) {
@@ -742,6 +793,19 @@ jobs:
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/window-frame-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }}
+
+      - name: 'The four states on the real pair: pair, ask, step down, reconnect'
+        if: ${{ inputs.job == 'pairproof' }}
+        shell: pwsh
+        timeout-minutes: 55
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          $ai = Join-Path $env:RUNNER_TEMP 'ai'
+          $jar = @(Get-ChildItem $ai -Recurse -Filter 'ryxo-ai.jar' -ErrorAction Stop) | Select-Object -First 1
+          if (-not $jar) { throw ('the AI package root was not found under ' + $ai) }
+          "the Desktop package: $root"
+          "the AI package:      $($jar.DirectoryName)"
+          ./ci/windows/pair-proof.ps1 -Root $root -AiRoot $jar.DirectoryName -Edition ${{ inputs.edition }} -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
       - uses: actions/upload-artifact@v4
         if: always()
