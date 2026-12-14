@@ -300,8 +300,10 @@ function Ask-Once([string]$question, [string]$tag, [switch]$DumpDuring) {
     # Three seconds after the send: the ask thread has not had time to disappear yet, so a dump here catches it in
     # flight. If it is already gone at three seconds, it ends fast and the exception is the answer.
     Start-Sleep -Seconds 3
+    Dump-Tree $tag 1
     Dump-Threads $tag 1
     Start-Sleep -Seconds 60
+    Dump-Tree $tag 2
     Dump-Threads $tag 2
   }
   $waited = 0
@@ -329,6 +331,7 @@ function Ask-Once([string]$question, [string]$tag, [switch]$DumpDuring) {
     Beat ('    page text: [' + ($t.Name.Trim() -replace "`n", ' / ') + ']')
     $shown++
   }
+  Dump-Tree $tag 0
   Shot ('pair-' + $tag + '.png')
   return $true
 }
@@ -513,16 +516,62 @@ function Collect-App-Output {
 
 function Find-Dump-Tool {
   # The packages carry jlink-trimmed runtimes with no jcmd and no jstack: checked, neither exists in the zip. So the
-  # dump comes from the runner's own JDK, and the tool and its version are printed so a reader knows which one took it.
+  # dump comes from the runner's own JDK.
+  #
+  # The answer is cached in the script scope and looked up once, early, before any state runs: the first version of
+  # this scanned C:\Program Files recursively inside the dump call, which put the "3 second" dump four and a half
+  # minutes late and made a late dump look like evidence. A diagnostic step that arrives late is worse than none.
+  if ($null -ne $script:dumpTool) { return $script:dumpTool }
   $cands = @()
   foreach ($v in @('JAVA_HOME_17_X64', 'JAVA_HOME_21_X64', 'JAVA_HOME_11_X64', 'JAVA_HOME')) {
     $h = [Environment]::GetEnvironmentVariable($v)
     if ($h) { $cands += (Join-Path $h 'bin\jcmd.exe') }
   }
   $cands += @(Get-ChildItem -Path 'C:\hostedtoolcache\windows\Java' -Recurse -Filter 'jcmd.exe' -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | ForEach-Object { $_.FullName })
-  $cands += @(Get-ChildItem -Path 'C:\Program Files' -Recurse -Filter 'jcmd.exe' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-  foreach ($c in $cands) { if ($c -and (Test-Path $c)) { return $c } }
-  return ''
+  $script:dumpTool = ''
+  foreach ($c in $cands) { if ($c -and (Test-Path $c)) { $script:dumpTool = $c; break } }
+  return $script:dumpTool
+}
+
+function Dump-Tree([string]$tag, [int]$round) {
+  # The page as it stands at this instant, written whole: every element's control type, name (empty names included),
+  # enabled state, position, and for a radio button whether it is the selected one. Two questions ride on this.
+  # Which engine is selected when the question goes in: if a restart re-renders the page and the radio falls back to
+  # built-in, the ask is going nowhere for a reason nobody has looked at yet. And whether an answer bubble exists with
+  # no text in it, which the named-bubble count cannot see: a bubble added and never filled is a different defect from
+  # an ask that never came back.
+  $h = Get-MainWindowHwnd
+  $path = Join-Path $OutDir ('tree-' + $tag + '-' + $round + '.txt')
+  if ($h -eq 0) { Beat ('  tree ' + $tag + ' ' + $round + ': no main window to read'); return }
+  $lines = New-Object System.Collections.Generic.List[string]
+  $selected = ''
+  $emptyBubbles = 0
+  $fieldState = ''
+  $sendState = ''
+  try {
+    $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+    foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $nm = ''; try { $nm = $el.Current.Name } catch { }
+      $ct = ''; try { $ct = $el.Current.ControlType.ProgrammaticName } catch { }
+      $en = ''; try { $en = $el.Current.IsEnabled } catch { }
+      $off = ''; try { $off = $el.Current.IsOffscreen } catch { }
+      $b = $null; try { $b = $el.Current.BoundingRectangle } catch { }
+      $rect = ''
+      if ($b) { $rect = [string]([int]$b.X) + ',' + [string]([int]$b.Y) + ',' + [string]([int]$b.Width) + ',' + [string]([int]$b.Height) }
+      $sel = ''
+      try {
+        $sp = $el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+        if ($sp) { $sel = [string]$sp.Current.IsSelected }
+      } catch { }
+      $lines.Add(($ct + ' | name=' + $nm + ' | enabled=' + $en + ' | offscreen=' + $off + ' | rect=' + $rect + ' | selected=' + $sel))
+      if ($ct -match 'RadioButton' -and $sel -eq 'True') { $selected = $nm }
+      if ($ct -match 'Text' -and $nm -eq '' -and $off -ne 'True') { $emptyBubbles++ }
+      if ($nm -match '(?i)^type a question') { $fieldState = [string]$en }
+      if ($ct -match 'Button' -and $nm -eq 'Send') { $sendState = [string]$en }
+    }
+  } catch { }
+  $lines | Out-File -FilePath $path -Encoding utf8
+  Beat ('  tree ' + $tag + ' ' + $round + ': ' + $lines.Count + ' elements, engine radio selected [' + $selected + '], question field enabled=' + $fieldState + ', Send enabled=' + $sendState + ', empty text elements ' + $emptyBubbles + ' in ' + (Split-Path $path -Leaf))
 }
 
 function Dump-Threads([string]$tag, [int]$round) {
@@ -623,6 +672,9 @@ $edf = Join-Path $appDir 'installed-edition.txt'
 if (Test-Path $edf) { Beat ('  installed-edition.txt says [' + ((@(Get-Content $edf)) -join ' ') + ']') }
 
 # State 1: both apps up, the Desktop pairs.
+$script:dumpTool = $null
+Beat ('the dump tool, looked up once before any state runs: [' + (Find-Dump-Tool) + ']')
+
 Beat 'STATE 1: start the AI, start the Desktop, press Connect, and read what each side says'
 $null = Start-Ai 'state1'
 $modelUp = $false
