@@ -18,16 +18,6 @@ on:
         required: false
         type: string
         default: ''
-      ai_url:
-        description: 'for pairproof: URL of the RYXO AI package zip to install beside the Desktop (empty to skip)'
-        required: false
-        type: string
-        default: ''
-      ai_sha256:
-        description: 'for pairproof: SHA-256 the RYXO AI zip must match'
-        required: false
-        type: string
-        default: ''
       package_url_max:
         description: 'Max edition zip, for the edition steps (empty to skip)'
         required: false
@@ -194,12 +184,27 @@ jobs:
           if (-not (Test-Path (Join-Path $root 'Ryxo.cmd'))) { throw 'the zip has no Ryxo.cmd at its root' }
 
       - name: Download the RYXO AI package and check its hash
+        # The RYXO AI package comes from ai/ai-package.txt, one line of "url|sha256", not from an input: a
+        # workflow_dispatch event may define at most 25 inputs and this one already defines 25, so a new input would make
+        # the whole workflow undispatchable. The file is in the repository, so the package a run proved is in its history.
         if: ${{ inputs.job == 'pairproof' }}
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
-          $u = '${{ inputs.ai_url }}'.Trim()
-          if (-not $u) { throw 'ai_url is empty: the pairproof job needs the RYXO AI package, because the four states are about the link between the two apps' }
+          $spec = ''
+          $file = './ai/ai-package.txt'
+          if (Test-Path $file) {
+            $spec = ((@(Get-Content $file) | Where-Object { $_.Trim() -ne '' -and -not $_.Trim().StartsWith('#') }) | Select-Object -First 1)
+            if ($spec) { $spec = $spec.Trim() }
+          }
+          if (-not $spec) { throw 'ai/ai-package.txt is missing or empty: the pairproof job needs the RYXO AI package as one line of url|sha256, because the four states are about the link between the two apps' }
+          $parts = $spec -split '\|'
+          if ($parts.Count -lt 2) { throw ('AI_PACKAGE must be url|sha256, and it is [' + $spec + ']') }
+          $u = $parts[0].Trim()
+          $want = $parts[1].Trim().ToLower()
+          if (-not $want) { throw 'AI_PACKAGE names no sha256, so this run could not say which AI bytes were installed' }
+          "the AI package url: " + ($u -replace '\?.*$', '')
+          "the AI package sha256 it must match: $want"
           $zip = Join-Path $env:RUNNER_TEMP 'ryxo-ai.zip'
           if ($u -match '(?i)^https://(api\.)?github\.com/') {
             $tok = '${{ secrets.RYXO_READ_TOKEN }}'
@@ -221,8 +226,6 @@ jobs:
           "AI bytes:  $((Get-Item $zip).Length)"
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           "AI sha256: $hash"
-          $want = '${{ inputs.ai_sha256 }}'.Trim().ToLower()
-          if (-not $want) { throw 'ai_sha256 is empty, so this run could not say which AI bytes were installed' }
           if ($hash -ne $want) { throw "AI hash mismatch: expected $want, got $hash" }
           $ai = Join-Path $env:RUNNER_TEMP 'ai'
           New-Item -ItemType Directory -Force -Path $ai | Out-Null

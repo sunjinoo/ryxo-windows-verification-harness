@@ -1,0 +1,5 @@
+# The RYXO AI package the pairproof job installs beside the Desktop package, as one line of url|sha256.
+# The url is a GitHub API asset url, so the workflow fetches it with the read token on the first hop and then the
+# signed location bare. Replace this line when a different AI build is to be proved; the file is in the repository so
+# the history says which AI package a given run proved.
+https://api.github.com/repos/sunjinoo/ryxo-ai-downloads/releases/assets/876621498|57fce4ada80e41c07c22b9035013da0793a285e8ee77068734aafd94d35c4b17
