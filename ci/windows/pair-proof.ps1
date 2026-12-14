@@ -66,6 +66,12 @@ public static class DS {
     System.Threading.Thread.Sleep(80);
     mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
   }
+  public static void WheelOne(int x, int y, int dir) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(150);
+    mouse_event(0x0800, 0, 0, (dir < 0 ? -120 : 120), IntPtr.Zero);
+    System.Threading.Thread.Sleep(150);
+  }
   public static bool Focus(long h) { return SetForegroundWindow(new IntPtr(h)); }
   private static List<string> allw;
   private static bool AllCb(IntPtr h, IntPtr l) {
@@ -165,6 +171,37 @@ function Find-Button([string]$name) {
   return $null
 }
 
+# A page taller than the runner's 1024x768 screen keeps its lower controls out of the tree, so a button that is there
+# but below the fold reads as absent. This scrolls the page looking for it, and puts the page back where it started.
+function Find-Button-Scrolling([string]$name) {
+  $b = Find-Button $name
+  if ($b) { return $b }
+  $h = Get-MainWindowHwnd
+  if ($h -eq 0) { return $null }
+  [DS]::Focus($h) | Out-Null
+  $scrolled = 0
+  for ($i = 0; $i -lt 10; $i++) {
+    [DS]::WheelOne(512, 500, -1)
+    $scrolled++
+    Start-Sleep -Milliseconds 600
+    $b = Find-Button $name
+    if ($b) { Beat ('  [' + $name + '] found after ' + $scrolled + ' wheel notches down'); return $b }
+  }
+  for ($i = 0; $i -lt $scrolled; $i++) { [DS]::WheelOne(512, 500, 1); Start-Sleep -Milliseconds 200 }
+  return $null
+}
+
+function Find-Named-Scrolling([string]$regex) {
+  for ($i = 0; $i -lt 10; $i++) {
+    foreach ($e in (@(Get-MainElements) | Sort-Object Y, X)) {
+      if ($e.Name -and ($e.Name.Trim() -match $regex)) { return $e }
+    }
+    [DS]::WheelOne(512, 500, -1)
+    Start-Sleep -Milliseconds 600
+  }
+  return $null
+}
+
 function Press-Button([string]$name) {
   $h = Get-MainWindowHwnd
   if ($h -eq 0) { return $false }
@@ -199,6 +236,7 @@ function Click-Rail([string]$regex) {
 function Set-Question([string]$text) {
   $h = Get-MainWindowHwnd
   if ($h -eq 0) { return $false }
+  for ($pass = 0; $pass -lt 10; $pass++) {
   try {
     $w = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
     foreach ($el in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
@@ -219,6 +257,9 @@ function Set-Question([string]$text) {
       }
     }
   } catch { }
+    [DS]::WheelOne(512, 500, -1)
+    Start-Sleep -Milliseconds 600
+  }
   return $false
 }
 
@@ -231,7 +272,11 @@ function Ask-Once([string]$question, [string]$tag) {
   Beat ('  typing the question: ' + $question)
   if (-not (Set-Question $question)) { Beat '  NO QUESTION FIELD: no element on this page takes a question'; return $false }
   Start-Sleep -Milliseconds 500
-  if (-not (Press-Button 'Send')) { Beat '  NO SEND BUTTON: nothing on this page is named Send'; return $false }
+  if (-not (Press-Button 'Send')) {
+    $s = Find-Button-Scrolling 'Send'
+    if (-not $s) { Beat '  NO SEND BUTTON: nothing on this page is named Send'; return $false }
+    [DS]::Click($s.X + [int]($s.W / 2), $s.Y + [int]($s.H / 2))
+  }
   $waited = 0
   while ($waited -lt $AnswerSeconds) {
     Start-Sleep -Seconds 5
@@ -371,17 +416,22 @@ if (Test-Path $edf) { Beat ('  installed-edition.txt says [' + ((@(Get-Content $
 # State 1: both apps up, the Desktop pairs.
 Beat 'STATE 1: start the AI, start the Desktop, press Connect, and read what each side says'
 $null = Start-Ai 'state1'
-Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '"')) -WorkingDirectory $appDir | Out-Null
+Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '" --nav=assistant')) -WorkingDirectory $appDir | Out-Null
 $aw = 0; $t = 0
 while ($t -lt 90 -and $aw -eq 0) { Start-Sleep -Seconds 2; $t = $t + 2; $aw = Get-MainWindowHwnd }
 if ($aw -eq 0) { Shot 'desktop-never-opened.png'; throw 'the Desktop window never appeared, so nothing about the link can be measured' }
 Beat ('  the Desktop window is up after ' + $t + ' s; pid(s) [' + ((App-Pids) -join ',') + ']')
 Start-Sleep -Seconds 10
-if (-not (Click-Rail '(?i)^\s*(ai|assistant)$')) { Beat '  the rail has no item named AI or Assistant; the page list follows'; $null = Dump-Names 'the page it opened with' }
-Start-Sleep -Seconds 3
-$null = Dump-Names 'the assistant page before Connect'
-$connect = Find-Button 'Connect'
-if (-not $connect) { Shot 'no-connect-button.png'; throw 'the assistant page has no button named Connect, so state 1 cannot be measured' }
+$connect = Find-Button-Scrolling 'Connect'
+if (-not $connect) {
+  Beat '  no Connect button on the assistant page yet; trying the rail item by name'
+  $names = @(Get-MainElements | Where-Object { $_.Type -match 'Button|ToggleButton' } | ForEach-Object { $_.Name.Trim() } | Where-Object { $_ } | Sort-Object -Unique)
+  Beat ('  the rail and page buttons: [' + ($names -join '] [') + ']')
+  $null = Click-Rail '(?i)assistant|lisa|\u2726|\*'
+  Start-Sleep -Seconds 3
+  $connect = Find-Button-Scrolling 'Connect'
+}
+if (-not $connect) { $null = Dump-Names 'the page it is on'; Shot 'no-connect-button.png'; throw 'the assistant page has no button named Connect, so state 1 cannot be measured' }
 Beat ('  pressing Connect at ' + ($connect.X + [int]($connect.W / 2)) + ',' + ($connect.Y + [int]($connect.H / 2)))
 if (-not (Press-Button 'Connect')) { throw 'the Connect button was found and could not be pressed' }
 Start-Sleep -Seconds 8
