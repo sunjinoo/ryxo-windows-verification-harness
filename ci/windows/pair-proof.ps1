@@ -363,12 +363,17 @@ function Start-Ai([string]$tag) {
   $jar = Join-Path $AiRoot 'ryxo-ai.jar'
   if (-not (Test-Path $jar)) { throw ('the AI package has no rxo-ai.jar at ' + $jar) }
   Beat ('  starting the AI: ' + $exe + ' -cp rxo-ai.jar;lib/* com.ryxo.ai.ui.Launcher in ' + $AiRoot)
+  # A socket that accepts a connection is not an AI that is ready: a killed process's listening socket can still accept
+  # for a moment, and a fresh one has not bound yet. The AI writes its own "listening for RYXO Desktop" line when it is
+  # up, so this waits for a NEW line of its own and the port, never the port alone.
+  $listensBefore = @(Ai-Link-Lines '(?i)listening for RYXO Desktop').Count
   Start-Process -FilePath $exe -ArgumentList @('-Dfile.encoding=UTF-8', '-cp', 'ryxo-ai.jar;lib/*', 'com.ryxo.ai.ui.Launcher') -WorkingDirectory $AiRoot | Out-Null
   $waited = 0
   while ($waited -lt $AiStartSeconds) {
     Start-Sleep -Seconds 3
     $waited = $waited + 3
-    if (Port-Open $linkPort) {
+    $listens = @(Ai-Link-Lines '(?i)listening for RYXO Desktop').Count
+    if ((Port-Open $linkPort) -and ($listens -gt $listensBefore)) {
       Beat ('  the AI is listening on 127.0.0.1:' + $linkPort + ' after ' + $waited + ' s (' + $tag + ')')
       Start-Sleep -Seconds 3
       Show-Ai-Log $tag 12
