@@ -347,6 +347,107 @@ function Ai-Link-Lines([string]$pattern) {
   return @(Get-Content $f -ErrorAction SilentlyContinue | Where-Object { $_ -match $pattern })
 }
 
+function Ai-Frames {
+  $root = [System.Windows.Automation.AutomationElement]::RootElement
+  $out = @()
+  foreach ($proc in (Ai-Pids)) {
+    $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $proc)
+    $out += @($root.FindAll([System.Windows.Automation.TreeScope]::Children, $c))
+  }
+  return $out
+}
+
+function Ai-Window {
+  $best = $null; $bestArea = 0
+  foreach ($w in (Ai-Frames)) {
+    try { $n = $w.Current.Name; $r = $w.Current.BoundingRectangle } catch { continue }
+    $area = [double]$r.Width * [double]$r.Height
+    if ($area -gt $bestArea -and $n -match '(?i)RYXO AI') { $best = $w; $bestArea = $area }
+  }
+  return $best
+}
+
+function Ai-Find([string]$pattern) {
+  $w = Ai-Window
+  if (-not $w) { return $null }
+  foreach ($e in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+    $n = ''; $t = ''
+    try { $n = $e.Current.Name } catch { }
+    try { $t = $e.Current.ControlType.ProgrammaticName } catch { }
+    if ($n -and ($n -match $pattern) -and (($t -replace 'ControlType\.', '') -match 'Button')) { return $e }
+  }
+  return $null
+}
+
+# The wizard's buttons answer to the keyboard, which is how the runs that installed this model before pressed them.
+function Ai-Press([string]$pattern, [string]$label) {
+  $e = Ai-Find $pattern
+  if (-not $e) { Beat ('  the AI page has no button matching [' + $pattern + ']'); return $false }
+  try { $e.SetFocus() } catch { }
+  Start-Sleep -Milliseconds 400
+  [System.Windows.Forms.SendKeys]::SendWait(' ')
+  Start-Sleep -Milliseconds 400
+  [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+  Start-Sleep -Seconds 2
+  Beat ('  pressed [' + $label + '] on the AI')
+  return $true
+}
+
+function Ai-Page-Text {
+  $w = Ai-Window
+  if (-not $w) { return '' }
+  $parts = @()
+  foreach ($e in $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+    try { if ($e.Current.Name) { $parts += $e.Current.Name } } catch { }
+  }
+  return ($parts -join ' || ')
+}
+
+# The model is not in the AI package: the AI's own setup downloads it. The Infinity core is 6.86 GB, of which 6.25 GB is
+# two shards of Qwen2.5-7B-Instruct, and this is the sequence the 13 December runs used, unchanged in order: Get started,
+# Next, Install, wait for the tally, Start chatting, then wait for the engine's own "is loaded and answering" line.
+function Install-Ai-Model {
+  Beat 'MODEL: the AI setup, Install once, so a model is on disk (the Infinity core is 6.86 GB)'
+  if (-not (Ai-Window)) { Beat '  HARNESS FAULT: no AI window, so the setup cannot be driven'; return $false }
+  $null = Ai-Press '(?i)^get started$' 'Get started'
+  Start-Sleep -Seconds 10
+  $null = Ai-Press '(?i)^next$' 'Next'
+  Start-Sleep -Seconds 10
+  if (-not (Ai-Find '(?i)^install$')) {
+    Beat '  there is no Install button on the setup page; the page says: ' + (Ai-Page-Text)
+    return $false
+  }
+  $null = Ai-Press '(?i)^install$' 'Install'
+  $prev = ''; $t = 0; $quiet = 0; $done = $false
+  while ($t -lt 1800) {
+    Start-Sleep -Seconds 30; $t = $t + 30
+    $now = Ai-Page-Text
+    if ($now -ne $prev) { Beat ('  at ' + $t + ' s: ' + $now); $prev = $now; $quiet = 0 } else { $quiet++ }
+    $tally = ($now -match '(?i)[0-9]+ installed, [0-9]+ already there')
+    $noInstall = -not [bool](Ai-Find '(?i)^install$')
+    if ($tally -and ($now -notmatch '(?i)gb of') -and ($quiet -ge 2)) { Beat '  the setup reports a tally, so the install is done'; $done = $true; break }
+    if ($noInstall -and ($now -notmatch '(?i)gb of') -and ($quiet -ge 2)) { Beat '  the Install button is gone and the page has settled, so the install is done'; $done = $true; break }
+  }
+  $m = [regex]::Match((Ai-Page-Text), '[0-9]+ installed, [0-9]+ already there, [0-9]+ declined, [0-9]+ failed')
+  Beat ('  install tally: ' + $(if ($m.Success) { $m.Value } else { '(none read)' }))
+  $null = Ai-Press '(?i)^start chatting$' 'Start chatting'
+  $loaded = ''
+  $t = 0
+  while ($t -lt 300 -and -not $loaded) {
+    Start-Sleep -Seconds 5; $t = $t + 5
+    foreach ($l in @(Ai-Link-Lines '(?i)is loaded and answering')) { $loaded = $l }
+  }
+  if ($loaded) { Beat ('  the AI engine came up: ' + $loaded) }
+  else {
+    Beat '  NO "is loaded and answering" LINE: the model did not come up in 300 s'
+    Show-Ai-Log 'model-failed' 40
+    Shot 'ai-model-not-loaded.png'
+  }
+  $state = Join-Path $env:APPDATA 'RYXO AI\models\.state.json'
+  if (Test-Path $state) { Beat ('  the active model file: ' + ((Get-Content $state -Raw) -replace '\s+', ' ')) }
+  return ($done -and [bool]$loaded)
+}
+
 function Port-Open([int]$port) {
   $c = New-Object System.Net.Sockets.TcpClient
   try {
@@ -430,6 +531,8 @@ if (Test-Path $edf) { Beat ('  installed-edition.txt says [' + ((@(Get-Content $
 # State 1: both apps up, the Desktop pairs.
 Beat 'STATE 1: start the AI, start the Desktop, press Connect, and read what each side says'
 $null = Start-Ai 'state1'
+$modelUp = Install-Ai-Model
+Beat ('MODEL: a model is active in the AI: ' + $modelUp + ' (a false here means state 2 can only fail, and its line will say why)')
 Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '" --nav=assistant')) -WorkingDirectory $appDir | Out-Null
 $aw = 0; $t = 0
 while ($t -lt 90 -and $aw -eq 0) { Start-Sleep -Seconds 2; $t = $t + 2; $aw = Get-MainWindowHwnd }
