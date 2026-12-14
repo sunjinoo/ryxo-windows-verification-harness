@@ -402,6 +402,7 @@ function Ask-Once([string]$question, [string]$tag, [switch]$DumpDuring) {
   $script:lastAskAi = 0
   $script:lastAskBuiltin = 0
   Beat ('  typing the question: ' + $question)
+  Beat ('  the question field before typing holds [' + (Field-Text) + ']')
   $null = Focus-App
   $carried = @(Text-Count $question)
   Beat ('  send timing: before Set-Question at ' + (Get-Date -Format 'HH:mm:ss.fff') + ', elements carrying the question ' + $carried)
