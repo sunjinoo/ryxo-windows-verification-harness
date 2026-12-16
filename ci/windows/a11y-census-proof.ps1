@@ -124,6 +124,15 @@ function Census([string]$page) {
     $empty = @($all | Where-Object { -not $_.Name -or $_.Name.Trim() -eq '' })
     $tot += $all.Count; $unn += $empty.Count
     Beat ('    ' + $k + ': ' + $all.Count + ' total, ' + $empty.Count + ' with no name')
+    if ($empty.Count -gt 0) {
+      # ONE REAL CONTROL, NAMED, so the fix author has something to chase rather than a percentage: its type, its
+      # automation id, where it sits, and the nearest text label to its left or above it on the same row.
+      $c = $empty[0]
+      $label = @($els | Where-Object { $_.Type -match '(?i)text' -and $_.Name -and $_.Name.Trim() -ne '' -and [math]::Abs($_.Y - $c.Y) -le 14 -and $_.X -lt $c.X } | Sort-Object X -Descending)
+      $lab = '(no label found on its row)'
+      if ($label.Count -gt 0) { $lab = $label[0].Name.Trim() }
+      Beat ('      first unnamed ' + $k + ': automation id [' + $c.AutoId + '] at ' + $c.X + ',' + $c.Y + ' ' + $c.W + 'x' + $c.H + '; nearest label to its left on that row: [' + $lab + ']')
+    }
   }
   Beat ('  ' + $page + ': ' + $tot + ' interactive control(s) in total, ' + $unn + ' of them with no name')
 }
