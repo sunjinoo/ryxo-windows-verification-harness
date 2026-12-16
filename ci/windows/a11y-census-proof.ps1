@@ -61,8 +61,12 @@ function App-Window {
     if ($n -match '(?i)^ryxo\s*-\s*.+edition') { $score = 2 } elseif ($n -notmatch '(?i)^ryxo\s+desktop') { $score = 1 }
     $cands += [pscustomobject]@{ Win = $w; Title = $n; Area = $area; Score = $score }
   }
-  if ($cands.Count -eq 0) { return $null }
-  $best = @($cands | Sort-Object Score, Area -Descending)[0]
+  # THE APP, NOT THE DOCK. "RYXO Desktop Dock" is a different window with its own widgets - DATE, CPU, NETWORK and a
+  # few glyphs - and it is up before the app is. Accepting it made the census measure a dock and report zero pages on
+  # every Windows run. Only a window titled like the app counts here; the dock is a fallback the caller asks for by name.
+  $strict = @($cands | Where-Object { $_.Score -ge 2 })
+  if ($strict.Count -eq 0) { Beat ('  no window titled like the app yet (' + $cands.Count + ' ryxo window(s) seen, none an edition)'); return $null }
+  $best = @($strict | Sort-Object Area -Descending)[0]
   Beat ('  window chosen: [' + $best.Title + '] area ' + $best.Area + ' score ' + $best.Score)
   return $best.Win
 }
