@@ -141,9 +141,15 @@ function Rail-Items {
   # The rail is a column on the left, below the title bar. Section headers (MAIN/SYSTEM/INFO) and the version chip are
   # not items. Read fresh every time: a snapshot taken before a navigation or a notch goes stale.
   $els = @(Get-Els)
+  # The rail column, and ONLY the rail column: the app's own logo sits at x=28 with a width of 31 and the current
+  # page's heading sits at x=257 - both read as rail items with the earlier filter, and the heading burned fourteen
+  # notches trying to scroll itself into view. An item is at least 90 px wide and starts left of x=250.
+  # Nothing is bounded above: after the rail scrolls, an item above the viewport must still be found by name so it can
+  # be scrolled back into view. The scroll arrows at the foot of the rail are controls, not pages.
   $col = @($els | Where-Object {
-    $_.X -lt 260 -and $_.Y -gt 60 -and $_.W -gt 20 -and $_.W -lt 400 -and $_.H -ge 18 -and $_.H -le 60 -and
-    $_.Name -and $_.Name.Trim() -ne '' -and $_.Name.Trim() -notmatch '^v\d' -and $_.Name.Trim() -notmatch '(?i)^main$|^(?i)system$|^(?i)^info$'
+    $_.X -lt 250 -and $_.W -ge 90 -and $_.W -lt 400 -and $_.H -ge 18 -and $_.H -le 60 -and
+    $_.Name -and $_.Name.Trim() -ne '' -and $_.Name.Trim() -notmatch '^v\d' -and
+    $_.Name.Trim() -notmatch '(?i)^main$|^(?i)system$|^(?i)^info$' -and $_.Name.Trim() -notmatch '(?i)^scroll (up|down)$'
   } | Sort-Object Y)
   $seen = @{}; $uniq = @()
   foreach ($e in $col) { $k = $e.Name.Trim() + '|' + $e.Y; if (-not $seen.ContainsKey($k)) { $seen[$k] = 1; $uniq += $e } }
