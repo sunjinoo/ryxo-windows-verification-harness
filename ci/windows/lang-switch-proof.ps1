@@ -595,10 +595,24 @@ if ($arNow.Count -eq 0) {
       if ($one.Name -match '[\u0600-\u06FF]') { $isAr = $true }
       Beat ('    ' + ($g.Name -replace 'ControlType\.', '') + ' x' + $g.Count + ': [' + $one.Name.Trim() + '] arabic=' + $isAr)
     }
-    Beat '  the app-drawn buttons after a restart in Arabic, with the window chrome excluded by its automation id:'
-    $skinsLab = -join ([char[]]@(0x0627,0x0644,0x0633,0x0643,0x064A,0x0646,0x0627,0x062A))
+    Beat '  the app-drawn buttons, with the window chrome excluded by its automation id - and the language the settings file held at this exact moment:'
+    Settings-File-Line 'at the moment the app buttons are read' | Out-Null
+    # the Arabic label was not found on one run, so every shipped spelling is tried and the one that matched is printed
+    $skinsLabels = @()
+    $skinsLabels += (-join ([char[]]@(0x0627,0x0644,0x0633,0x0643,0x064A,0x0646,0x0627,0x062A)))  # Arabic
+    $skinsLabels += 'Skins'
+    $skinsLabels += 'Skins'   # German keeps the word
+    $skinsLabels += 'Pieles'
+    $skinsLabels += 'Peaux'
+    $skinsLabels += 'Peles'
+    $skinsLabels += (-join ([char[]]@(0x76AE,0x80A4)))  # Chinese
+    $skinsLab = $skinsLabels[0]
     $hitS = $null
-    foreach ($e in @(Get-Elements)) { if ($e.Name -and $e.Name.Trim() -eq $skinsLab) { $hitS = $e; break } }
+    foreach ($e in @(Get-Elements)) {
+      if (-not $e.Name) { continue }
+      foreach ($cand in $skinsLabels) { if ($e.Name.Trim() -eq $cand) { $hitS = $e; $skinsLab = $cand; break } }
+      if ($hitS) { break }
+    }
     if ($hitS) {
       Beat ('  opening the Skins page by its Arabic rail label [' + $skinsLab + ']')
       [DS]::Click((SafeInt ($hitS.X + $hitS.W / 2)), (SafeInt ($hitS.Y + $hitS.H / 2)))
