@@ -1380,10 +1380,16 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
         if ($q.HasExited) { break }
       }
       if ($probeSentence) {
+        Start-Sleep -Seconds 1
+        $probeAlive1 = (-not $q.HasExited)
+        Say ('  STAGE ' + $tag + ': probe: alive 1 s after the sentence: ' + $probeAlive1)
+        $pt = @(Get-Content $probeOut -ErrorAction SilentlyContinue | Select-Object -Last 15)
+        Say ('  ' + $tag + ': probe: the last ' + $pt.Count + ' line(s) it printed, verbatim:')
+        foreach ($l in $pt) { Say ('    probe[' + $l + ']'); Rec ($tag + ' probe: ' + $l) }
         Start-Sleep -Seconds 10
         $probeAlive = (-not $q.HasExited)
         Say ('  STAGE ' + $tag + ': probe: still running 10 s after the sentence with no key and no end of input: ' + $probeAlive)
-        Verdict ($tag + ' the person''s run holds the failure open with no key and no end of input') $probeAlive ('still running 10 s after the sentence with an open, empty stdin: ' + $probeAlive + '. A console app blocked on pause cannot have closed its console, because the console closes when the process exits.')
+        Verdict ($tag + ' the person''s run holds the failure open with no key and no end of input') $probeAlive ('alive 1 s after the sentence: ' + $probeAlive1 + '; alive 10 s after it, with an open empty stdin: ' + $probeAlive + '. A console app blocked on pause cannot have closed its console, because the console closes when the process exits. If the probe''s own last lines do not end at "Press any key to continue", the pause was never reached and the exit is the installer''s, not a released hold.')
         if ($probeAlive) {
           Say ('  STAGE ' + $tag + ': probe: sending Enter to release it')
           try { $q.StandardInput.Write("`r`n"); $q.StandardInput.Flush() } catch { }
