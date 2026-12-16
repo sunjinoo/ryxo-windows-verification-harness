@@ -224,6 +224,7 @@ $pages = @(
   @{ Name = 'Desktop';      Id = 'desktop';      Labels = @('Desktop', 'Schreibtisch', 'سطح المكتب', 'Escritorio', 'Bureau', '桌面'); Position = 6 },
   @{ Name = 'Settings';     Id = 'settings';     Labels = @('Settings', 'Einstellungen', 'الإعدادات', 'Configuración', 'Paramètres', '设置'); Position = -1 }
 )
+$script:pageTotals = @{}
 $pageIds = @(List-Page-Ids)
 # THE RAIL ITSELF, BEFORE ANY CLICK. If a page cannot be opened, the question is what the left side of the window
 # actually exposed - its names, bounds and types - and printing it here answers that in the same run instead of costing
@@ -256,6 +257,7 @@ foreach ($pg in $pages) {
   }
   if (-not $used) { Beat ('  ' + $pg.Name + ' was not opened, so it is not measured'); continue }
   $measured += $pg.Id
+  $script:pageTotals[$pg.Id] = @(Get-Els | Where-Object { $_.Type -match '(?i)button|combobox|edit|checkbox|slider|menuitem' }).Count
   Census ($pg.Name + ' (opened by [' + $used + '])')
   Shot $pg.Name
 }
@@ -270,14 +272,38 @@ if ($pageIds.Count -gt 0) {
     $pos = [array]::IndexOf($pageIds, $id)
     Beat ('A3: ' + $id + ' at rail position ' + $pos)
     $before = Read-Heading
+    # AN ITEM THAT ACTS RATHER THAN OPENS IS SKIPPED, AND SAID TO BE SKIPPED. A rail entry that starts a scan, applies a
+    # setting or writes to disk would make every later count a measurement of a changed app rather than of the page.
+    $looksLikeAction = ($id -match '(?i)start|launch|apply|install|uninstall|run|quit|exit|reset|restore|clean|backup|kill|stop')
+    if ($looksLikeAction) {
+      Beat ('  ' + $id + ' was NOT CLICKED: its id reads like an action rather than a page, and a click that changes state would make every later count unreliable')
+      continue
+    }
     $clicked = Open-Page-By-Position $pos $id
     $after = Read-Heading
     if (-not $clicked) { Beat ('  ' + $id + ' was not reached: no rail item at position ' + $pos + ' (the rail exposed fewer items than the build registers)'); continue }
     if ($after -eq $before -and $before -ne '(no heading found)') { Beat ('  ' + $id + ' was not reached: clicking [' + $clicked + '] left the heading at [' + $after + '], so this position does not open a page of its own'); continue }
     $measured += $id
+    $script:pageTotals[$id] = @(Get-Els | Where-Object { $_.Type -match '(?i)button|combobox|edit|checkbox|slider|menuitem' }).Count
     Census ($id + ' (opened by rail position ' + $pos + ', item [' + $clicked + '])')
     Shot $id
     $prevHeading = $after
+  }
+}
+if ($measured.Count -gt 0 -and $pageIds.Count -gt 0) {
+  # THE WALK CHECKED ITSELF. The first page is measured again at the end: if its count moved, an earlier click changed
+  # the app's state and the whole walk is unreliable rather than coverage.
+  $firstId = $measured[0]
+  $firstPos = [array]::IndexOf($pageIds, $firstId)
+  Beat ('A4: re-measuring ' + $firstId + ' at rail position ' + $firstPos + ' to see whether the walk changed the app')
+  $again = Open-Page-By-Position $firstPos $firstId
+  if ($again) {
+    $els2 = @(Get-Els)
+    $tot2 = @($els2 | Where-Object { $_.Type -match '(?i)button|combobox|edit|checkbox|slider|menuitem' }).Count
+    $firstTotal = $script:pageTotals[$firstId]
+    Verdict ('the walk did not change the app: ' + $firstId + ' counts the same before and after') ($null -ne $firstTotal -and $tot2 -eq $firstTotal) ('before [' + $firstTotal + '], after [' + $tot2 + '] interactive control(s)')
+  } else {
+    Unmeasured ('the walk did not change the app: ' + $firstId + ' could not be re-opened') 'the first page could not be opened a second time, so the walk cannot be checked'
   }
 }
 if ($pageIds.Count -gt 0) {
