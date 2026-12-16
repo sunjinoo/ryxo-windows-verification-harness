@@ -64,7 +64,13 @@ function App-Window {
     if ($r) { $area = (SafeInt $r.Width) * (SafeInt $r.Height) }
     $cands += [pscustomobject]@{ Win = $w; Title = $n; Area = $area; W = 0; H = 0 }
   }
-  foreach ($c in $cands) { Beat ('  a Ryxo window is up: [' + $c.Title + '] area ' + $c.Area) }
+  foreach ($c in $cands) {
+    # every candidate gets its element count, so a run where the picker chose wrong is obviously wrong in the log
+    # instead of quietly plausible: the interface has hundreds of elements, a dock has tens
+    $n = -1
+    try { $n = $c.Win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition).Count } catch { }
+    Beat ('  a Ryxo window is up: [' + $c.Title + '] area ' + $c.Area + ', elements ' + $n)
+  }
   if ($cands.Count -eq 0) { return $null }
   $best = @($cands | Sort-Object Area -Descending)[0]
   Beat ('  the window chosen to measure: [' + $best.Title + '] area ' + $best.Area)
