@@ -595,6 +595,22 @@ if ($arNow.Count -eq 0) {
       if ($one.Name -match '[\u0600-\u06FF]') { $isAr = $true }
       Beat ('    ' + ($g.Name -replace 'ControlType\.', '') + ' x' + $g.Count + ': [' + $one.Name.Trim() + '] arabic=' + $isAr)
     }
+    Beat '  the app-drawn buttons after a restart in Arabic, with the window chrome excluded by its automation id:'
+    $skinsLab = -join ([char[]]@(0x0627,0x0644,0x0633,0x0643,0x064A,0x0646,0x0627,0x062A))
+    $hitS = $null
+    foreach ($e in @(Get-Elements)) { if ($e.Name -and $e.Name.Trim() -eq $skinsLab) { $hitS = $e; break } }
+    if ($hitS) {
+      Beat ('  opening the Skins page by its Arabic rail label [' + $skinsLab + ']')
+      [DS]::Click((SafeInt ($hitS.X + $hitS.W / 2)), (SafeInt ($hitS.Y + $hitS.H / 2)))
+      Start-Sleep -Seconds 8
+    } else { Beat '  the Arabic Skins rail label was not found, so this reads the buttons on whatever page is open' }
+    $appBtns = @((Get-Elements) | Where-Object { $_.Type -match 'Button' -and $_.AutoId -notmatch '(?i)Minimize|Maximize|Close' -and $_.Name -and $_.Name.Trim() -ne '' })
+    Beat ('  app-drawn buttons found: ' + $appBtns.Count)
+    foreach ($b in @($appBtns | Select-Object -First 30)) {
+      $isAr = $false
+      if ($b.Name -match '[\u0600-\u06FF]') { $isAr = $true }
+      Beat ('    app button: [' + $b.Name.Trim() + '] AutoId=' + $b.AutoId + ' ' + $b.W + 'x' + $b.H + ' arabic=' + $isAr)
+    }
     # the distinction main asked for, printed rather than inferred
     if ($arAfter.Count -gt 0) {
       Beat '  DISTINCTION: the arrows are Arabic after a restart and were German after a live switch, so the accessible names are built once at startup - a live switch leaves them stale until the app is relaunched'
