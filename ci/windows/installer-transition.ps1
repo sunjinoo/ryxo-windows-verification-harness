@@ -1044,7 +1044,8 @@ switch ($Transition) {
     Verdict 'T1 the upgrade exited zero' ($i2.Code -eq 0 -and -not $i2.TimedOut) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s')
     Verdict 'T1 installed-edition.txt still names infinity' ($sAfter.Edition -match '(?i)infinity') ('[' + $sAfter.Edition + ']')
     Verdict 'T1 every settings key survived with the same value' ($diff.Kept -eq $diff.Before -and $diff.Before -gt 0) ($diff.Kept.ToString() + ' of ' + $diff.Before + '; changed [' + ($diff.Changed -join ', ') + ']; vanished [' + ($diff.Vanished -join ', ') + ']')
-    Verdict 'T1 no file in the install folder is outside the package' ($left.Count -eq 0) ($left.Count.ToString() + ' file(s); install ' + $sAfter.Files + ', payload ' + (@(Get-ChildItem $newPayload -Recurse -File).Count))
+    $leftReal = @($left | Where-Object { @('installed-edition.txt') -notcontains $_ })
+    Verdict 'T1 no file in the install folder is outside the package' ($leftReal.Count -eq 0) ($leftReal.Count.ToString() + ' file(s) beyond installed-edition.txt, which the installer writes; install ' + $sAfter.Files + ', payload ' + (@(Get-ChildItem $newPayload -Recurse -File).Count))
     $w2 = Launch-App
     if ($w2) { $a = About-Text $w2; Verdict 'T1 the app launches after the upgrade' $true ('window [' + $w2.Current.Name + ']; About: ' + $a.Substring(0, [Math]::Min(200, $a.Length))); Kill-App } else { Verdict 'T1 the app launches after the upgrade' $false 'no window within 180 s' }
   }
@@ -1091,7 +1092,9 @@ switch ($Transition) {
     Say ('  javafx-media in lib: ' + $media.Count + ' (' + (($media | ForEach-Object { $_.Name }) -join ', ') + ')')
     Verdict 'T3 the Lite install exited zero' ($i2.Code -eq 0 -and -not $i2.TimedOut) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s')
     Verdict 'T3 installed-edition.txt names lite' ($sAfter.Edition -match '(?i)lite') ('[' + $sAfter.Edition + ']')
-    Verdict 'T3 no Infinity file is left in the install folder' ($left.Count -eq 0) ($left.Count.ToString() + ' file(s); install ' + $sAfter.Files + ', Lite payload ' + (@(Get-ChildItem $litePayload -Recurse -File).Count))
+    $written = @('installed-edition.txt')
+    $leftReal = @($left | Where-Object { $written -notcontains $_ })
+    Verdict 'T3 no Infinity file is left in the install folder' ($leftReal.Count -eq 0) ($leftReal.Count.ToString() + ' file(s) beyond the ones the installer writes; excluded [' + (($written) -join ', ') + '] and present in the leftovers: [' + ((@($left | Where-Object { $written -contains $_ })) -join ', ') + ']; install ' + $sAfter.Files + ', Lite payload ' + (@(Get-ChildItem $litePayload -Recurse -File).Count))
     Say ('  reading, not a verdict: javafx-media in lib after the switch down: ' + $media.Count.ToString() + ' file(s) in ' + $mediaDir + ' (the Lite package itself ships ' + (@(Get-ChildItem $litePayload -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)javafx-media' }).Count) + ')')
     Verdict 'T3 the shortcut points into the install folder' (@($sAfter.Shortcuts | Where-Object { $_.Target -match '(?i)ryxo' }).Count -gt 0) (($sAfter.Shortcuts | ForEach-Object { $_.Path + ' -> ' + $_.Target }) -join ' ; ')
     Verdict 'T3 exactly one Run entry exists' ($sAfter.Run.Count -eq 1) ($sAfter.Run.Count.ToString() + ': ' + ($sAfter.Run -join ' ; '))
@@ -1130,22 +1133,66 @@ switch ($Transition) {
     $i2 = Install-Edition $setupNew 'infinity'
     $sBefore = State 't5-before'
     $keysBefore = @(Settings-Keys (Settings-File 'infinity'))
-    Say '  now /uninstall /quiet'
-    if (Test-Path $setupLog) { Remove-Item $setupLog -Force -ErrorAction SilentlyContinue }
-    $u = Uninstall-Diagnose $setupNew.FullName 900
-    if (Test-Path $setupLog) { foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)remov|delet|uninstall' } | Select-Object -First 20)) { Say ('    setup: ' + $l); Rec ('uninstall log: ' + $l) } }
-    Start-Sleep -Seconds 5
+    # The uninstall wrote "the working copy removes itself from a detached command" and then nothing for 900 s.
+    # Same machine, same package, two ways of watching it: output to a file, then output through a pipe the way
+    # this harness watched it before. A return to the file and a hang on the pipe means the defect is in the
+    # watching, not the app; a hang both ways means the app itself never returns.
+    Say '  case A: /uninstall /quiet with stdout and stderr redirected to files'
+    $logA = Join-Path $OutDir 'uninstall-a-file.txt'
+    $errA = Join-Path $OutDir 'uninstall-a-file.err.txt'
+    $tA = Get-Date
+    $pA = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c ""' + $setupNew.FullName + '" /uninstall /quiet"') -WorkingDirectory $setupNew.DirectoryName -PassThru -WindowStyle Hidden -RedirectStandardOutput $logA -RedirectStandardError $errA
+    $doneA = $pA.WaitForExit(600000)
+    $secsA = [math]::Round(((Get-Date) - $tA).TotalSeconds, 1)
+    $codeA = -1
+    if ($doneA) { $codeA = $pA.ExitCode }
+    Say ('  case A: parent exited on its own: ' + $doneA + ' after ' + $secsA + ' s; exit code ' + $codeA)
+    Rec ('case A file-redirect: exited ' + $doneA + ' seconds ' + $secsA + ' code ' + $codeA)
+    $helpersA = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '(?i)^(cmd|wscript|cscript|presentmon|ryxo)$' })
+    Say ('  case A: helper processes alive now: ' + $helpersA.Count + ' [' + (($helpersA | ForEach-Object { $_.ProcessName + ':' + $_.Id }) -join ', ') + ']')
+    Say ('  case A: install folder still there: ' + (Test-Path $localData))
+    if (Test-Path $logA) {
+      $la = @(Get-Content $logA -ErrorAction SilentlyContinue)
+      Say ('  case A: output file has ' + $la.Count + ' line(s); last: ' + (($la | Select-Object -Last 3) -join ' / '))
+      Copy-Item $logA (Join-Path $OutDir 'uninstall-a-output.txt') -Force -ErrorAction SilentlyContinue
+    }
+    if (-not $doneA) { try { $pA.Kill() } catch { } }
+    Say '  reinstalling infinity for case B'
+    $i3 = Install-Edition $setupNew 'infinity'
+    Say '  case B: the same uninstall with its output going through a pipe, which is how this harness watched it before'
+    $tB = Get-Date
+    $jb = Start-Job -ScriptBlock { param($sp) (& cmd.exe /c ('"' + $sp + '" /uninstall /quiet') 2>&1 | Out-String) } -ArgumentList $setupNew.FullName
+    $doneJob = Wait-Job $jb -Timeout 600
+    $secsB = [math]::Round(((Get-Date) - $tB).TotalSeconds, 1)
+    $doneB = $false
+    $outB = ''
+    if ($doneJob) { $doneB = $true; $outB = (Receive-Job $jb | Out-String) } else { Stop-Job $jb -ErrorAction SilentlyContinue }
+    Remove-Job $jb -Force -ErrorAction SilentlyContinue
+    Say ('  case B: the piped run finished within 600 s: ' + $doneB + ' after ' + $secsB + ' s')
+    Rec ('case B pipe: finished ' + $doneB + ' seconds ' + $secsB)
+    if ($outB) { Say ('  case B: its output, last 300 chars: ' + $outB.Substring([Math]::Max(0, $outB.Length - 300))) }
+    $helpersB = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '(?i)^(cmd|wscript|cscript|presentmon|ryxo)$' })
+    Say ('  case B: helper processes alive now: ' + $helpersB.Count + ' [' + (($helpersB | ForEach-Object { $_.ProcessName + ':' + $_.Id }) -join ', ') + ']')
+    Say ('  case B: install folder still there: ' + (Test-Path $localData))
+    foreach ($h in $helpersB) { try { $h.Kill() } catch { } }
+    Start-Sleep -Seconds 3
     $sAfter = State 't5-after'
     $keysAfter = @(Settings-Keys (Settings-File 'infinity'))
-    Verdict 'T5 the uninstall exited zero' ($u.Code -eq 0 -and -not $u.TimedOut) ('exit ' + $u.Code + ' in ' + $u.Seconds + ' s; ended ' + $u.Ended)
-    Verdict 'T5 the install folder is gone' (-not (Test-Path $localData)) ($localData + ' still exists: ' + (Test-Path $localData))
     $sfPath = Settings-File 'infinity'
     $sfExists = Test-Path $sfPath
-    Verdict 'T5 the settings survive in APPDATA' ($sfExists -and $keysAfter.Count -gt 0) ($sfPath + ' exists=' + $sfExists + '; ' + $keysAfter.Count + ' key(s) after, ' + $keysBefore.Count + ' before')
+    Verdict 'T5 case A the uninstall returns on its own with its output in a file' $doneA ('exited on its own: ' + $doneA + ' after ' + $secsA + ' s, exit ' + $codeA)
+    Verdict 'T5 case B the uninstall returns on its own with its output in a pipe' $doneB ('finished within 600 s: ' + $doneB + ' after ' + $secsB + ' s')
+    Verdict 'T5 the install folder is gone' (-not (Test-Path $localData)) ($localData + ' still exists: ' + (Test-Path $localData))
+    if ($keysBefore.Count -gt 0) {
+      Verdict 'T5 the settings survive in APPDATA' ($sfExists -and $keysAfter.Count -gt 0) ($sfPath + ' exists=' + $sfExists + '; ' + $keysAfter.Count + ' key(s) after, ' + $keysBefore.Count + ' before')
+    } else {
+      Say ('  NOT TESTED T5 the settings survive in APPDATA: the app never ran in this transition, so there were no settings to keep (' + $sfPath + ' exists=' + $sfExists + ')')
+    }
     Verdict 'T5 the shortcut is gone' ($sAfter.Shortcuts.Count -eq 0) ($sAfter.Shortcuts.Count.ToString() + ': ' + (($sAfter.Shortcuts | ForEach-Object { $_.Path }) -join ' ; '))
     Verdict 'T5 the Run entry is gone' ($sAfter.Run.Count -eq 0) ($sAfter.Run.Count.ToString() + ': ' + ($sAfter.Run -join ' ; '))
     Verdict 'T5 the uninstall entry is gone' ($sAfter.Uninstall.Count -eq 0) ($sAfter.Uninstall.Count.ToString() + ': ' + (($sAfter.Uninstall | ForEach-Object { $_.Name }) -join ' ; '))
   }
+
   default { Say ('HARNESS FAULT: transition ' + $Transition + ' is not one of 1 to 5'); Rec ('HARNESS FAULT: bad transition ' + $Transition); exit 1 }
 }
 
