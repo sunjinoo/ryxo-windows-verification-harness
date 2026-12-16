@@ -704,12 +704,12 @@ function State([string]$label) {
   $edFile = Join-Path $localData 'installed-edition.txt'
   if (Test-Path $edFile) { $ed = ((@(Get-Content $edFile -ErrorAction SilentlyContinue)) -join ' ') }
   Say ('STATE ' + $label + ': installed-edition.txt [' + $ed + '], ' + $cnt + ' file(s) under ' + $localData + ', ' + $u.Count + ' uninstall entry, ' + $r.Count + ' Run entr(ies), ' + $s.Count + ' shortcut(s)')
-  foreach ($x in $u) { Say ('    uninstall: ' + $x.Name + ' | version ' + $x.Version + ' | location ' + $x.Location); R ('state ' + $label + ' uninstall: ' + $x.Name + ' | ' + $x.Version + ' | ' + $x.Location) }
-  foreach ($x in $r) { Say ('    run: ' + $x); R ('state ' + $label + ' run: ' + $x) }
-  foreach ($x in $s) { Say ('    shortcut: ' + $x.Path + ' -> ' + $x.Target); R ('state ' + $label + ' shortcut: ' + $x.Path + ' -> ' + $x.Target) }
+  foreach ($x in $u) { Say ('    uninstall: ' + $x.Name + ' | version ' + $x.Version + ' | location ' + $x.Location); Rec ('state ' + $label + ' uninstall: ' + $x.Name + ' | ' + $x.Version + ' | ' + $x.Location) }
+  foreach ($x in $r) { Say ('    run: ' + $x); Rec ('state ' + $label + ' run: ' + $x) }
+  foreach ($x in $s) { Say ('    shortcut: ' + $x.Path + ' -> ' + $x.Target); Rec ('state ' + $label + ' shortcut: ' + $x.Path + ' -> ' + $x.Target) }
   $cand = @(Discover-Settings)
   Say ('    settings files found under APPDATA and the install folder: ' + $cand.Count)
-  foreach ($c in $cand) { Say ('      ' + $c.FullName + ' ' + $c.Length + ' bytes'); R ('state ' + $label + ' settings file: ' + $c.FullName + ' ' + $c.Length) }
+  foreach ($c in $cand) { Say ('      ' + $c.FullName + ' ' + $c.Length + ' bytes'); Rec ('state ' + $label + ' settings file: ' + $c.FullName + ' ' + $c.Length) }
   foreach ($ed2 in @('infinity','lite','max')) {
     $sf = Settings-File $ed2
     if (Test-Path $sf) {
@@ -723,7 +723,7 @@ function State([string]$label) {
   return [pscustomobject]@{ Edition = $ed; Files = $cnt; Uninstall = $u; Run = $r; Shortcuts = $s }
 }
 function Clean-Machine {
-  P 'reset: closing the app, uninstalling if an uninstaller exists, removing every trace'
+  Say 'reset: closing the app, uninstalling if an uninstaller exists, removing every trace'
   Kill-App
   $setup = @(Get-ChildItem $localData -Recurse -File -Filter 'Setup.cmd' -ErrorAction SilentlyContinue | Select-Object -First 1)
   if ($setup.Count -gt 0) { Run-Bounded 'cmd.exe' ('/c "' + $setup[0].FullName + '" /uninstall /quiet') $setup[0].DirectoryName 300 'installed Setup.cmd /uninstall /quiet' | Out-Null }
@@ -756,7 +756,7 @@ function Get-Package([string]$url, [string]$sha, [string]$name) {
   Say ('unpack ' + $name + ': extracted in ' + [math]::Round(((Get-Date) - $t1).TotalSeconds,1) + ' s')
   $setup = @(Get-ChildItem $root -Recurse -File -Filter 'Setup.cmd' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '(?i)packaging.windows' } | Select-Object -First 1)
   if ($setup.Count -eq 0) { $setup = @(Get-ChildItem $root -Recurse -File -Filter 'Setup.cmd' -ErrorAction SilentlyContinue | Select-Object -First 1) }
-  if ($setup.Count -eq 0) { Say ('HARNESS FAULT: no Setup.cmd in the ' + $name + ' package'); R ('HARNESS FAULT: no Setup.cmd in ' + $name); return $null }
+  if ($setup.Count -eq 0) { Say ('HARNESS FAULT: no Setup.cmd in the ' + $name + ' package'); Rec ('HARNESS FAULT: no Setup.cmd in ' + $name); return $null }
   Say ('package ' + $name + ': ' + $setup[0].FullName)
   Rec ('package ' + $name + ': ' + $url + ' sha256 ' + $sha + ' setup ' + $setup[0].FullName)
   # which build this actually is: without this line a green run proves that some build installed
@@ -777,8 +777,8 @@ function Install-Edition($setup, [string]$edition) {
   if (Test-Path $setupLog) {
     $lines = @(Get-Content $setupLog -ErrorAction SilentlyContinue)
     Say ('install ' + $edition + ': %TEMP%\ryxo-setup.log has ' + $lines.Count + ' lines')
-    foreach ($l in @($lines | Where-Object { $_ -match '(?i)promot|copy|remove|edition|version|error|fail' } | Select-Object -First 40)) { Say ('    setup: ' + $l); R ('setup log: ' + $l) }
-  } else { Say ('install ' + $edition + ': no %TEMP%\ryxo-setup.log'); R 'setup log: missing' }
+    foreach ($l in @($lines | Where-Object { $_ -match '(?i)promot|copy|remove|edition|version|error|fail' } | Select-Object -First 40)) { Say ('    setup: ' + $l); Rec ('setup log: ' + $l) }
+  } else { Say ('install ' + $edition + ': no %TEMP%\ryxo-setup.log'); Rec 'setup log: missing' }
   return $res
 }
 function Launch-App {
@@ -787,7 +787,7 @@ function Launch-App {
   $exe = @($all | Where-Object { $_.Name -match '(?i)^ryxo' } | Sort-Object { $_.FullName.Length } | Select-Object -First 1)
   if ($exe.Count -eq 0) { $exe = @($all | Sort-Object { $_.FullName.Length } | Select-Object -First 1) }
   if ($exe.Count -gt 0) { Say ('  the executable chosen to launch: ' + $exe[0].FullName) }
-  if ($exe.Count -eq 0) { P '  no exe in the install folder'; return $null }
+  if ($exe.Count -eq 0) { Say '  no exe in the install folder'; return $null }
   Say ('  launching ' + $exe[0].FullName)
   Start-Process -FilePath $exe[0].FullName -WorkingDirectory $exe[0].DirectoryName | Out-Null
   $w = $null; $t = 0
@@ -799,7 +799,7 @@ function Launch-App {
       if ($x) { $w = $x; Say ('window appeared after ' + $t + ' s: [' + $x.Current.Name + ']'); break }
     }
   }
-  if (-not $w) { P '  no window within 180 s'; return $null }
+  if (-not $w) { Say '  no window within 180 s'; return $null }
   Start-Sleep -Seconds 5
   return $w
 }
@@ -860,15 +860,15 @@ $newPayload = ''; $oldPayload = ''; $litePayload = ''
 if ($Transition -in @(1,2,3,4,5)) { $setupNew = Get-Package $NewUrl $NewSha 'desk-new'; if ($setupNew) { $newPayload = Payload-Dir (Split-Path (Split-Path $setupNew.FullName -Parent) -Parent); Say ('payload new: ' + $newPayload + ' (' + (@(Get-ChildItem $newPayload -Recurse -File).Count) + ' files)') } }
 if ($Transition -eq 2) { $setupOld = Get-Package $OldUrl $OldSha 'desk-old'; if ($setupOld) { $oldPayload = Payload-Dir (Split-Path (Split-Path $setupOld.FullName -Parent) -Parent); Say ('payload old: ' + $oldPayload + ' (' + (@(Get-ChildItem $oldPayload -Recurse -File).Count) + ' files)') } }
 if ($Transition -in @(3,4,5)) { $setupLite = Get-Package $LiteUrl $LiteSha 'desk-lite'; if ($setupLite) { $litePayload = Payload-Dir (Split-Path (Split-Path $setupLite.FullName -Parent) -Parent); Say ('payload lite: ' + $litePayload + ' (' + (@(Get-ChildItem $litePayload -Recurse -File).Count) + ' files)') } }
-if (-not $setupNew) { P 'HARNESS FAULT: the new package did not arrive'; R 'HARNESS FAULT: no new package'; exit 1 }
+if (-not $setupNew) { Say 'HARNESS FAULT: the new package did not arrive'; Rec 'HARNESS FAULT: no new package'; exit 1 }
 
 switch ($Transition) {
   1 {
-    P 'transition 1 upgrade: start'
+    Say 'transition 1 upgrade: start'
     Clean-Machine
     $i1 = Install-Edition $setupNew 'infinity'
     $w = Launch-App
-    if ($w) { About-Text $w | Out-Null; Kill-App } else { P '  the app did not launch after the first install' }
+    if ($w) { About-Text $w | Out-Null; Kill-App } else { Say '  the app did not launch after the first install' }
     $sBefore = State 't1-before'
     $settingsBefore = Settings-File 'infinity'
     Copy-Item $settingsBefore (Join-Path $OutDir 'settings-t1-before.json') -Force -ErrorAction SilentlyContinue
@@ -887,14 +887,14 @@ switch ($Transition) {
     if ($w2) { $a = About-Text $w2; Verdict 'T1 the app launches after the upgrade' $true ('window [' + $w2.Current.Name + ']; About: ' + $a.Substring(0, [Math]::Min(200, $a.Length))); Kill-App } else { Verdict 'T1 the app launches after the upgrade' $false 'no window within 180 s' }
   }
   2 {
-    P 'transition 2 downgrade: start'
+    Say 'transition 2 downgrade: start'
     Clean-Machine
     $i1 = Install-Edition $setupNew 'infinity'
     $w = Launch-App
-    if ($w) { About-Text $w | Out-Null; Kill-App } else { P '  the app did not launch after the first install' }
+    if ($w) { About-Text $w | Out-Null; Kill-App } else { Say '  the app did not launch after the first install' }
     $sBefore = State 't2-before'
     Copy-Item (Settings-File 'infinity') (Join-Path $OutDir 'settings-t2-before.json') -Force -ErrorAction SilentlyContinue
-    P '  now the older package on top'
+    Say '  now the older package on top'
     $i2 = Install-Edition $setupOld 'infinity'
     $sAfter = State 't2-after'
     $diff = Settings-Diff (Join-Path $OutDir 'settings-t2-before.json') (Settings-File 'infinity')
@@ -908,11 +908,11 @@ switch ($Transition) {
     if ($w2) { $a = About-Text $w2; Verdict 'T2 the app starts after the downgrade' $true ('window [' + $w2.Current.Name + ']; About: ' + $a.Substring(0, [Math]::Min(300, $a.Length))); Kill-App } else { Verdict 'T2 the app starts after the downgrade' $false 'no window within 180 s' }
   }
   3 {
-    P 'transition 3 edition switch down: start'
+    Say 'transition 3 edition switch down: start'
     Clean-Machine
     $i1 = Install-Edition $setupNew 'infinity'
     $sBefore = State 't3-before'
-    P '  now Lite over the Infinity install'
+    Say '  now Lite over the Infinity install'
     $i2 = Install-Edition $setupLite 'lite'
     $sAfter = State 't3-after'
     $left = @(Leftovers $litePayload $localData)
@@ -934,11 +934,11 @@ switch ($Transition) {
     if ($w) { $a = About-Text $w; Verdict 'T3 the app launches after the switch' $true ('window [' + $w.Current.Name + ']; About: ' + $a.Substring(0, [Math]::Min(200, $a.Length))); Kill-App } else { Verdict 'T3 the app launches after the switch' $false 'no window within 180 s' }
   }
   4 {
-    P 'transition 4 edition switch up: start'
+    Say 'transition 4 edition switch up: start'
     Clean-Machine
     $i1 = Install-Edition $setupLite 'lite'
     $sBefore = State 't4-before'
-    P '  now Infinity over the Lite install'
+    Say '  now Infinity over the Lite install'
     $i2 = Install-Edition $setupNew 'infinity'
     $sAfter = State 't4-after'
     $left = @(Leftovers $newPayload $localData)
@@ -958,16 +958,16 @@ switch ($Transition) {
     if ($w) { $a = About-Text $w; Verdict 'T4 the app launches and About names infinity' ($a -match '(?i)infinity') ('About: ' + $a.Substring(0, [Math]::Min(300, $a.Length))); Kill-App } else { Verdict 'T4 the app launches and About names infinity' $false 'no window within 180 s' }
   }
   5 {
-    P 'transition 5 uninstall after a switch: start'
+    Say 'transition 5 uninstall after a switch: start'
     Clean-Machine
     $i1 = Install-Edition $setupLite 'lite'
     $i2 = Install-Edition $setupNew 'infinity'
     $sBefore = State 't5-before'
     $keysBefore = @(Settings-Keys (Settings-File 'infinity'))
-    P '  now /uninstall /quiet'
+    Say '  now /uninstall /quiet'
     if (Test-Path $setupLog) { Remove-Item $setupLog -Force -ErrorAction SilentlyContinue }
     $u = Run-Bounded 'cmd.exe' ('/c "' + $setupNew.FullName + '" /uninstall /quiet') $setupNew.DirectoryName 900 'Setup.cmd /uninstall /quiet'
-    if (Test-Path $setupLog) { foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)remov|delet|uninstall' } | Select-Object -First 20)) { Say ('    setup: ' + $l); R ('uninstall log: ' + $l) } }
+    if (Test-Path $setupLog) { foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)remov|delet|uninstall' } | Select-Object -First 20)) { Say ('    setup: ' + $l); Rec ('uninstall log: ' + $l) } }
     Start-Sleep -Seconds 5
     $sAfter = State 't5-after'
     $keysAfter = @(Settings-Keys (Settings-File 'infinity'))
@@ -978,7 +978,7 @@ switch ($Transition) {
     Verdict 'T5 the Run entry is gone' ($sAfter.Run.Count -eq 0) ($sAfter.Run.Count.ToString() + ': ' + ($sAfter.Run -join ' ; '))
     Verdict 'T5 the uninstall entry is gone' ($sAfter.Uninstall.Count -eq 0) ($sAfter.Uninstall.Count.ToString() + ': ' + (($sAfter.Uninstall | ForEach-Object { $_.Name }) -join ' ; '))
   }
-  default { Say ('HARNESS FAULT: transition ' + $Transition + ' is not one of 1 to 5'); R ('HARNESS FAULT: bad transition ' + $Transition); exit 1 }
+  default { Say ('HARNESS FAULT: transition ' + $Transition + ' is not one of 1 to 5'); Rec ('HARNESS FAULT: bad transition ' + $Transition); exit 1 }
 }
 
 Rec ('verdicts: ' + ($Verdicts -join '; '))
