@@ -147,6 +147,26 @@ function Open-Page-By-Position([int]$index, [string]$name) {
   Start-Sleep -Seconds 7
   return $e.Name.Trim()
 }
+function List-Page-Ids {
+  # THE BUILD'S OWN LIST, IN NO LANGUAGE AT ALL. com.dsx.ui.Main --list-pages builds the shell without showing a
+  # window and prints "page <id>" per registered page. A page an edition does not carry is not in the list at all, so a
+  # short list means "this edition does not carry it", which is a fact, not a failure.
+  $java = Join-Path $script:appDir 'runtime\bin\java.exe'
+  $jar = Join-Path $script:appDir 'lib\ryxo.jar'
+  $ids = @()
+  if (-not (Test-Path $java)) { Beat '  the installed app carries no runtime\bin\java.exe, so its page list cannot be read'; return $ids }
+  $out = Join-Path $OutDir 'a11y-page-ids.txt'
+  $err = Join-Path $OutDir 'a11y-page-ids-err.txt'
+  try {
+    $p = Start-Process -FilePath $java -ArgumentList ('-cp "' + $jar + '" com.dsx.ui.Main --list-pages') -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -WindowStyle Hidden -Wait
+    $ids = @(Get-Content $out -ErrorAction SilentlyContinue | Where-Object { $_ -match '^page\s' } | ForEach-Object { ($_ -replace '^page\s+', '').Trim() } | Where-Object { $_ -ne '' })
+    Beat ('  the page-list flag exited ' + $p.ExitCode + ' and answered ' + $ids.Count + ' page id(s): ' + ($ids -join ', '))
+  } catch { Beat ('  the page-list flag threw: ' + $_.Exception.Message) }
+  if ($ids.Count -eq 0) {
+    foreach ($l in @(Get-Content $err -ErrorAction SilentlyContinue | Select-Object -First 3)) { Beat ('  page-list err: ' + $l) }
+  }
+  return $ids
+}
 Beat ('A0: installing ' + $Edition)
 $setup = Join-Path $Root 'Setup.cmd'
 if (-not (Test-Path $setup)) { Beat '  no Setup.cmd at the package root'; Beat 'DONE'; return }
@@ -172,22 +192,38 @@ Census 'the page the app opened on'
 Shot 'start'
 
 $pages = @(
-  @{ Name = 'Dashboard';    Labels = @('Dashboard', 'Übersicht', 'لوحة النظام', 'Panel', 'Tableau de bord', 'Painel', '仪表板'); Position = 0 },
-  @{ Name = 'Theme Engine'; Labels = @('Theme Engine', 'Design-Engine', 'محرك الثيمات', 'Motor de temas', 'Moteur de thème', '主题引擎'); Position = 1 },
-  @{ Name = 'Desktop';      Labels = @('Desktop', 'Schreibtisch', 'سطح المكتب', 'Escritorio', 'Bureau', '桌面'); Position = 6 },
-  @{ Name = 'Settings';     Labels = @('Settings', 'Einstellungen', 'الإعدادات', 'Configuración', 'Paramètres', '设置'); Position = -1 }
+  @{ Name = 'Dashboard';    Id = 'dashboard';    Labels = @('Dashboard', 'Übersicht', 'لوحة النظام', 'Panel', 'Tableau de bord', 'Painel', '仪表板'); Position = 0 },
+  @{ Name = 'Theme Engine'; Id = 'themes';       Labels = @('Theme Engine', 'Design-Engine', 'محرك الثيمات', 'Motor de temas', 'Moteur de thème', '主题引擎'); Position = 1 },
+  @{ Name = 'Desktop';      Id = 'desktop';      Labels = @('Desktop', 'Schreibtisch', 'سطح المكتب', 'Escritorio', 'Bureau', '桌面'); Position = 6 },
+  @{ Name = 'Settings';     Id = 'settings';     Labels = @('Settings', 'Einstellungen', 'الإعدادات', 'Configuración', 'Paramètres', '设置'); Position = -1 }
 )
+$pageIds = @(List-Page-Ids)
+$measured = @()
 foreach ($pg in $pages) {
   Beat ('A2: ' + $pg.Name)
   $used = Open-Page $pg.Labels
+  $pos = -1
+  if ($pageIds.Count -gt 0 -and $pg.Id) { $pos = [array]::IndexOf($pageIds, $pg.Id) }
+  if (-not $used -and $pos -ge 0) {
+    # the id is the first locator: the build answers its own page ids, in registration order, in no language
+    Beat ('  no label matched; [' + $pg.Id + '] is page ' + $pos + ' of ' + $pageIds.Count + ' in the build''s own list')
+    $used = Open-Page-By-Position $pos $pg.Name
+  }
   if (-not $used -and $pg.Position -ge 0) {
-    # the label did not match, which happens the moment a language changes - fall back to the rail's own order
-    Beat ('  no label matched; falling back to position ' + $pg.Position + ' on the rail, which does not move with the language')
+    Beat ('  the id did not reach a rail item either; falling back to position ' + $pg.Position)
     $used = Open-Page-By-Position $pg.Position $pg.Name
   }
   if (-not $used) { Beat ('  ' + $pg.Name + ' was not opened, so it is not measured'); continue }
+  $measured += $pg.Id
   Census ($pg.Name + ' (opened by [' + $used + '])')
   Shot $pg.Name
+}
+if ($pageIds.Count -gt 0) {
+  $unreached = @($pageIds | Where-Object { $measured -notcontains $_ })
+  Beat ('  the build answers ' + $pageIds.Count + ' page(s); this census measured ' + $measured.Count + ' of them: ' + ($measured -join ', '))
+  Beat ('  not reached, and therefore NOT MEASURED: ' + $(if ($unreached.Count -gt 0) { $unreached -join ', ' } else { 'none - every page the build answers was measured' }))
+} else {
+  Beat '  the build did not answer its page list, so what this census measured cannot be compared against it'
 }
 
 foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '(?i)^(java|javaw)$' })) { try { $pp.Kill() } catch { } }
