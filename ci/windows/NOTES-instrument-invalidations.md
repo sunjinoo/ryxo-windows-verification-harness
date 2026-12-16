@@ -162,3 +162,18 @@ Every Button named: 36 on the opening page, 505 on Theme Engine, 0 unnamed on an
 and Slider unnamed: 14 of 14, 3 of 3, 3 of 3 on Theme Engine, 18 unnamed of 81 on Desktop and again on Settings. That
 shape - a whole control type perfect and three types wholly unnamed - is a code gap, not a platform quirk: the naming
 work covered buttons and did not reach the others. The honest sentence is "every button, no combo box, edit or slider".
+
+## The census's method is fixed between builds, or the comparison means nothing
+
+Two runs of a11ycensus are only comparable if the clicks, the counting and the reader are the same. A count of zero
+unnamed is worth something only because an earlier run of the SAME method found 53. So: no method changes between the
+build that found the fault and the build that claims to fix it. Improvements go in after the comparison, or in a
+separate labelled run.
+
+## OPEN QUESTION: three unnamed sliders that should not have been unnamed
+
+The accessible-name fault on 119 was role-specific: TEXT_FIELD, TEXT_AREA and COMBO_BOX are deliberately unnamed in
+WinAccessible.GetPropertyValue (their text attribute is the value, so the name comes from a label node), while every
+other role - sliders included - is named from the accessible text. Yet the census counted 3 of 3 sliders unnamed on
+Theme Engine. Either those controls are a different class than the fix assumes, or the counting is matching something
+that is not a JavaFX Slider. Look at the per-kind table on the next build rather than assuming either.
