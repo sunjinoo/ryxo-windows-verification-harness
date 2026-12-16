@@ -148,23 +148,36 @@ function Open-Page-By-Position([int]$index, [string]$name) {
   return $e.Name.Trim()
 }
 function List-Page-Ids {
-  # THE BUILD'S OWN LIST, IN NO LANGUAGE AT ALL. com.dsx.ui.Main --list-pages builds the shell without showing a
-  # window and prints "page <id>" per registered page. A page an edition does not carry is not in the list at all, so a
-  # short list means "this edition does not carry it", which is a fact, not a failure.
-  $java = Join-Path $script:appDir 'runtime\bin\java.exe'
-  $jar = Join-Path $script:appDir 'lib\ryxo.jar'
+  # THE BUILD'S OWN LIST, IN NO LANGUAGE AT ALL. It is asked for through the launcher a person runs - Ryxo.cmd
+  # --list-pages - because the launcher knows its own classpath and a hand-built java command does not: the jlink
+  # runtime carries no JavaFX module, so -cp lib\ryxo.jar cannot initialise the shell. If the launcher path answers
+  # nothing, the java command is tried once with lib\* and whatever it says is printed, including the stderr line.
   $ids = @()
-  if (-not (Test-Path $java)) { Beat '  the installed app carries no runtime\bin\java.exe, so its page list cannot be read'; return $ids }
   $out = Join-Path $OutDir 'a11y-page-ids.txt'
   $err = Join-Path $OutDir 'a11y-page-ids-err.txt'
-  try {
-    $p = Start-Process -FilePath $java -ArgumentList ('-cp "' + $jar + '" com.dsx.ui.Main --list-pages') -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -WindowStyle Hidden -Wait
-    $ids = @(Get-Content $out -ErrorAction SilentlyContinue | Where-Object { $_ -match '^page\s' } | ForEach-Object { ($_ -replace '^page\s+', '').Trim() } | Where-Object { $_ -ne '' })
-    Beat ('  the page-list flag exited ' + $p.ExitCode + ' and answered ' + $ids.Count + ' page id(s): ' + ($ids -join ', '))
-  } catch { Beat ('  the page-list flag threw: ' + $_.Exception.Message) }
+  $cmd = Join-Path $script:appDir 'Ryxo.cmd'
+  if (Test-Path $cmd) {
+    try {
+      $p = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c ""' + $cmd + '" --list-pages"') -WorkingDirectory $script:appDir -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -WindowStyle Hidden -Wait
+      $ids = @(Get-Content $out -ErrorAction SilentlyContinue | Where-Object { $_ -match '^page\s' } | ForEach-Object { ($_ -replace '^page\s+', '').Trim() } | Where-Object { $_ -ne '' })
+      Beat ('  Ryxo.cmd --list-pages exited ' + $p.ExitCode + ' and answered ' + $ids.Count + ' page id(s): ' + ($ids -join ', '))
+    } catch { Beat ('  Ryxo.cmd --list-pages threw: ' + $_.Exception.Message) }
+  } else { Beat ('  the installed app carries no Ryxo.cmd at ' + $script:appDir) }
   if ($ids.Count -eq 0) {
-    foreach ($l in @(Get-Content $err -ErrorAction SilentlyContinue | Select-Object -First 3)) { Beat ('  page-list err: ' + $l) }
+    $java = Join-Path $script:appDir 'runtime\bin\java.exe'
+    $libs = Join-Path $script:appDir 'lib'
+    if (Test-Path $java) {
+      $out2 = Join-Path $OutDir 'a11y-page-ids-java.txt'
+      $err2 = Join-Path $OutDir 'a11y-page-ids-java-err.txt'
+      try {
+        $q = Start-Process -FilePath $java -ArgumentList ('-cp "' + $libs + '\*" com.dsx.ui.Main --list-pages') -RedirectStandardOutput $out2 -RedirectStandardError $err2 -PassThru -WindowStyle Hidden -Wait
+        $ids = @(Get-Content $out2 -ErrorAction SilentlyContinue | Where-Object { $_ -match '^page\s' } | ForEach-Object { ($_ -replace '^page\s+', '').Trim() } | Where-Object { $_ -ne '' })
+        Beat ('  java -cp lib\* com.dsx.ui.Main --list-pages exited ' + $q.ExitCode + ' and answered ' + $ids.Count + ' page id(s)')
+      } catch { Beat ('  the java fallback threw: ' + $_.Exception.Message) }
+      foreach ($l in @(Get-Content $err2 -ErrorAction SilentlyContinue | Select-Object -First 3)) { Beat ('  java fallback err: ' + $l) }
+    }
   }
+  foreach ($l in @(Get-Content $err -ErrorAction SilentlyContinue | Select-Object -First 3)) { Beat ('  page-list err: ' + $l) }
   return $ids
 }
 Beat ('A0: installing ' + $Edition)
