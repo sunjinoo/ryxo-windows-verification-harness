@@ -85,4 +85,15 @@ Say ('option 3: everything it printed, ' + $chkLines.Count + ' line(s):')
 foreach ($l in $chkLines) { Say ('  option3: ' + $l) }
 foreach ($l in @(Get-Content $chkErr -ErrorAction SilentlyContinue | Select-Object -First 5)) { Say ('  option3 err: ' + $l) }
 if (-not $chkDone) { try { $q.Kill() } catch { } }
+# THE INSTALLER'S OWN LOG. Its diagnostics - the tool's exit code, the byte size of the file the menu reads, the
+# findstr match counts - are written there and nowhere else the harness can see. Copied out, or said to be absent.
+$setupLog = Join-Path $env:TEMP 'ryxo-setup.log'
+if (Test-Path $setupLog) {
+  $dest = Join-Path $OutDir 'menu-console-setup-log.txt'
+  Copy-Item $setupLog $dest -Force
+  Say ('the installer''s own log, copied out (' + (Get-Item $dest).Length + ' bytes), last 60 lines:')
+  foreach ($l in @(Get-Content $dest -ErrorAction SilentlyContinue | Select-Object -Last 60)) { Say ('  setup-log: ' + $l) }
+} else {
+  Say ('no installer log was written to ' + $setupLog + ' - that absence is itself an answer')
+}
 Say 'done'
