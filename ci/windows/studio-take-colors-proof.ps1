@@ -143,6 +143,7 @@ function Crop-Shot([string]$tag, [int]$x, [int]$y, [int]$w, [int]$h) {
   } catch { Beat ('  the crop could not be taken: ' + $_.Exception.Message) }
 }
 function Empty-Name-Census([string]$tag) {
+  Settings-Language | Out-Null
   # a control a screen reader can reach but cannot name is worse than one that names itself in the wrong language
   $els = @(Get-Els)
   $kinds = @('Button', 'ComboBox', 'Edit', 'CheckBox', 'RadioButton', 'TabItem', 'ListItem', 'Slider', 'MenuItem', 'Hyperlink')

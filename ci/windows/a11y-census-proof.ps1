@@ -82,7 +82,16 @@ function Get-Els {
   }
   return $out
 }
+function Lang-Now {
+  # every read that depends on the interface language says which language it was taken in, at that moment
+  $sf = Join-Path $script:appData ('settings-' + $Edition + '.json')
+  $l = ''
+  if (Test-Path $sf) { try { $l = [string]((Get-Content $sf -Raw | ConvertFrom-Json).ui.language) } catch { } }
+  Beat ('  at this moment the settings file says ui.language = [' + $l + ']')
+  return $l
+}
 function Census([string]$page) {
+  Lang-Now | Out-Null
   $els = @(Get-Els)
   $kinds = @('Button', 'ComboBox', 'Edit', 'CheckBox', 'RadioButton', 'Slider', 'TabItem', 'ListItem', 'MenuItem', 'Hyperlink', 'Table', 'TreeItem')
   Beat ('  ' + $page + ': interactive controls by kind, total and how many have no accessible name:')
