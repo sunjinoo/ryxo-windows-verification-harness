@@ -292,6 +292,14 @@ if ($pageIds.Count -gt 0) {
   # WIDEN THE COVERAGE. The four pages above are the ones with translated labels; the rest are reached by their
   # position on the rail, which is the build's own registration order. Each attempt prints the heading it landed on, so
   # a page that did not open says so and a page that opened onto the wrong tree is visible rather than absorbed.
+  # THE RAIL'S OWN ORDER, PRINTED WITH INDICES, before any walk. The rail's vertical order is not the registration
+  # order the page-list flag returns - section headers and pinned items shift it - so a walk that labels a measurement
+  # with the id at the same index labels it wrongly. Printing the rail makes the offset visible, and each walked page
+  # is then named by the HEADING it landed on, with the id as a guess beside it.
+  $railEls = @(Get-Els | Where-Object { $_.X -lt 260 -and $_.Y -gt 60 -and $_.W -gt 20 -and $_.W -lt 400 -and $_.H -ge 18 -and $_.H -le 60 -and $_.Name -and $_.Name.Trim() -ne '' } | Sort-Object Y)
+  Beat ('  the rail in its own order, ' + $railEls.Count + ' item(s):')
+  $ri = 0
+  foreach ($e in $railEls) { Beat ('    rail[' + $ri + ']: [' + $e.Name.Trim() + '] at y=' + $e.Y); $ri++ }
   $rest = @($pageIds | Where-Object { $measured -notcontains $_ })
   Beat ('  widening: ' + $rest.Count + ' more page(s) to try by rail position')
   $prevHeading = ''
@@ -310,9 +318,11 @@ if ($pageIds.Count -gt 0) {
     $after = Read-Heading
     if (-not $clicked) { Beat ('  ' + $id + ' was not reached: no rail item at position ' + $pos + ' (the rail exposed fewer items than the build registers)'); continue }
     if ($after -eq $before -and $before -ne '(no heading found)') { Beat ('  ' + $id + ' was not reached: clicking [' + $clicked + '] left the heading at [' + $after + '], so this position does not open a page of its own'); continue }
+    # named by the heading it landed on, with the id as the guess beside it - a count belongs to the page that was on
+    # screen, not to the id whose index happened to match
     $measured += $id
     $script:pageTotals[$id] = @(Get-Els | Where-Object { $_.Type -match '(?i)button|combobox|edit|checkbox|slider|menuitem' }).Count
-    Census ($id + ' (opened by rail position ' + $pos + ', item [' + $clicked + '])')
+    Census ('[' + $after + '] (rail position ' + $pos + ', item [' + $clicked + '], id guessed ' + $id + ')')
     Shot $id
     $prevHeading = $after
   }
