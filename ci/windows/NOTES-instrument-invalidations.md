@@ -223,3 +223,14 @@ reached every rail item on 121: coverage line "the build answers 25 page(s); thi
 (ControlType.Edit, automation id JavaFX10110, 626,387 341x55). Theme Studio 84/0, AI Assistant 38/0, Launcher 384/0.
 The heading rule reads the biggest text in the content area, which is why Dashboard reads [Under pressure] - that is the
 reader's choice, not the page's title (the title bar says "System dashboard").
+
+## A zero unnamed count cannot see a misnamed field (2026-12-16)
+
+On 121 the Mod Forge form had five fields announcing the wrong caption and one silent, and the census counted only the
+silent one. On 122 all six announce their own caption (ID, NAME, VERSION, AUTHOR, DESCRIPTION, ACCENT). The check that
+catches the other five is rail-nav-map-proof's "MOD FORGE FORM" block: every edit control printed with the name it
+announces against the caption that sits above it.
+
+Its second reading, "text to its left on its row", is unreliable on this layout - it caught [Files], [Screens], [my.accent],
+[1.0.0], [SYSTEM], [Integration Manager], i.e. the neighbouring field's value and text from pages that are not on screen.
+Do not use it as evidence; the caption-above reading is the one that matches.
