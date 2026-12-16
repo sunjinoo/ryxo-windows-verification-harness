@@ -51,12 +51,24 @@ $script:appData = Join-Path $env:APPDATA 'Ryxo'
 $script:win = $null
 
 function App-Window {
+  # the first window whose title starts with Ryxo was "RYXO Desktop Dock" on the French and Chinese starts, and
+  # both languages were measured on a dock instead of the interface. Every candidate is printed, and the largest
+  # window wins, because the interface is the big one.
   $root = [System.Windows.Automation.AutomationElement]::RootElement
+  $cands = @()
   foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
     $n = ''; try { $n = $w.Current.Name } catch { }
-    if ($n -match '(?i)^ryxo') { return $w }
+    if ($n -notmatch '(?i)ryxo') { continue }
+    $r = $null; try { $r = $w.Current.BoundingRectangle } catch { }
+    $area = 0
+    if ($r) { $area = (SafeInt $r.Width) * (SafeInt $r.Height) }
+    $cands += [pscustomobject]@{ Win = $w; Title = $n; Area = $area; W = 0; H = 0 }
   }
-  return $null
+  foreach ($c in $cands) { Beat ('  a Ryxo window is up: [' + $c.Title + '] area ' + $c.Area) }
+  if ($cands.Count -eq 0) { return $null }
+  $best = @($cands | Sort-Object Area -Descending)[0]
+  Beat ('  the window chosen to measure: [' + $best.Title + '] area ' + $best.Area)
+  return $best.Win
 }
 
 function Get-Els {
