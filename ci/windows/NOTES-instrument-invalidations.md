@@ -62,3 +62,16 @@ Two consequences for anyone reading this later:
 The installer wraps its lines in colour codes, so a captured line never equals its expected text until the escapes are
 stripped: `(([string]$l) -replace "\`e\[[0-9;]*[A-Za-z]", '').Trim()`. A comparison that fails on every line at once
 ("matched 0 of 7") is almost always the encoding, not the content.
+
+## The language dropdown's "N entries" line is a tree walk, not the list
+
+lang-switch-proof.ps1 reported "the dropdown offers 18 entries" on 114 and listed each language twice with live monitor
+text in between ("92%  (4 cores)", "1.4 KB/s ... 1.2 KB/s"). The photograph taken with the list open
+(lang-infinity-2b-dropdown-open.png, run 49825850440) shows seven entries, one line each:
+
+  العربية / English / Español / Français / Deutsch / Português (Brasil) / 简体中文
+
+So the app's list is correct and the enumeration over-reads: a tree walk from the dropdown picks up neighbouring list
+items. Read that line as "the tree exposes N strings near the dropdown" until the reader is narrowed to the popup's own
+bounds or the ComboBox's item list. The same rule as everywhere else today: when a count looks wrong, photograph the
+thing before believing the count.
