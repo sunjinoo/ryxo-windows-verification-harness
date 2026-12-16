@@ -94,8 +94,18 @@ function Lang-Now {
   Beat ('  at this moment the settings file says ui.language = [' + $l + ']')
   return $l
 }
+function Read-Heading {
+  # THE PAGE'S OWN HEADING, printed before its counts. Two pages measuring identically is then a visible fact - either
+  # the heading says the same thing twice or the same page was measured twice - rather than two identical pairs of
+  # numbers a reader has to interpret.
+  $els = @(Get-Els)
+  $cands = @($els | Where-Object { $_.Type -match '(?i)text' -and $_.Name -and $_.Name.Trim() -ne '' -and $_.Y -lt 260 -and $_.X -gt 200 } | Sort-Object Y)
+  if ($cands.Count -eq 0) { return '(no heading found)' }
+  return $cands[0].Name.Trim()
+}
 function Census([string]$page) {
   Lang-Now | Out-Null
+  Beat ('  HEADING of the page being counted: [' + (Read-Heading) + ']')
   $els = @(Get-Els)
   $kinds = @('Button', 'ComboBox', 'Edit', 'CheckBox', 'RadioButton', 'Slider', 'TabItem', 'ListItem', 'MenuItem', 'Hyperlink', 'Table', 'TreeItem')
   Beat ('  ' + $page + ': interactive controls by kind, total and how many have no accessible name:')
@@ -248,6 +258,27 @@ foreach ($pg in $pages) {
   $measured += $pg.Id
   Census ($pg.Name + ' (opened by [' + $used + '])')
   Shot $pg.Name
+}
+if ($pageIds.Count -gt 0) {
+  # WIDEN THE COVERAGE. The four pages above are the ones with translated labels; the rest are reached by their
+  # position on the rail, which is the build's own registration order. Each attempt prints the heading it landed on, so
+  # a page that did not open says so and a page that opened onto the wrong tree is visible rather than absorbed.
+  $rest = @($pageIds | Where-Object { $measured -notcontains $_ })
+  Beat ('  widening: ' + $rest.Count + ' more page(s) to try by rail position')
+  $prevHeading = ''
+  foreach ($id in $rest) {
+    $pos = [array]::IndexOf($pageIds, $id)
+    Beat ('A3: ' + $id + ' at rail position ' + $pos)
+    $before = Read-Heading
+    $clicked = Open-Page-By-Position $pos $id
+    $after = Read-Heading
+    if (-not $clicked) { Beat ('  ' + $id + ' was not reached: no rail item at position ' + $pos + ' (the rail exposed fewer items than the build registers)'); continue }
+    if ($after -eq $before -and $before -ne '(no heading found)') { Beat ('  ' + $id + ' was not reached: clicking [' + $clicked + '] left the heading at [' + $after + '], so this position does not open a page of its own'); continue }
+    $measured += $id
+    Census ($id + ' (opened by rail position ' + $pos + ', item [' + $clicked + '])')
+    Shot $id
+    $prevHeading = $after
+  }
 }
 if ($pageIds.Count -gt 0) {
   $unreached = @($pageIds | Where-Object { $measured -notcontains $_ })
