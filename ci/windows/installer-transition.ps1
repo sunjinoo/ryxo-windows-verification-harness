@@ -578,24 +578,23 @@ $Rec = Join-Path $OutDir ('record-transition-' + $Transition + '.txt')
 $Verdicts = @()
 $deadline = (Get-Date).AddMinutes($BudgetMinutes)
 
-function P([string]$m) {
+function Say([string]$m) {
   $line = '[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m
   Add-Content -Path $Hb -Value $line
   Write-Host $line
 }
-function R([string]$m) { Add-Content -Path $Rec -Value $m }
 function Out-Of-Budget([string]$where) {
   if ((Get-Date) -gt $deadline) {
-    P ('BUDGET EXHAUSTED at ' + $where + ': ' + $BudgetMinutes + ' minutes for this transition are gone')
-    R ('BUDGET EXHAUSTED at ' + $where)
+    Say ('BUDGET EXHAUSTED at ' + $where + ': ' + $BudgetMinutes + ' minutes for this transition are gone')
+    Rec ('BUDGET EXHAUSTED at ' + $where)
     return $true
   }
   return $false
 }
 function Verdict([string]$name, [bool]$ok, [string]$evidence) {
   $v = $(if ($ok) { 'PASS' } else { 'FAIL' })
-  P ('  ' + $v + ' ' + $name + ': ' + $evidence)
-  R ($v + ' ' + $name + ': ' + $evidence)
+  Say ('  ' + $v + ' ' + $name + ': ' + $evidence)
+  Rec ($v + ' ' + $name + ': ' + $evidence)
   $script:Verdicts += ($name + '=' + $v)
 }
 function Flat([string]$t) { return ($t -replace "`r?`n", ' / ') }
@@ -611,18 +610,18 @@ function Run-Bounded([string]$exe, [string]$argline, [string]$workdir, [int]$tim
   $done = $p.WaitForExit($timeoutSec * 1000)
   $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
   if (-not $done) {
-    P ('  ' + $what + ' DID NOT FINISH within ' + $timeoutSec + ' s; killing pid ' + $p.Id)
-    R ($what + ' timeout after ' + $timeoutSec + ' s')
+    Say ('  ' + $what + ' DID NOT FINISH within ' + $timeoutSec + ' s; killing pid ' + $p.Id)
+    Rec ($what + ' timeout after ' + $timeoutSec + ' s')
     try { $p.Kill() } catch { }
     return [pscustomobject]@{ Code = -1; Seconds = $secs; TimedOut = $true }
   }
-  P ('  ' + $what + ' exit ' + $p.ExitCode + ' in ' + $secs + ' s')
-  R ($what + ' exit ' + $p.ExitCode + ' seconds ' + $secs)
+  Say ('  ' + $what + ' exit ' + $p.ExitCode + ' in ' + $secs + ' s')
+  Rec ($what + ' exit ' + $p.ExitCode + ' seconds ' + $secs)
   return [pscustomobject]@{ Code = $p.ExitCode; Seconds = $secs; TimedOut = $false }
 }
 function Kill-App {
   foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(java|llama|Ryxo|ryxo)' })) {
-    try { $pp.Kill(); P ('  closed ' + $pp.ProcessName + ' pid ' + $pp.Id) } catch { }
+    try { $pp.Kill(); Say ('  closed ' + $pp.ProcessName + ' pid ' + $pp.Id) } catch { }
   }
   Start-Sleep -Seconds 3
 }
@@ -681,8 +680,8 @@ function Settings-File([string]$edition) {
     if ($c.Count -gt 0) {
       $pref = @($c | Where-Object { $_.Name -match ('(?i)' + $edition) })
       $script:settingsFound = $(if ($pref.Count -gt 0) { $pref[0].FullName } else { $c[0].FullName })
-      P ('  the settings file this app writes: ' + $script:settingsFound)
-      R ('settings file found: ' + $script:settingsFound)
+      Say ('  the settings file this app writes: ' + $script:settingsFound)
+      Rec ('settings file found: ' + $script:settingsFound)
     }
   }
   if ($script:settingsFound) { return $script:settingsFound }
@@ -695,7 +694,7 @@ function Settings-Keys([string]$path) {
   return @($j.PSObject.Properties | ForEach-Object { $_.Name + '=' + ($_.Value | ConvertTo-Json -Compress -Depth 4) })
 }
 function State([string]$label) {
-  P ('STATE ' + $label + ': reading edition, file count, uninstall entry, Run entry, shortcut, settings')
+  Say ('STATE ' + $label + ': reading edition, file count, uninstall entry, Run entry, shortcut, settings')
   $u = @(Uninstall-Key)
   $r = @(Run-Value)
   $s = @(Shortcut-List)
@@ -704,23 +703,23 @@ function State([string]$label) {
   $ed = ''
   $edFile = Join-Path $localData 'installed-edition.txt'
   if (Test-Path $edFile) { $ed = ((@(Get-Content $edFile -ErrorAction SilentlyContinue)) -join ' ') }
-  P ('STATE ' + $label + ': installed-edition.txt [' + $ed + '], ' + $cnt + ' file(s) under ' + $localData + ', ' + $u.Count + ' uninstall entry, ' + $r.Count + ' Run entr(ies), ' + $s.Count + ' shortcut(s)')
-  foreach ($x in $u) { P ('    uninstall: ' + $x.Name + ' | version ' + $x.Version + ' | location ' + $x.Location); R ('state ' + $label + ' uninstall: ' + $x.Name + ' | ' + $x.Version + ' | ' + $x.Location) }
-  foreach ($x in $r) { P ('    run: ' + $x); R ('state ' + $label + ' run: ' + $x) }
-  foreach ($x in $s) { P ('    shortcut: ' + $x.Path + ' -> ' + $x.Target); R ('state ' + $label + ' shortcut: ' + $x.Path + ' -> ' + $x.Target) }
+  Say ('STATE ' + $label + ': installed-edition.txt [' + $ed + '], ' + $cnt + ' file(s) under ' + $localData + ', ' + $u.Count + ' uninstall entry, ' + $r.Count + ' Run entr(ies), ' + $s.Count + ' shortcut(s)')
+  foreach ($x in $u) { Say ('    uninstall: ' + $x.Name + ' | version ' + $x.Version + ' | location ' + $x.Location); R ('state ' + $label + ' uninstall: ' + $x.Name + ' | ' + $x.Version + ' | ' + $x.Location) }
+  foreach ($x in $r) { Say ('    run: ' + $x); R ('state ' + $label + ' run: ' + $x) }
+  foreach ($x in $s) { Say ('    shortcut: ' + $x.Path + ' -> ' + $x.Target); R ('state ' + $label + ' shortcut: ' + $x.Path + ' -> ' + $x.Target) }
   $cand = @(Discover-Settings)
-  P ('    settings files found under APPDATA and the install folder: ' + $cand.Count)
-  foreach ($c in $cand) { P ('      ' + $c.FullName + ' ' + $c.Length + ' bytes'); R ('state ' + $label + ' settings file: ' + $c.FullName + ' ' + $c.Length) }
+  Say ('    settings files found under APPDATA and the install folder: ' + $cand.Count)
+  foreach ($c in $cand) { Say ('      ' + $c.FullName + ' ' + $c.Length + ' bytes'); R ('state ' + $label + ' settings file: ' + $c.FullName + ' ' + $c.Length) }
   foreach ($ed2 in @('infinity','lite','max')) {
     $sf = Settings-File $ed2
     if (Test-Path $sf) {
       $h = (Get-FileHash $sf -Algorithm SHA256).Hash.ToLower()
       $k = @(Settings-Keys $sf)
-      P ('    ' + (Split-Path $sf -Leaf) + ' sha256 ' + $h.Substring(0,16) + ', ' + $k.Count + ' key(s)')
-      R ('state ' + $label + ' settings ' + $ed2 + ': sha ' + $h + ' keys ' + $k.Count + ' :: ' + ($k -join ' ; '))
+      Say ('    ' + (Split-Path $sf -Leaf) + ' sha256 ' + $h.Substring(0,16) + ', ' + $k.Count + ' key(s)')
+      Rec ('state ' + $label + ' settings ' + $ed2 + ': sha ' + $h + ' keys ' + $k.Count + ' :: ' + ($k -join ' ; '))
     }
   }
-  R ('state ' + $label + ' edition ' + $ed + ' files ' + $cnt + ' uninstall ' + $u.Count + ' run ' + $r.Count + ' shortcuts ' + $s.Count)
+  Rec ('state ' + $label + ' edition ' + $ed + ' files ' + $cnt + ' uninstall ' + $u.Count + ' run ' + $r.Count + ' shortcuts ' + $s.Count)
   return [pscustomobject]@{ Edition = $ed; Files = $cnt; Uninstall = $u; Run = $r; Shortcuts = $s }
 }
 function Clean-Machine {
@@ -743,43 +742,43 @@ function Clean-Machine {
   foreach ($s in @(Shortcut-List)) { try { Remove-Item $s.Path -Force -ErrorAction SilentlyContinue } catch { } }
   Start-Sleep -Seconds 2
   $after = State 'reset'
-  P ('reset done: edition [' + $after.Edition + '], files ' + $after.Files + ', uninstall ' + $after.Uninstall.Count + ', run ' + $after.Run.Count + ', shortcuts ' + $after.Shortcuts.Count)
+  Say ('reset done: edition [' + $after.Edition + '], files ' + $after.Files + ', uninstall ' + $after.Uninstall.Count + ', run ' + $after.Run.Count + ', shortcuts ' + $after.Shortcuts.Count)
 }
 function Get-Package([string]$url, [string]$sha, [string]$name) {
   $zip = Join-Path $env:RUNNER_TEMP ($name + '.zip')
   $t0 = Get-Date
   Get-PkgToken $url $sha $zip | Out-Null
-  P ('unpack ' + $name + ': downloaded in ' + [math]::Round(((Get-Date) - $t0).TotalSeconds,1) + ' s')
+  Say ('unpack ' + $name + ': downloaded in ' + [math]::Round(((Get-Date) - $t0).TotalSeconds,1) + ' s')
   $root = Join-Path $env:RUNNER_TEMP ($name + '-root')
   if (Test-Path $root) { Remove-Item $root -Recurse -Force }
   $t1 = Get-Date
   [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $root)
-  P ('unpack ' + $name + ': extracted in ' + [math]::Round(((Get-Date) - $t1).TotalSeconds,1) + ' s')
+  Say ('unpack ' + $name + ': extracted in ' + [math]::Round(((Get-Date) - $t1).TotalSeconds,1) + ' s')
   $setup = @(Get-ChildItem $root -Recurse -File -Filter 'Setup.cmd' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '(?i)packaging.windows' } | Select-Object -First 1)
   if ($setup.Count -eq 0) { $setup = @(Get-ChildItem $root -Recurse -File -Filter 'Setup.cmd' -ErrorAction SilentlyContinue | Select-Object -First 1) }
-  if ($setup.Count -eq 0) { P ('HARNESS FAULT: no Setup.cmd in the ' + $name + ' package'); R ('HARNESS FAULT: no Setup.cmd in ' + $name); return $null }
-  P ('package ' + $name + ': ' + $setup[0].FullName)
-  R ('package ' + $name + ': ' + $url + ' sha256 ' + $sha + ' setup ' + $setup[0].FullName)
+  if ($setup.Count -eq 0) { Say ('HARNESS FAULT: no Setup.cmd in the ' + $name + ' package'); R ('HARNESS FAULT: no Setup.cmd in ' + $name); return $null }
+  Say ('package ' + $name + ': ' + $setup[0].FullName)
+  Rec ('package ' + $name + ': ' + $url + ' sha256 ' + $sha + ' setup ' + $setup[0].FullName)
   # which build this actually is: without this line a green run proves that some build installed
   $bt = @(Get-ChildItem $root -Recurse -File -Filter 'BUILD.txt' -ErrorAction SilentlyContinue | Select-Object -First 1)
   $btText = ''
   if ($bt.Count -gt 0) { $btText = ((@(Get-Content $bt[0].FullName -ErrorAction SilentlyContinue)) -join ' / ') }
   $commit = 'unknown'
   if ($btText -match '([0-9a-fA-F]{7,40})') { $commit = $Matches[1] }
-  P ('BUILD ' + $commit + ' ' + (Split-Path $zip -Leaf) + ' ' + $sha)
-  if ($btText) { P ('  BUILD.txt: ' + $btText.Substring(0, [Math]::Min(300, $btText.Length))) }
-  R ('BUILD ' + $commit + ' ' + (Split-Path $zip -Leaf) + ' ' + $sha + ' :: ' + $btText)
+  Say ('BUILD ' + $commit + ' ' + (Split-Path $zip -Leaf) + ' ' + $sha)
+  if ($btText) { Say ('  BUILD.txt: ' + $btText.Substring(0, [Math]::Min(300, $btText.Length))) }
+  Rec ('BUILD ' + $commit + ' ' + (Split-Path $zip -Leaf) + ' ' + $sha + ' :: ' + $btText)
   return $setup[0]
 }
 function Install-Edition($setup, [string]$edition) {
   if (Test-Path $setupLog) { Remove-Item $setupLog -Force -ErrorAction SilentlyContinue }
-  P ('install ' + $edition + ': starting ' + $setup.FullName)
+  Say ('install ' + $edition + ': starting ' + $setup.FullName)
   $res = Run-Bounded 'cmd.exe' ('/c "' + $setup.FullName + '" /install ' + $edition + ' /quiet') $setup.DirectoryName 1200 ('Setup.cmd /install ' + $edition + ' /quiet')
   if (Test-Path $setupLog) {
     $lines = @(Get-Content $setupLog -ErrorAction SilentlyContinue)
-    P ('install ' + $edition + ': %TEMP%\ryxo-setup.log has ' + $lines.Count + ' lines')
-    foreach ($l in @($lines | Where-Object { $_ -match '(?i)promot|copy|remove|edition|version|error|fail' } | Select-Object -First 40)) { P ('    setup: ' + $l); R ('setup log: ' + $l) }
-  } else { P ('install ' + $edition + ': no %TEMP%\ryxo-setup.log'); R 'setup log: missing' }
+    Say ('install ' + $edition + ': %TEMP%\ryxo-setup.log has ' + $lines.Count + ' lines')
+    foreach ($l in @($lines | Where-Object { $_ -match '(?i)promot|copy|remove|edition|version|error|fail' } | Select-Object -First 40)) { Say ('    setup: ' + $l); R ('setup log: ' + $l) }
+  } else { Say ('install ' + $edition + ': no %TEMP%\ryxo-setup.log'); R 'setup log: missing' }
   return $res
 }
 function Launch-App {
@@ -787,9 +786,9 @@ function Launch-App {
   $all = @(Get-ChildItem $localData -Recurse -File -Filter '*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '(?i)\\(engine|runtime|jre|jdk|bin\\runtime)\\' -and $_.Name -notmatch '(?i)^(llama|java|javaw|ffmpeg|whisper)' })
   $exe = @($all | Where-Object { $_.Name -match '(?i)^ryxo' } | Sort-Object { $_.FullName.Length } | Select-Object -First 1)
   if ($exe.Count -eq 0) { $exe = @($all | Sort-Object { $_.FullName.Length } | Select-Object -First 1) }
-  if ($exe.Count -gt 0) { P ('  the executable chosen to launch: ' + $exe[0].FullName) }
+  if ($exe.Count -gt 0) { Say ('  the executable chosen to launch: ' + $exe[0].FullName) }
   if ($exe.Count -eq 0) { P '  no exe in the install folder'; return $null }
-  P ('  launching ' + $exe[0].FullName)
+  Say ('  launching ' + $exe[0].FullName)
   Start-Process -FilePath $exe[0].FullName -WorkingDirectory $exe[0].DirectoryName | Out-Null
   $w = $null; $t = 0
   while ($t -lt 180 -and -not $w) {
@@ -797,7 +796,7 @@ function Launch-App {
     Start-Sleep -Seconds 5; $t += 5
     foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '(?i)ryxo' })) {
       $x = App-Win $pp.Id '(?i)ryxo'
-      if ($x) { $w = $x; P ('window appeared after ' + $t + ' s: [' + $x.Current.Name + ']'); break }
+      if ($x) { $w = $x; Say ('window appeared after ' + $t + ' s: [' + $x.Current.Name + ']'); break }
     }
   }
   if (-not $w) { P '  no window within 180 s'; return $null }
@@ -811,8 +810,8 @@ function About-Text($win) {
   Press $win (Find-Like $win '(?i)^about$' 'Button|MenuButton|RadioButton|ListItem') 'rail About' | Out-Null
   Start-Sleep -Seconds 3
   $t = Flat ((@(Page-Text $win | Select-Object -Unique)) -join ' || ')
-  P ('  About page: ' + $t.Substring(0, [Math]::Min(400, $t.Length)))
-  R ('about: ' + $t)
+  Say ('  About page: ' + $t.Substring(0, [Math]::Min(400, $t.Length)))
+  Rec ('about: ' + $t)
   return $t
 }
 function Leftovers([string]$payloadRoot, [string]$installRoot) {
@@ -844,23 +843,23 @@ function Settings-Diff([string]$before, [string]$after) {
     $n = ($k -split '=')[0]
     if ($ka -contains $k) { $kept++ } elseif (@($ka | Where-Object { ($_ -split '=')[0] -eq $n }).Count -gt 0) { $changed += $n } else { $vanished += $n }
   }
-  P ('  settings: ' + $kb.Count + ' key(s) before, ' + $kept + ' identical, changed [' + ($changed -join ', ') + '], vanished [' + ($vanished -join ', ') + ']')
-  R ('settings kept ' + $kept + ' of ' + $kb.Count + ' changed ' + ($changed -join ',') + ' vanished ' + ($vanished -join ','))
+  Say ('  settings: ' + $kb.Count + ' key(s) before, ' + $kept + ' identical, changed [' + ($changed -join ', ') + '], vanished [' + ($vanished -join ', ') + ']')
+  Rec ('settings kept ' + $kept + ' of ' + $kb.Count + ' changed ' + ($changed -join ',') + ' vanished ' + ($vanished -join ','))
   return [pscustomobject]@{ Before = $kb.Count; Kept = $kept; Changed = $changed; Vanished = $vanished }
 }
 
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-P ('T' + $Transition + ': start, budget ' + $BudgetMinutes + ' minutes, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
+Say ('T' + $Transition + ': start, budget ' + $BudgetMinutes + ' minutes, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
 $kv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
-P ('  ' + $kv.ProductName + ' build ' + $kv.CurrentBuild + '.' + $kv.UBR + ', screen ' + [DS]::Screen() + ', session ' + (Get-Process -Id $PID).SessionId)
-R ('transition ' + $Transition + ' start')
+Say ('  ' + $kv.ProductName + ' build ' + $kv.CurrentBuild + '.' + $kv.UBR + ', screen ' + [DS]::Screen() + ', session ' + (Get-Process -Id $PID).SessionId)
+Rec ('transition ' + $Transition + ' start')
 
 $setupNew = $null; $setupOld = $null; $setupLite = $null
 $newPayload = ''; $oldPayload = ''; $litePayload = ''
-if ($Transition -in @(1,2,3,4,5)) { $setupNew = Get-Package $NewUrl $NewSha 'desk-new'; if ($setupNew) { $newPayload = Payload-Dir (Split-Path (Split-Path $setupNew.FullName -Parent) -Parent); P ('payload new: ' + $newPayload + ' (' + (@(Get-ChildItem $newPayload -Recurse -File).Count) + ' files)') } }
-if ($Transition -eq 2) { $setupOld = Get-Package $OldUrl $OldSha 'desk-old'; if ($setupOld) { $oldPayload = Payload-Dir (Split-Path (Split-Path $setupOld.FullName -Parent) -Parent); P ('payload old: ' + $oldPayload + ' (' + (@(Get-ChildItem $oldPayload -Recurse -File).Count) + ' files)') } }
-if ($Transition -in @(3,4,5)) { $setupLite = Get-Package $LiteUrl $LiteSha 'desk-lite'; if ($setupLite) { $litePayload = Payload-Dir (Split-Path (Split-Path $setupLite.FullName -Parent) -Parent); P ('payload lite: ' + $litePayload + ' (' + (@(Get-ChildItem $litePayload -Recurse -File).Count) + ' files)') } }
+if ($Transition -in @(1,2,3,4,5)) { $setupNew = Get-Package $NewUrl $NewSha 'desk-new'; if ($setupNew) { $newPayload = Payload-Dir (Split-Path (Split-Path $setupNew.FullName -Parent) -Parent); Say ('payload new: ' + $newPayload + ' (' + (@(Get-ChildItem $newPayload -Recurse -File).Count) + ' files)') } }
+if ($Transition -eq 2) { $setupOld = Get-Package $OldUrl $OldSha 'desk-old'; if ($setupOld) { $oldPayload = Payload-Dir (Split-Path (Split-Path $setupOld.FullName -Parent) -Parent); Say ('payload old: ' + $oldPayload + ' (' + (@(Get-ChildItem $oldPayload -Recurse -File).Count) + ' files)') } }
+if ($Transition -in @(3,4,5)) { $setupLite = Get-Package $LiteUrl $LiteSha 'desk-lite'; if ($setupLite) { $litePayload = Payload-Dir (Split-Path (Split-Path $setupLite.FullName -Parent) -Parent); Say ('payload lite: ' + $litePayload + ' (' + (@(Get-ChildItem $litePayload -Recurse -File).Count) + ' files)') } }
 if (-not $setupNew) { P 'HARNESS FAULT: the new package did not arrive'; R 'HARNESS FAULT: no new package'; exit 1 }
 
 switch ($Transition) {
@@ -877,9 +876,9 @@ switch ($Transition) {
     $sAfter = State 't1-after'
     $diff = Settings-Diff (Join-Path $OutDir 'settings-t1-before.json') (Settings-File 'infinity')
     $left = @(Leftovers $newPayload $localData)
-    P ('  leftovers against the same package: ' + $left.Count)
-    foreach ($l in @($left | Select-Object -First 20)) { P ('    leftover: ' + $l) }
-    R ('leftovers ' + $left.Count + ' :: ' + (($left | Select-Object -First 40) -join ' | '))
+    Say ('  leftovers against the same package: ' + $left.Count)
+    foreach ($l in @($left | Select-Object -First 20)) { Say ('    leftover: ' + $l) }
+    Rec ('leftovers ' + $left.Count + ' :: ' + (($left | Select-Object -First 40) -join ' | '))
     Verdict 'T1 the upgrade exited zero' ($i2.Code -eq 0 -and -not $i2.TimedOut) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s')
     Verdict 'T1 installed-edition.txt still names infinity' ($sAfter.Edition -match '(?i)infinity') ('[' + $sAfter.Edition + ']')
     Verdict 'T1 every settings key survived with the same value' ($diff.Kept -eq $diff.Before -and $diff.Before -gt 0) ($diff.Kept.ToString() + ' of ' + $diff.Before + '; changed [' + ($diff.Changed -join ', ') + ']; vanished [' + ($diff.Vanished -join ', ') + ']')
@@ -900,9 +899,9 @@ switch ($Transition) {
     $sAfter = State 't2-after'
     $diff = Settings-Diff (Join-Path $OutDir 'settings-t2-before.json') (Settings-File 'infinity')
     $left = @(Leftovers $oldPayload $localData)
-    P ('  leftovers against the older package: ' + $left.Count)
-    foreach ($l in @($left | Select-Object -First 20)) { P ('    leftover: ' + $l) }
-    R ('leftovers ' + $left.Count + ' :: ' + (($left | Select-Object -First 40) -join ' | '))
+    Say ('  leftovers against the older package: ' + $left.Count)
+    foreach ($l in @($left | Select-Object -First 20)) { Say ('    leftover: ' + $l) }
+    Rec ('leftovers ' + $left.Count + ' :: ' + (($left | Select-Object -First 40) -join ' | '))
     Verdict 'T2 the older package installed over the newer one' ($i2.Code -eq 0 -and -not $i2.TimedOut) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s')
     Verdict 'T2 installed-edition.txt after the downgrade' ([bool]$sAfter.Edition) ('[' + $sAfter.Edition + '] before [' + $sBefore.Edition + ']')
     $w2 = Launch-App
@@ -917,13 +916,13 @@ switch ($Transition) {
     $i2 = Install-Edition $setupLite 'lite'
     $sAfter = State 't3-after'
     $left = @(Leftovers $litePayload $localData)
-    P ('  leftovers against the Lite package: ' + $left.Count)
-    foreach ($l in @($left | Select-Object -First 30)) { P ('    leftover: ' + $l) }
-    R ('leftovers ' + $left.Count + ' :: ' + (($left | Select-Object -First 60) -join ' | '))
+    Say ('  leftovers against the Lite package: ' + $left.Count)
+    foreach ($l in @($left | Select-Object -First 30)) { Say ('    leftover: ' + $l) }
+    Rec ('leftovers ' + $left.Count + ' :: ' + (($left | Select-Object -First 60) -join ' | '))
     $mediaDir = Join-Path $localData 'lib'
     $media = @()
     if (Test-Path $mediaDir) { $media = @(Get-ChildItem $mediaDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)javafx-media' }) }
-    P ('  javafx-media in lib: ' + $media.Count + ' (' + (($media | ForEach-Object { $_.Name }) -join ', ') + ')')
+    Say ('  javafx-media in lib: ' + $media.Count + ' (' + (($media | ForEach-Object { $_.Name }) -join ', ') + ')')
     Verdict 'T3 the Lite install exited zero' ($i2.Code -eq 0 -and -not $i2.TimedOut) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s')
     Verdict 'T3 installed-edition.txt names lite' ($sAfter.Edition -match '(?i)lite') ('[' + $sAfter.Edition + ']')
     Verdict 'T3 no Infinity file is left in the install folder' ($left.Count -eq 0) ($left.Count.ToString() + ' file(s); install ' + $sAfter.Files + ', Lite payload ' + (@(Get-ChildItem $litePayload -Recurse -File).Count))
@@ -943,13 +942,13 @@ switch ($Transition) {
     $i2 = Install-Edition $setupNew 'infinity'
     $sAfter = State 't4-after'
     $left = @(Leftovers $newPayload $localData)
-    P ('  leftovers against the Infinity package: ' + $left.Count)
-    foreach ($l in @($left | Select-Object -First 20)) { P ('    leftover: ' + $l) }
-    R ('leftovers ' + $left.Count + ' :: ' + (($left | Select-Object -First 40) -join ' | '))
+    Say ('  leftovers against the Infinity package: ' + $left.Count)
+    foreach ($l in @($left | Select-Object -First 20)) { Say ('    leftover: ' + $l) }
+    Rec ('leftovers ' + $left.Count + ' :: ' + (($left | Select-Object -First 40) -join ' | '))
     $mediaDir = Join-Path $localData 'lib'
     $media = @()
     if (Test-Path $mediaDir) { $media = @(Get-ChildItem $mediaDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)javafx-media' }) }
-    P ('  javafx-media in lib: ' + $media.Count)
+    Say ('  javafx-media in lib: ' + $media.Count)
     Verdict 'T4 the Infinity install exited zero' ($i2.Code -eq 0 -and -not $i2.TimedOut) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s')
     Verdict 'T4 installed-edition.txt names infinity' ($sAfter.Edition -match '(?i)infinity') ('[' + $sAfter.Edition + ']')
     Verdict 'T4 javafx-media is present in lib' ($media.Count -gt 0) ($media.Count.ToString() + ' javafx-media file(s)')
@@ -968,7 +967,7 @@ switch ($Transition) {
     P '  now /uninstall /quiet'
     if (Test-Path $setupLog) { Remove-Item $setupLog -Force -ErrorAction SilentlyContinue }
     $u = Run-Bounded 'cmd.exe' ('/c "' + $setupNew.FullName + '" /uninstall /quiet') $setupNew.DirectoryName 900 'Setup.cmd /uninstall /quiet'
-    if (Test-Path $setupLog) { foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)remov|delet|uninstall' } | Select-Object -First 20)) { P ('    setup: ' + $l); R ('uninstall log: ' + $l) } }
+    if (Test-Path $setupLog) { foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)remov|delet|uninstall' } | Select-Object -First 20)) { Say ('    setup: ' + $l); R ('uninstall log: ' + $l) } }
     Start-Sleep -Seconds 5
     $sAfter = State 't5-after'
     $keysAfter = @(Settings-Keys (Settings-File 'infinity'))
@@ -979,15 +978,15 @@ switch ($Transition) {
     Verdict 'T5 the Run entry is gone' ($sAfter.Run.Count -eq 0) ($sAfter.Run.Count.ToString() + ': ' + ($sAfter.Run -join ' ; '))
     Verdict 'T5 the uninstall entry is gone' ($sAfter.Uninstall.Count -eq 0) ($sAfter.Uninstall.Count.ToString() + ': ' + (($sAfter.Uninstall | ForEach-Object { $_.Name }) -join ' ; '))
   }
-  default { P ('HARNESS FAULT: transition ' + $Transition + ' is not one of 1 to 5'); R ('HARNESS FAULT: bad transition ' + $Transition); exit 1 }
+  default { Say ('HARNESS FAULT: transition ' + $Transition + ' is not one of 1 to 5'); R ('HARNESS FAULT: bad transition ' + $Transition); exit 1 }
 }
 
-R ('verdicts: ' + ($Verdicts -join '; '))
+Rec ('verdicts: ' + ($Verdicts -join '; '))
 # the evidence folder must stay small enough to open: counts and lines, never the install tree or the archives
 $files = @(Get-ChildItem $OutDir -File -ErrorAction SilentlyContinue | Sort-Object Length -Descending)
 $total = 0
 foreach ($f in $files) { $total += $f.Length }
-P ('evidence: ' + $files.Count + ' file(s), ' + [math]::Round($total / 1KB, 1) + ' KB in total')
-foreach ($f in $files) { P ('    ' + $f.Name + ' ' + $f.Length + ' bytes') }
-P ('T' + $Transition + ': done')
+Say ('evidence: ' + $files.Count + ' file(s), ' + [math]::Round($total / 1KB, 1) + ' KB in total')
+foreach ($f in $files) { Say ('    ' + $f.Name + ' ' + $f.Length + ' bytes') }
+Say ('T' + $Transition + ': done')
 foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(java|llama|Ryxo)' })) { try { $pp.Kill() } catch { } }
