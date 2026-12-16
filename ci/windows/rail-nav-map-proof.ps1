@@ -1,0 +1,386 @@
+<#
+The rail map, with every item actually reached.
+
+Earlier walks clicked a rail item at its centre and, from the thirteenth item on, nothing happened. The rail scrolls: an
+item scrolled out of the rail's viewport still reads perfectly by name while its centre sits over the page content or
+outside the window, so the click lands on nothing. So no click here goes down unproven:
+
+  * the item is brought into the rail's viewport with the app's own wheel, with the cursor inside the rail;
+  * after every notch the app's RAILGEOM/SCROLL/RAILWHEEL lines are read back out of its log, verbatim, so a rail that
+    did not move is visible as a rail that did not move;
+  * the item's centre is then checked against the window rectangle, and against the rail column, before the mouse goes
+    down;
+  * an item that cannot be brought into view is named and NOT clicked.
+
+Per item: the label used, its rectangle at the moment of the click, the heading after the click, the interactive controls
+and how many have no accessible name, and a screenshot. Then the coverage line: how many pages the build says it has
+against how many were reached. With the Automation page open, the rail's items and their enabled state and every
+top-level window are printed, and Dashboard is then clicked from that page, photographed before and after.
+
+Nothing here asserts a pass. Every line is a reading.
+#>
+param(
+  [string]$Root = '',
+  [string]$Edition = 'infinity',
+  [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
+  [int]$MaxNotches = 14
+)
+$ErrorActionPreference = 'Continue'
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$Hb = Join-Path $OutDir ('heartbeat-railnavmap-' + $Edition + '.txt')
+function Beat([string]$m) {
+  $line = '[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m
+  Add-Content -Path $Hb -Value $line
+  Write-Host $line
+}
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$win32 = @'
+using System;
+using System.Runtime.InteropServices;
+public static class W32 {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, IntPtr e);
+  public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(90); mouse_event(0x0004, 0, 0, 0, IntPtr.Zero); }
+  public static void Wheel(int x, int y, int notches) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(120);
+    int n = Math.Abs(notches);
+    for (int i = 0; i < n; i++) { mouse_event(0x0800, 0, 0, (notches < 0 ? -120 : 120), IntPtr.Zero); System.Threading.Thread.Sleep(120); }
+  }
+}
+'@
+try { Add-Type -TypeDefinition $win32 -ErrorAction Stop } catch { }
+function SafeInt($v) {
+  $d = 0.0
+  try { $d = [double]$v } catch { return 0 }
+  if ([double]::IsNaN($d) -or [double]::IsInfinity($d)) { return 0 }
+  if ($d -gt 100000) { return 100000 }
+  if ($d -lt -100000) { return -100000 }
+  return [int]$d
+}
+$script:appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
+$script:appData = Join-Path $env:APPDATA 'Ryxo'
+$script:appLog = Join-Path $script:appData 'logs\ryxo.log'
+$script:win = $null
+function Shot([string]$tag) {
+  try {
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object System.Drawing.Bitmap([int]$b.Width, [int]$b.Height)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size)
+    $f = Join-Path $OutDir ('navmap-' + ($tag -replace '[^A-Za-z0-9_-]', '_') + '.png')
+    $bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
+    Beat ('  screen captured: ' + $f)
+  } catch { Beat ('  the screen could not be captured: ' + $_.Exception.Message) }
+}
+function App-Window {
+  $root = [System.Windows.Automation.AutomationElement]::RootElement
+  $cands = @()
+  foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+    $n = ''; try { $n = $w.Current.Name } catch { }
+    if ($n -notmatch '(?i)ryxo') { continue }
+    $r = $null; try { $r = $w.Current.BoundingRectangle } catch { }
+    $area = 0
+    if ($r) { $area = (SafeInt $r.Width) * (SafeInt $r.Height) }
+    $score = 0
+    if ($n -match '(?i)^ryxo\s*-\s*.+edition') { $score = 2 } elseif ($n -notmatch '(?i)^ryxo\s+desktop') { $score = 1 }
+    $cands += [pscustomobject]@{ Win = $w; Title = $n; Area = $area; Score = $score }
+  }
+  # THE APP, NOT THE DOCK: "RYXO Desktop Dock" is a different window with its own widgets and it is up before the app is.
+  $strict = @($cands | Where-Object { $_.Score -ge 2 })
+  if ($strict.Count -eq 0) { Beat ('  no window titled like the app yet (' + $cands.Count + ' ryxo window(s) seen, none an edition)'); return $null }
+  $best = @($strict | Sort-Object Area -Descending)[0]
+  Beat ('  window chosen: [' + $best.Title + '] area ' + $best.Area + ' score ' + $best.Score)
+  return $best.Win
+}
+function WinRect {
+  if (-not $script:win) { return $null }
+  $r = $null; try { $r = $script:win.Current.BoundingRectangle } catch { }
+  if (-not $r) { return $null }
+  return [pscustomobject]@{ L = (SafeInt $r.X); T = (SafeInt $r.Y); R = (SafeInt ($r.X + $r.Width)); B = (SafeInt ($r.Y + $r.Height)) }
+}
+function Get-Els {
+  if (-not $script:win) { return @() }
+  $out = @()
+  try { $all = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) } catch { return @() }
+  foreach ($e in $all) {
+    $nm = ''; $ct = ''; $ai = ''; $off = $false
+    try { $nm = [string]$e.Current.Name } catch { }
+    try { $ct = [string]$e.Current.ControlType.ProgrammaticName } catch { }
+    try { $ai = [string]$e.Current.AutomationId } catch { }
+    try { $off = [bool]$e.Current.IsOffscreen } catch { }
+    $r = $null; try { $r = $e.Current.BoundingRectangle } catch { }
+    $x = 0; $y = 0; $w = 0; $h = 0
+    if ($r) { $x = SafeInt $r.X; $y = SafeInt $r.Y; $w = SafeInt $r.Width; $h = SafeInt $r.Height }
+    $out = $out + [pscustomobject]@{ Name = $nm; Type = $ct; AutoId = $ai; X = $x; Y = $y; W = $w; H = $h; Off = $off }
+  }
+  return $out
+}
+function Lang-Now {
+  $sf = Join-Path $script:appData ('settings-' + $Edition + '.json')
+  $l = ''
+  if (Test-Path $sf) { try { $l = [string]((Get-Content $sf -Raw | ConvertFrom-Json).ui.language) } catch { } }
+  Beat ('  at this moment the settings file says ui.language = [' + $l + ']')
+  return $l
+}
+function Read-Heading {
+  $els = @(Get-Els)
+  $cands = @($els | Where-Object {
+    $_.Type -match '(?i)text' -and $_.Name -and $_.Name.Trim() -ne '' -and
+    $_.X -gt 240 -and $_.Y -gt 80 -and $_.Y -lt 260 -and $_.H -ge 18 -and
+    $_.Name -notmatch '(?i)windows server|build 2610|edition 2\.0'
+  })
+  if ($cands.Count -eq 0) { return '(no heading found)' }
+  $big = @($cands | Sort-Object H -Descending)
+  return $big[0].Name.Trim()
+}
+function Rail-Items {
+  # The rail is a column on the left, below the title bar. Section headers (MAIN/SYSTEM/INFO) and the version chip are
+  # not items. Read fresh every time: a snapshot taken before a navigation or a notch goes stale.
+  $els = @(Get-Els)
+  $col = @($els | Where-Object {
+    $_.X -lt 260 -and $_.Y -gt 60 -and $_.W -gt 20 -and $_.W -lt 400 -and $_.H -ge 18 -and $_.H -le 60 -and
+    $_.Name -and $_.Name.Trim() -ne '' -and $_.Name.Trim() -notmatch '^v\d' -and $_.Name.Trim() -notmatch '(?i)^main$|^(?i)system$|^(?i)^info$'
+  } | Sort-Object Y)
+  $seen = @{}; $uniq = @()
+  foreach ($e in $col) { $k = $e.Name.Trim() + '|' + $e.Y; if (-not $seen.ContainsKey($k)) { $seen[$k] = 1; $uniq += $e } }
+  return @($uniq)
+}
+function In-View([int]$cx, [int]$cy) {
+  # A point is clickable only if it is inside the window rectangle and over the rail column, not over the page content.
+  $wr = WinRect
+  if (-not $wr) { return $false }
+  if ($cx -lt ($wr.L + 5) -or $cx -gt ($wr.L + 255)) { return $false }
+  if ($cy -lt ($wr.T + 60) -or $cy -gt ($wr.B - 15)) { return $false }
+  return $true
+}
+function Log-Delta([int]$prev, [string]$tag) {
+  # The bytes the app appended since the last read, verbatim, so a rail that did not move is visible as exactly that.
+  if (-not (Test-Path $script:appLog)) { Beat ('  ' + $tag + ': the app log is not there'); return 0 }
+  $len = (Get-Item $script:appLog).Length
+  if ($len -le $prev) { Beat ('  ' + $tag + ': the app appended nothing (' + $len + ' bytes, unchanged)'); return $len }
+  $fs = [System.IO.File]::Open($script:appLog, 'Open', 'Read', 'ReadWrite')
+  try {
+    $null = $fs.Seek($prev, 'Begin')
+    $buf = New-Object byte[] ($len - $prev)
+    $null = $fs.Read($buf, 0, $buf.Length)
+    $txt = [System.Text.Encoding]::UTF8.GetString($buf)
+  } finally { $fs.Dispose() }
+  $lines = @($txt -split "`r?`n" | Where-Object { $_.Trim() -ne '' })
+  Beat ('  ' + $tag + ': the app appended ' + $lines.Count + ' line(s):')
+  foreach ($l in $lines) { Beat ('    app: ' + $l.Trim()) }
+  return $len
+}
+function Rail-Reveal([string]$label) {
+  # Bring the item into the rail's viewport with the app's own wheel, proving each notch with the log, and return the
+  # element read fresh at the moment it is clickable - or $null, with the reason printed, if it never becomes so.
+  $wr = WinRect
+  if (-not $wr) { Beat ('  REVEAL [' + $label + ']: there is no window rectangle to check a point against'); return $null }
+  $cxRail = $wr.L + 120
+  $prev = 0
+  if (Test-Path $script:appLog) { $prev = (Get-Item $script:appLog).Length }
+  for ($i = 0; $i -le $MaxNotches; $i++) {
+    $items = @(Rail-Items)
+    $hit = @($items | Where-Object { $_.Name.Trim() -eq $label })
+    if ($hit.Count -eq 0) { Beat ('  REVEAL [' + $label + ']: not in the rail at all (' + $items.Count + ' item(s) read)'); return $null }
+    $e = $hit[0]
+    $cx = SafeInt ($e.X + $e.W / 2); $cy = SafeInt ($e.Y + $e.H / 2)
+    if (In-View $cx $cy) {
+      Beat ('  REVEAL [' + $label + ']: in view after ' + $i + ' notch(es); rect ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H + ', click point ' + $cx + ',' + $cy + ', window ' + $wr.L + ',' + $wr.T + ' ' + ($wr.R - $wr.L) + 'x' + ($wr.B - $wr.T) + ', offscreen flag ' + $e.Off)
+      return $e
+    }
+    $dir = -1
+    if ($cy -lt ($wr.T + 60)) { $dir = 1 }
+    $cyRail = SafeInt (($wr.T + $wr.B) / 2)
+    Beat ('  REVEAL [' + $label + ']: centre ' + $cx + ',' + $cy + ' is outside the rail viewport; notch ' + ($i + 1) + ' of at most ' + $MaxNotches + ' at ' + $cxRail + ',' + $cyRail + ' (delta ' + ($dir * 120) + ')')
+    [W32]::Wheel($cxRail, $cyRail, $dir)
+    Start-Sleep -Seconds 2
+    $prev = Log-Delta $prev ('after notch ' + ($i + 1) + ' for [' + $label + ']')
+    Start-Sleep -Seconds 1
+  }
+  Beat ('  REVEAL [' + $label + ']: COULD NOT BE BROUGHT INTO VIEW in ' + $MaxNotches + ' notches; not clicked')
+  return $null
+}
+function Census-Page([string]$page) {
+  Lang-Now | Out-Null
+  $h = Read-Heading
+  Beat ('  HEADING after opening [' + $page + ']: [' + $h + ']')
+  $els = @(Get-Els)
+  $kinds = @('Button', 'ComboBox', 'Edit', 'CheckBox', 'RadioButton', 'Slider', 'TabItem', 'ListItem', 'MenuItem', 'Hyperlink', 'Table', 'TreeItem')
+  $tot = 0; $unn = 0
+  foreach ($k in $kinds) {
+    $all = @($els | Where-Object { $_.Type -match $k })
+    if ($all.Count -eq 0) { continue }
+    $empty = @($all | Where-Object { -not $_.Name -or $_.Name.Trim() -eq '' })
+    $tot += $all.Count; $unn += $empty.Count
+    Beat ('    ' + $k + ': ' + $all.Count + ' total, ' + $empty.Count + ' with no name')
+  }
+  Beat ('  ' + $page + ': ' + $tot + ' interactive control(s) in total, ' + $unn + ' of them with no name')
+  return $h
+}
+Beat ('N0: this machine, the package, the edition asked for: ' + $Edition)
+$k = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+Beat ('  registry ProductName: ' + $k.ProductName + ', DisplayVersion ' + $k.DisplayVersion + ', CurrentBuild ' + $k.CurrentBuild + ', UBR ' + $k.UBR)
+Beat ('  session: ' + (Get-Process -Id $PID).SessionId + ', UserInteractive ' + [Environment]::UserInteractive + ', explorer.exe ' + @(Get-Process explorer -ErrorAction SilentlyContinue).Count)
+$sb = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+Beat ('  screen: ' + $sb.Width + 'x' + $sb.Height)
+Beat ('  package root: ' + $Root + '; Setup.cmd present: ' + (Test-Path (Join-Path $Root 'Setup.cmd')))
+
+Beat 'N1: install the edition from the package, as it ships, with stdout and stderr kept'
+$io = Join-Path $OutDir 'navmap-install-out.txt'; $ie = Join-Path $OutDir 'navmap-install-err.txt'
+$p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $Root 'Setup.cmd') + '" /install ' + $Edition + ' /quiet')) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru -Wait
+Beat ('  the install exited with code ' + $p.ExitCode)
+foreach ($l in @(Get-Content $io -ErrorAction SilentlyContinue | Select-Object -Last 6)) { Beat ('    out: ' + $l) }
+foreach ($l in @(Get-Content $ie -ErrorAction SilentlyContinue | Select-Object -Last 6)) { Beat ('    err: ' + $l) }
+Beat ('  installed edition file says: ' + (@(Get-Content (Join-Path $script:appDir 'installed-edition.txt') -ErrorAction SilentlyContinue) -join ' '))
+
+Beat 'N2: start the app and wait for the app itself to say its window is shown'
+if (Test-Path $script:appLog) { Remove-Item $script:appLog -Force -ErrorAction SilentlyContinue }
+Start-Process -FilePath (Join-Path $script:appDir 'Ryxo.cmd') -WorkingDirectory $script:appDir | Out-Null
+$t = 0
+while ($t -lt 120 -and -not $script:win) { Start-Sleep -Seconds 4; $t += 4; $script:win = App-Window }
+if (-not $script:win) { Beat '  no Ryxo window appeared in 120 s'; Beat 'DONE'; return }
+$tw = 0; $shown = $false
+while ($tw -lt 120) {
+  Start-Sleep -Seconds 2; $tw += 2
+  if (Test-Path $script:appLog) {
+    $hits = @(Select-String -Path $script:appLog -Pattern 'window shown|RAILGEOM settled|RAILGEOM startup' -ErrorAction SilentlyContinue)
+    if ($hits.Count -ge 2) { $shown = $true; break }
+  }
+}
+Beat ('  the app said its window was shown after ' + $tw + ' s more: ' + $shown)
+Start-Sleep -Seconds 6
+$script:win = App-Window
+$wr = WinRect
+Beat ('  the app window: ' + $wr.L + ',' + $wr.T + ' ' + ($wr.R - $wr.L) + 'x' + ($wr.B - $wr.T))
+Lang-Now | Out-Null
+Shot 'start'
+
+Beat 'N3: the app log lines that describe the rail, verbatim'
+if (Test-Path $script:appLog) {
+  $rg = @(Select-String -Path $script:appLog -Pattern 'RAILGEOM|RAILWHEEL|SCROLL|SURFACES')
+  Beat ('  ' + $rg.Count + ' line(s) in the log match RAILGEOM, RAILWHEEL, SCROLL or SURFACES (log ' + (Get-Item $script:appLog).Length + ' bytes)')
+  foreach ($l in $rg) { Beat ('    app: ' + $l.Line.Trim()) }
+} else { Beat '  the app log is not there, so nothing about the rail can be read from it' }
+
+Beat 'N4: the rail as it stands, before any click'
+$items = @(Rail-Items)
+Beat ('  the rail exposes ' + $items.Count + ' item(s)')
+foreach ($e in $items) {
+  $cx = SafeInt ($e.X + $e.W / 2); $cy = SafeInt ($e.Y + $e.H / 2)
+  $v = 'in view'
+  if (-not (In-View $cx $cy)) { $v = 'OUTSIDE the rail viewport (click point ' + $cx + ',' + $cy + ')' }
+  Beat ('    rail item [' + $e.Name.Trim() + '] at ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H + ', offscreen flag ' + $e.Off + ', ' + $v)
+}
+$rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+$tops = @($rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition))
+Beat ('  top-level windows visible to UIA: ' + $tops.Count)
+foreach ($w in $tops) {
+  $n = ''; try { $n = $w.Current.Name } catch { }
+  $cl = ''; try { $cl = $w.Current.ClassName } catch { }
+  $r = $null; try { $r = $w.Current.BoundingRectangle } catch { }
+  $rr = 'no rect'
+  if ($r) { $rr = (SafeInt $r.X).ToString() + ',' + (SafeInt $r.Y).ToString() + ' ' + (SafeInt $r.Width).ToString() + 'x' + (SafeInt $r.Height).ToString() }
+  Beat ('    top: [' + $n + '] class [' + $cl + '] ' + $rr)
+}
+foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -ne '' })) {
+  Beat ('    process window: [' + $pp.MainWindowTitle + '] ' + $pp.ProcessName + ' pid ' + $pp.Id)
+}
+Beat 'N5: the walk - every rail item, each click preceded by proof that the point is in the rail viewport'
+$names = @($items | ForEach-Object { $_.Name.Trim() })
+$rows = @()
+$idx = 0
+foreach ($nm in $names) {
+  $idx++
+  Beat ('  --- item ' + $idx + ' of ' + $names.Count + ': [' + $nm + ']')
+  $e = Rail-Reveal $nm
+  if (-not $e) { $rows += [pscustomobject]@{ Label = $nm; Heading = '(NOT CLICKED: could not be brought into view)'; Tot = 0; Unn = 0 }; continue }
+  $cx = SafeInt ($e.X + $e.W / 2); $cy = SafeInt ($e.Y + $e.H / 2)
+  if (-not (In-View $cx $cy)) {
+    Beat ('  NOT CLICKED: [' + $nm + '] centre ' + $cx + ',' + $cy + ' is not in the rail viewport')
+    $rows += [pscustomobject]@{ Label = $nm; Heading = '(NOT CLICKED: point outside the rail viewport)'; Tot = 0; Unn = 0 }
+    continue
+  }
+  [W32]::Click($cx, $cy)
+  Beat ('  clicked [' + $nm + '] at ' + $cx + ',' + $cy + ' at ' + (Get-Date -Format 'HH:mm:ss.fff'))
+  Start-Sleep -Seconds 7
+  $h = Census-Page $nm
+  Shot ('page-' + $idx + '-' + $nm)
+  $rows += [pscustomobject]@{ Label = $nm; Heading = $h; Tot = 0; Unn = 0 }
+  if ($nm -match '(?i)automation') {
+    Beat '  AUTOMATION IS OPEN: what is on screen, from UIA'
+    $ai = @(Rail-Items)
+    Beat ('    the rail exposes ' + $ai.Count + ' item(s) with this page open')
+    foreach ($q in $ai) { Beat ('      rail item with Automation open: [' + $q.Name.Trim() + '] at ' + $q.X + ',' + $q.Y + ' ' + $q.W + 'x' + $q.H + ', offscreen flag ' + $q.Off) }
+    $btns = @()
+    try { $btns = @($script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))) } catch { }
+    $shown = 0
+    foreach ($b in $btns) {
+      $bn = ''; try { $bn = $b.Current.Name } catch { }
+      if (-not $bn) { continue }
+      $en = $true; try { $en = $b.Current.IsEnabled } catch { }
+      $br = $null; try { $br = $b.Current.BoundingRectangle } catch { }
+      if ($br -and $br.X -lt 260 -and $br.Width -lt 400) { Beat ('      rail button: [' + $bn + '] enabled=' + $en); $shown++ }
+      if ($shown -ge 30) { break }
+    }
+    $t2 = @($rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition))
+    Beat ('    top-level windows visible to UIA with Automation open: ' + $t2.Count)
+    foreach ($w in $t2) { $n = ''; try { $n = $w.Current.Name } catch { }; Beat ('      top: [' + $n + ']') }
+    # any dialog-shaped element inside the app: a window or pane that is not the page itself
+    $panes = @(Get-Els | Where-Object { $_.Type -match '(?i)window|pane' -and $_.Name -and $_.Name.Trim() -ne '' })
+    Beat ('    window and pane elements inside the app with Automation open: ' + $panes.Count)
+    foreach ($q in $panes) { Beat ('      pane: [' + $q.Name + '] ' + $q.Type + ' at ' + $q.X + ',' + $q.Y + ' ' + $q.W + 'x' + $q.H) }
+    Beat '    AUTOMATION: now Dashboard by name from this page, photographed before and after'
+    $ed = Rail-Reveal 'Dashboard'
+    if ($ed) {
+      $dcx = SafeInt ($ed.X + $ed.W / 2); $dcy = SafeInt ($ed.Y + $ed.H / 2)
+      Beat ('    Dashboard at ' + $ed.X + ',' + $ed.Y + ' ' + $ed.W + 'x' + $ed.H + '; point ' + $dcx + ',' + $dcy + ' in view: ' + (In-View $dcx $dcy))
+      Shot 'automation-before-dashboard'
+      [W32]::Click($dcx, $dcy)
+      Beat ('    clicked Dashboard from the Automation page at ' + (Get-Date -Format 'HH:mm:ss.fff'))
+      Start-Sleep -Seconds 7
+      Beat ('    heading after Dashboard from the Automation page: [' + (Read-Heading) + ']')
+      Shot 'automation-after-dashboard'
+    } else { Beat '    Dashboard could not be brought into view from the Automation page; nothing clicked' }
+  }
+}
+Beat 'N6: the map, one line per rail item, with the heading it produced'
+foreach ($r in $rows) { Beat ('  MAP [' + $r.Label + '] -> [' + $r.Heading + ']') }
+$reached = @($rows | Where-Object { $_.Heading -notmatch '^\(NOT CLICKED' })
+$heads = @($reached | ForEach-Object { $_.Heading } | Sort-Object -Unique)
+Beat ('  reached ' + $reached.Count + ' of ' + $rows.Count + ' rail item(s); distinct headings seen: ' + $heads.Count)
+Beat 'N7: the coverage line - how many pages the build says it has, against how many were reached'
+$ids = @()
+$out = Join-Path $OutDir 'navmap-page-ids.txt'; $err = Join-Path $OutDir 'navmap-page-ids-err.txt'
+$cmd = Join-Path $script:appDir 'Ryxo.cmd'
+if (Test-Path $cmd) {
+  try {
+    $q = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c ""' + $cmd + '" --list-pages"') -WorkingDirectory $script:appDir -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -WindowStyle Hidden -Wait
+    $ids = @(Get-Content $out -ErrorAction SilentlyContinue | Where-Object { $_ -match '^page\s' } | ForEach-Object { ($_ -replace '^page\s+', '').Trim() } | Where-Object { $_ -ne '' })
+    Beat ('  Ryxo.cmd --list-pages exited ' + $q.ExitCode + ' and answered ' + $ids.Count + ' page id(s): ' + ($ids -join ', '))
+  } catch { Beat ('  Ryxo.cmd --list-pages threw: ' + $_.Exception.Message) }
+}
+if ($ids.Count -eq 0) {
+  $java = Join-Path $script:appDir 'runtime\bin\java.exe'; $libs = Join-Path $script:appDir 'lib'
+  if (Test-Path $java) {
+    $o2 = Join-Path $OutDir 'navmap-page-ids-java.txt'; $e2 = Join-Path $OutDir 'navmap-page-ids-java-err.txt'
+    try {
+      $q2 = Start-Process -FilePath $java -ArgumentList ('-cp "' + $libs + '\*" com.dsx.ui.Main --list-pages') -RedirectStandardOutput $o2 -RedirectStandardError $e2 -PassThru -WindowStyle Hidden -Wait
+      $ids = @(Get-Content $o2 -ErrorAction SilentlyContinue | Where-Object { $_ -match '^page\s' } | ForEach-Object { ($_ -replace '^page\s+', '').Trim() } | Where-Object { $_ -ne '' })
+      Beat ('  java -cp lib\* com.dsx.ui.Main --list-pages exited ' + $q2.ExitCode + ' and answered ' + $ids.Count + ' page id(s)')
+    } catch { Beat ('  the java fallback threw: ' + $_.Exception.Message) }
+    foreach ($l in @(Get-Content $e2 -ErrorAction SilentlyContinue | Select-Object -First 3)) { Beat ('  java fallback err: ' + $l) }
+  }
+}
+foreach ($l in @(Get-Content $err -ErrorAction SilentlyContinue | Select-Object -First 3)) { Beat ('  page-list err: ' + $l) }
+Beat ('  COVERAGE: the build answers ' + $ids.Count + ' page(s); this walk clicked ' + $reached.Count + ' rail item(s) and read ' + $heads.Count + ' distinct heading(s)')
+if (Test-Path $script:appLog) {
+  $dst = Join-Path $OutDir 'navmap-app-log.txt'
+  Copy-Item $script:appLog $dst -Force
+  Beat ('  the whole app log copied to ' + $dst + ' (' + (Get-Item $dst).Length + ' bytes)')
+}
+Beat 'N8: done; the app left running for the screenshots already taken'
+Beat 'done'
