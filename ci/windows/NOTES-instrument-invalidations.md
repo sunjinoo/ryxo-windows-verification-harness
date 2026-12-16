@@ -106,3 +106,21 @@ menuconsole now copies it into the artifact. On 117 lite it read:
 
 A path with one stray quote ended the measuring tool, so the file the menu reads was empty and no size could appear.
 Four diagnostics settled in one run what screenshots could not settle in three builds.
+
+## Six instrument faults, one shape: a state is worth more than a verdict
+
+Every fault found today was named by something that reported a STATE, not by something that reported a verdict:
+
+  1. A FAIL with no explanation under it - two failures that read as the installer's when the harness never left the menu.
+  2. A window scraper looking for a title that never existed ("Administrator: ..." on an elevated console).
+  3. A pipe read that could not tell a hold from a release - fixed by photographing the screen.
+  4. A text comparison that failed on colour escapes ("matched 0 of 7" was the encoding, not the content).
+  5. A dropdown count from a tree walk that over-read a neighbouring list - the picture showed seven, once each.
+  6. A verdict computed from an unassigned variable ("exit  after -63933031135.4 s") - a fail about nothing.
+
+And the one fault found by a diagnostic rather than a picture or a widened check was the menu's sizes: four lines of
+state from the installer's own log (tool exit code, first stderr line, the redirect file's size, the match counts) named
+a stray quote in the path in a single run, after four builds of screenshots had not.
+
+So: record state, compute verdicts from it, and never print a verdict from a variable that may be unassigned. A verdict
+from nothing is worse than no verdict, because it looks like a measurement and will be argued with.
