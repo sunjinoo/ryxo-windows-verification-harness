@@ -1737,7 +1737,7 @@ jobs:
         timeout-minutes: 25
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/lang-fallback-notice-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -BadKey 'pt-br'
+          ./ci/windows/lang-fallback-notice-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -BadKey 'zz-ZZ'
 
       - name: 'The accessible-name census on four pages: is nineteen unnamed inputs a studio quirk or the house style'
         if: ${{ inputs.job == 'a11ycensus' }}

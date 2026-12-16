@@ -1342,7 +1342,11 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
       $holdSecs = 0
       if ($pipedSentenceAt -and $pipedExitAt) { $holdSecs = [math]::Round(($pipedExitAt - $pipedSentenceAt).TotalSeconds,1) }
       Unmeasured ($tag + ' the person''s run holds after the sentence instead of closing') ('this run wrote three keys into the pipe (1, Enter, y) and a pause reads whatever is waiting there, so "still running after the sentence: ' + $pipedAlive + '; sentence to exit: ' + $holdSecs + ' s" cannot be told apart from a pause released by a key already written. The hold is measured by the probe below, whose stdin is closed.')
-      Verdict ($tag + ' the installer exited with code 6') ($pipedCode -eq 6) ('exit ' + $pipedCode + ' after ' + [math]::Round(($pipedExitAt - $t0).TotalSeconds,1) + ' s')
+      # three things, not one: the code is 6, the timestamp is a real date inside this run's own window, and the code
+      # was read after the wait rather than after the output file stopped growing
+      $stampOk = ($pipedExitAt -ne $null -and $t0 -ne $null -and $pipedExitAt -ge $t0 -and $pipedExitAt -le (Get-Date))
+      $codeRead = ($pipedDone -and $null -ne $pipedCode)
+      Verdict ($tag + ' the installer exited with code 6') (($pipedCode -eq 6) -and $stampOk -and $codeRead) ('exit [' + $pipedCode + '] after [' + $(if ($stampOk) { [math]::Round(($pipedExitAt - $t0).TotalSeconds,1) } else { 'no timestamp' }) + '] s; waited for before reading: ' + $codeRead + '; timestamp inside the run: ' + $stampOk)
     }
     if ($interactive -and $null -eq $pipedCode) {
       # wait for the process once, so the exit code and elapsed time are real numbers: without this the verdict
