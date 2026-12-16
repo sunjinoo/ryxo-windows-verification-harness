@@ -1772,7 +1772,7 @@ jobs:
     name: installer transition ${{ matrix.t }} on a clean machine
     if: ${{ inputs.job == 'ainsttrans' }}
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
