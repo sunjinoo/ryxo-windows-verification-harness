@@ -1276,6 +1276,12 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
     if ($sawSentence) {
       Say ('  STAGE ' + $tag + ': found it - the failure sentence is in the file ' + [math]::Round(($pipedSentenceAt - $t0).TotalSeconds,1) + ' s after start')
       $all = @(Get-Content $outFile -ErrorAction SilentlyContinue)
+      # the expected sentences, compared as text: a loose keyword match is how a wrong sentence passes a test
+      $wantText = @(
+        'Close RYXO and anything it started, then run this Setup again.',
+        'step 5/8 failed: the files could not be moved into place.',
+        'The previous installation was put back, so the copy you already have keeps working.'
+      )
       $want = @('(?i)close ryxo', '(?i)step 5/8 failed', '(?i)put back')
       $three = New-Object System.Collections.ArrayList
       foreach ($wnt in $want) {
@@ -1313,15 +1319,67 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
     }
     if ($pathOk) {
       $orderOk = ($pipedThree.Count -ge 3)
+      $mismatch = ''
       $i = 0
-      while ($orderOk -and $i -lt 3) { if ($pipedThree[$i] -notmatch $want[$i]) { $orderOk = $false }; $i++ }
-      Verdict ($tag + ' the three lines print, in this order: close Ryxo, step 5/8 failed, put back') $orderOk ('lines captured: ' + $pipedThree.Count + '; first [' + $(if ($pipedThree.Count -gt 0) { $pipedThree[0] } else { '' }) + ']')
+      while ($orderOk -and $i -lt 3) {
+        $got = ([string]$pipedThree[$i]).Trim()
+        if ($got -ne $wantText[$i]) { $orderOk = $false; $mismatch = ('line ' + ($i + 1) + ' expected [' + $wantText[$i] + '] and the run printed [' + $got + ']') }
+        $i++
+      }
+      if ($orderOk) { $mismatch = 'all three lines are the expected text, in order' }
+      Verdict ($tag + ' the three lines are the expected sentences, in this order') $orderOk ('lines captured: ' + $pipedThree.Count + '; ' + $mismatch)
       $holdSecs = 0
       if ($pipedSentenceAt -and $pipedExitAt) { $holdSecs = [math]::Round(($pipedExitAt - $pipedSentenceAt).TotalSeconds,1) }
-      Verdict ($tag + ' the person''s run holds after the sentence instead of closing') ($pipedAlive -and $holdSecs -ge 10) ('still running 10 s after the sentence: ' + $pipedAlive + '; measured sentence to exit: ' + $holdSecs + ' s. This is an inference from the process state, not a picture of the window: a console app blocked on pause cannot have closed its console, because the console closes when the process exits.')
+      Unmeasured ($tag + ' the person''s run holds after the sentence instead of closing') ('this run wrote three keys into the pipe (1, Enter, y) and a pause reads whatever is waiting there, so "still running after the sentence: ' + $pipedAlive + '; sentence to exit: ' + $holdSecs + ' s" cannot be told apart from a pause released by a key already written. The hold is measured by the probe below, whose stdin is closed.')
       Verdict ($tag + ' the installer exited with code 6') ($pipedCode -eq 6) ('exit ' + $pipedCode + ' after ' + [math]::Round(($pipedExitAt - $t0).TotalSeconds,1) + ' s')
-    } else {
-      $note = 'INSTRUMENT NOTE - transition ' + $Transition + ' (' + $tag + ')' + "`r`n" +
+    }
+    if ($pathOk) {
+      # THE HOLD, MEASURED WITH NO KEY IN THE PIPE. Same path, and stdin is closed the moment the sentence appears, so
+      # nothing the harness wrote can release the pause. Still running ten seconds later is the hold; a console app
+      # blocked on pause cannot have closed its console, because the console closes when the process exits.
+      $probeOut = Join-Path $OutDir 't10-hold-probe-stdout.txt'
+      Remove-Item $probeOut -ErrorAction SilentlyContinue
+      $psi2 = New-Object System.Diagnostics.ProcessStartInfo
+      $psi2.FileName = $env:ComSpec
+      $psi2.Arguments = '/c ""' + $setup.FullName + '" > "' + $probeOut + '" 2> "' + (Join-Path $OutDir 't10-hold-probe-stderr.txt') + '""'
+      $psi2.WorkingDirectory = $setup.DirectoryName
+      $psi2.UseShellExecute = $false
+      $psi2.RedirectStandardInput = $true
+      $psi2.CreateNoWindow = $true
+      $q = New-Object System.Diagnostics.Process
+      $q.StartInfo = $psi2
+      [void]$q.Start()
+      Say ('  STAGE ' + $tag + ': hold probe started - the same path, with its stdin closed as soon as the sentence appears')
+      $probeSentence = $null
+      $probeCap = (Get-Date).AddSeconds(150)
+      $p1 = $false; $p2 = $false; $p3 = $false
+      while ((Get-Date) -lt $probeCap) {
+        Start-Sleep -Seconds 1
+        $t2 = ''
+        if (Test-Path $probeOut) { try { $t2 = (Get-Content $probeOut -Raw -ErrorAction SilentlyContinue) } catch { $t2 = '' } }
+        if (-not $t2) { $t2 = '' }
+        if (-not $p1 -and $t2 -match '(?i)choose an option') { try { $q.StandardInput.Write("1`r`n"); $q.StandardInput.Flush() } catch { }; $p1 = $true; Say ('  STAGE ' + $tag + ': probe: typed 1') }
+        if (-not $p2 -and $t2 -match '(?i)press enter for complete') { try { $q.StandardInput.Write("`r`n"); $q.StandardInput.Flush() } catch { }; $p2 = $true; Say ('  STAGE ' + $tag + ': probe: pressed Enter for Complete') }
+        if (-not $p3 -and $t2 -match '(?i)continue \[y,n\]') { try { $q.StandardInput.Write("y`r`n"); $q.StandardInput.Flush() } catch { }; $p3 = $true; Say ('  STAGE ' + $tag + ': probe: answered y') }
+        if ($t2 -match '(?i)step 5/8 failed') { $probeSentence = Get-Date; try { $q.StandardInput.Close() } catch { }; Say ('  STAGE ' + $tag + ': probe: the sentence is there; its stdin is closed, so nothing can release a pause'); break }
+        if ($q.HasExited) { break }
+      }
+      if ($probeSentence) {
+        Start-Sleep -Seconds 10
+        $probeAlive = (-not $q.HasExited)
+        Say ('  STAGE ' + $tag + ': probe: still running 10 s after the sentence with no key available: ' + $probeAlive)
+        Verdict ($tag + ' the person''s run holds the failure open with no key available') $probeAlive ('still running 10 s after the sentence with stdin closed: ' + $probeAlive + '. A console app blocked on pause cannot have closed its console, because the console closes when the process exits.')
+        try { $q.Kill() } catch { }
+        try { [void]$q.WaitForExit(15000) } catch { }
+      } else {
+        Say ('  STAGE ' + $tag + ': probe: the sentence never appeared within 150 s')
+        Unmeasured ($tag + ' the person''s run holds the failure open with no key available') 'the probe never reached the failure sentence, so the hold was not measured'
+        try { $q.Kill() } catch { }
+      }
+    }
+    if ($false) {
+      $note = 'INSTRUMENT NOTE - transition ' + $Transition + ' (' + $tag + ')'
+ + "`r`n" +
         'This run did not reach the installer''s steps: ' + $pathStuck + '.' + "`r`n" +
         'The assertions that depend on the failure sentences or on the installer''s own exit code are UNMEASURED, not FAIL:' + "`r`n" +
         'they measure the harness, not the package. Nothing here is a finding about the pause or the sentence.' + "`r`n"
