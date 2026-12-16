@@ -1172,10 +1172,38 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
     Start-Sleep -Seconds 5
     Verdict ($tag + ' the helper is running and holding the folder') (-not $proc.HasExited) ('pid ' + $proc.Id)
   } else { Say ('  NOT TESTED ' + $tag + ': this package ships no lib\PresentMon.exe') }
-  if ($interactive) { $env:INTERACTIVE = '1' } else { Remove-Item Env:\INTERACTIVE -ErrorAction SilentlyContinue }
-  Say ('  ' + $tag + ': INTERACTIVE defined: ' + [bool]$env:INTERACTIVE)
+  # the installer decides interactivity itself: it clears INTERACTIVE at the top and sets it only for a run with no
+  # switch at all, which is what double-clicking does. An inherited variable is ignored, so the person's run is
+  # reproduced by starting the file with no arguments and taking Complete from its menu.
+  Remove-Item Env:\INTERACTIVE -ErrorAction SilentlyContinue
   $t0 = Get-Date
-  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c "' + $setup.FullName + '" /install infinity /quiet') -WorkingDirectory $setup.DirectoryName -PassThru
+  if ($interactive) {
+    Say ('  ' + $tag + ': starting the file with no arguments, the way a double-click does')
+    $p = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c "' + $setup.FullName + '"') -WorkingDirectory $setup.DirectoryName -PassThru
+  } else {
+    Say ('  ' + $tag + ': starting it with /install infinity /quiet, the way a script does')
+    $p = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c "' + $setup.FullName + '" /install infinity /quiet') -WorkingDirectory $setup.DirectoryName -PassThru
+  }
+  if ($interactive) {
+    # the menu offers Complete on Enter; the window that carries it is the one to press it in
+    $menuAt = 0
+    $pressed = $false
+    while ($menuAt -lt 60 -and -not $pressed) {
+      Start-Sleep -Seconds 2; $menuAt += 2
+      if ($p.HasExited) { break }
+      foreach ($w in @(Top-Windows)) {
+        if ($w.Class -notmatch '(?i)console') { continue }
+        $lines = @(Read-Window-Text $w.Win)
+        if (@($lines | Where-Object { $_ -match '(?i)press enter for complete' }).Count -gt 0) {
+          Say ('  ' + $tag + ': the menu is up at ' + $menuAt + ' s; pressing Enter for Complete')
+          Press-Enter $w.Win
+          $pressed = $true
+          break
+        }
+      }
+    }
+    if (-not $pressed) { Say ('  ' + $tag + ': the menu was never caught within 60 s, so Complete was not chosen') }
+  }
   $held = $null
   $heldAt = 0
   $waited = 0
@@ -1202,7 +1230,11 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
     Say ('  ' + $tag + ': a key was sent; waiting for the process to exit')
   } else {
     Say ('  ' + $tag + ': no window was caught holding the message within 180 s')
-    Verdict ($tag + ' the window is still open with the message on it') $false 'no console window with the message was found'
+    if ($interactive) {
+      Verdict ($tag + ' the window is still open with the message on it') $false 'no console window with the message was found, which for a person-run install is the defect'
+    } else {
+      Verdict ($tag + ' the unattended run showed no held window') $true 'no console window with the message was found, which is what an unattended run should do'
+    }
   }
   $done = $p.WaitForExit(120000)
   $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
