@@ -12,6 +12,7 @@ failed to open is visible as a page with the same counts as the one before it.
 param(
   [string]$Root = '',
   [string]$Edition = 'infinity',
+  [switch]$NavProbe,
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots')
 )
 $ErrorActionPreference = 'Continue'
@@ -248,6 +249,43 @@ function List-Page-Ids {
   }
   foreach ($l in @(Get-Content $err -ErrorAction SilentlyContinue | Select-Object -First 3)) { Beat ('  page-list err: ' + $l) }
   return $ids
+}
+if ($NavProbe) {
+  # THE NAVIGATION STOP: does the app stop changing pages once the Automation page is open? Two screenshots, the rail
+  # with its enabled state, the top-level windows, and a control on a different page.
+  Beat 'NAV: opening Automation by name'
+  $c1 = Click-Rail-By-Name 'Automation'
+  Beat ('NAV: clicked [' + $c1 + ']; heading now [' + (Read-Heading) + ']')
+  Shot 'nav-automation-1'
+  $rail = @(Get-Rail)
+  Beat ('NAV: the rail exposes ' + $rail.Count + ' item(s) with this page open')
+  $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+  $tops = @($rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition))
+  Beat ('NAV: top-level windows visible to UIA: ' + $tops.Count)
+  foreach ($w in $tops) { $n = ''; try { $n = $w.Current.Name } catch { }; if ($n) { Beat ('  NAV top: [' + $n + ']') } }
+  # enabled state straight from UIA, because a rail item that is present but disabled is the interesting case
+  $btns = @()
+  try { $btns = @($script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))) } catch { }
+  $shown = 0
+  foreach ($b in $btns) {
+    $n = ''; try { $n = $b.Current.Name } catch { }
+    if (-not $n) { continue }
+    $en = $true; try { $en = $b.Current.IsEnabled } catch { }
+    $r = $null; try { $r = $b.Current.BoundingRectangle } catch { }
+    if ($r -and $r.Width -lt 400 -and $r.X -lt 260) { Beat ('  NAV rail button: [' + $n + '] enabled=' + $en + ' at ' + (SafeInt $r.X) + ',' + (SafeInt $r.Y)); $shown++ }
+    if ($shown -ge 30) { break }
+  }
+  $c2 = Click-Rail-By-Name 'Dashboard'
+  Beat ('NAV: clicked [' + $c2 + '] from the Automation page; heading now [' + (Read-Heading) + ']')
+  Shot 'nav-automation-2'
+  Beat 'NAV: control - open Files by name, then Dashboard by name'
+  $c3 = Click-Rail-By-Name 'Files'
+  Beat ('NAV: clicked [' + $c3 + ']; heading now [' + (Read-Heading) + ']')
+  $c4 = Click-Rail-By-Name 'Dashboard'
+  Beat ('NAV: from Files, clicked [' + $c4 + ']; heading now [' + (Read-Heading) + ']')
+  Shot 'nav-control'
+  Beat 'NAV DONE'
+  return
 }
 Beat ('A0: installing ' + $Edition)
 $setup = Join-Path $Root 'Setup.cmd'
