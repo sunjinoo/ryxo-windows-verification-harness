@@ -1304,10 +1304,10 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
         $t = (([string]$l) -replace "`e\[[0-9;]*[A-Za-z]", '').Trim()
         if (-not $inBlock -and $t -match '(?i)could not be updated') { $inBlock = $true }
         if ($inBlock -and $t -ne '') { $failBlock += $t }
-        if ($inBlock -and $t -match '(?i)put back') { break }
+        if ($inBlock -and $t -match '(?i)run this installer again') { break }
       }
       $wantCount = 5
-      $mustHave = @('(?i)could not be updated', '(?i)step 5/8 failed', '(?i)put back')
+      $mustHave = @('(?i)could not be updated', '(?i)step 5/8 failed', '(?i)run this installer again')
       $missing = @()
       foreach ($m in $mustHave) { if (@($failBlock | Where-Object { $_ -match $m }).Count -eq 0) { $missing += $m } }
       Say ('  ' + $tag + ': the failure block, ' + $failBlock.Count + ' line(s), verbatim:')
@@ -1325,13 +1325,16 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
         $t = (([string]$l) -replace "`e\[[0-9;]*[A-Za-z]", '').Trim()
         if (-not $inBlock -and $t -match '(?i)could not be updated') { $inBlock = $true }
         if ($inBlock -and $t -ne '') { $failBlock += $t }
-        if ($inBlock -and $t -match '(?i)put back') { break }
+        if ($inBlock -and $t -match '(?i)run this installer again') { break }
       }
       $missing = @()
       foreach ($m in $mustHave) { if (@($failBlock | Where-Object { $_ -match $m }).Count -eq 0) { $missing += $m } }
-      $okText = (($failBlock.Count -eq $wantCount) -and ($missing.Count -eq 0))
-      if ($okText) { $badLine = ('the block is ' + $failBlock.Count + ' lines, as expected, and carries the sentences that must be there') }
-      else { $badLine = ('the block is ' + $failBlock.Count + ' line(s), expected ' + $wantCount + '; missing: ' + $(if ($missing.Count -gt 0) { $missing -join ', ' } else { 'none' })) }
+      # the shape is five lines; the property is that the LAST of them is the action a person has to take. A count
+      # alone would pass a block where the action had drifted into the middle, which is the defect 114 was sent back for.
+      $lastIsAction = ($failBlock.Count -gt 0 -and ([string]$failBlock[$failBlock.Count - 1]) -match '(?i)run this installer again')
+      $okText = (($failBlock.Count -eq $wantCount) -and ($missing.Count -eq 0) -and $lastIsAction)
+      if ($okText) { $badLine = ('the block is ' + $failBlock.Count + ' lines, carries the three sentences, and ends on the action') }
+      else { $badLine = ('the block is ' + $failBlock.Count + ' line(s), expected ' + $wantCount + '; ends on the action: ' + $lastIsAction + '; missing: ' + $(if ($missing.Count -gt 0) { $missing -join ', ' } else { 'none' })) }
       Say ('  ' + $tag + ': the failure block as the finished file has it, ' + $failBlock.Count + ' line(s):')
       $i = 0
       foreach ($l in $failBlock) { $i++; Say ('    final[' + $i + ']: ' + $l); Rec ($tag + ' final[' + $i + ']: ' + $l) }
