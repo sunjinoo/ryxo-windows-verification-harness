@@ -178,7 +178,7 @@ function Get-Elements {
           $r = $el.Current.BoundingRectangle
           $isImg = ($ct -match 'Image')
           if ((-not $nm) -and (-not $isImg)) { continue }
-          $out = $out + [pscustomobject]@{ Name = [string]$nm; Type = [string]$ct; AutoId = [string]$ai; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
+          $out = $out + [pscustomobject]@{ Name = [string]$nm; Type = [string]$ct; AutoId = [string]$ai; X = (SafeInt $r.X); Y = (SafeInt $r.Y); W = (SafeInt $r.Width); H = (SafeInt $r.Height) }
         }
       }
     }
@@ -225,6 +225,16 @@ $script:logMark = 0
 $script:winL = 0; $script:winT = 0; $script:winR = 0; $script:winB = 0
 $script:railX = 0; $script:railY = 0
 
+function SafeInt($v) {
+  # one element on the Arabic Settings page reports an infinite width, and [int] on infinity throws, which took
+  # out three element reads in the first Arabic run. Nothing here is bigger than a screen, so clamp and move on.
+  $d = 0.0
+  try { $d = [double]$v } catch { return 0 }
+  if ([double]::IsNaN($d) -or [double]::IsInfinity($d)) { return 0 }
+  if ($d -gt 100000) { return 100000 }
+  if ($d -lt -100000) { return -100000 }
+  return [int]$d
+}
 function Rail-Items($els, [int]$winL, [int]$winR) {
   $mid = $winL + [int](($winR - $winL) / 2)
   $items = @($els | Where-Object { $_.Type -match 'ToggleButton|Button' -and $_.W -gt 0 })
@@ -370,7 +380,7 @@ function Get-Elements-All {
           try { $ai = $el.Current.AutomationId } catch { }
           $r = $el.Current.BoundingRectangle
           if ($ct -eq '') { continue }
-          $out = $out + [pscustomobject]@{ Name = [string]$nm; Type = [string]$ct; AutoId = [string]$ai; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
+          $out = $out + [pscustomobject]@{ Name = [string]$nm; Type = [string]$ct; AutoId = [string]$ai; X = (SafeInt $r.X); Y = (SafeInt $r.Y); W = (SafeInt $r.Width); H = (SafeInt $r.Height) }
         }
       }
     }
@@ -510,6 +520,36 @@ Beat ('  the rail labels now: ' + ($names -join ' | '))
 Shot ('lang-' + $Edition + '-5-arabic.png')
 Dump-Page 'the Settings page in Arabic' 'arabic' | Out-Null
 
+
+Beat 'L6b: the Arabic pages the report needs - the skin cards and the Monitors paragraph'
+$arLabels = @{}
+$arLabels['skins'] = -join ([char[]]@(0x0627,0x0644,0x0633,0x0643,0x064A,0x0646,0x0627,0x062A))
+$arLabels['monitors'] = -join ([char[]]@(0x0627,0x0644,0x0634,0x0627,0x0634,0x0627,0x062A))
+foreach ($pg in @('skins','monitors')) {
+  $lab = $arLabels[$pg]
+  $hit = $null
+  foreach ($e in @(Get-Elements)) { if ($e.Name -and $e.Name.Trim() -eq $lab) { $hit = $e; break } }
+  if (-not $hit) { Beat ('  ' + $pg + ': the rail item [' + $lab + '] was not found'); continue }
+  [DS]::Click((SafeInt ($hit.X + $hit.W / 2)), (SafeInt ($hit.Y + $hit.H / 2)))
+  Start-Sleep -Seconds 6
+  $els2 = @(Get-Elements)
+  Beat ('  ' + $pg + ': elements on the page: ' + $els2.Count)
+  $texts = @($els2 | Where-Object { $_.Type -match 'Text' -and $_.Name -and $_.Name.Trim() -ne '' })
+  $ell = @($texts | Where-Object { $_.Name.Trim().EndsWith([string][char]0x2026) -or $_.Name.Trim().EndsWith('...') })
+  Beat ('  ' + $pg + ': text elements ' + $texts.Count + ', ending in an ellipsis ' + $ell.Count)
+  foreach ($t in $ell) { Beat ('    ellipsis: [' + $t.Name.Trim() + '] at ' + $t.X + ',' + $t.Y + ' ' + $t.W + 'x' + $t.H) }
+  $long = @($texts | Where-Object { $_.Name.Trim().Length -ge 60 } | Sort-Object Y)
+  Beat ('  ' + $pg + ': text elements of 60+ characters: ' + $long.Count)
+  foreach ($t in $long) { Beat ('    long ' + $t.W + 'x' + $t.H + ' at ' + $t.X + ',' + $t.Y + ': [' + $t.Name.Trim() + ']') }
+  Shot ('lang-' + $Edition + '-6-' + $pg + '-arabic.png')
+}
+Beat 'L6c: which file the language went into, by modified time'
+foreach ($dir in @((Join-Path $env:APPDATA 'Ryxo'), (Join-Path $env:LOCALAPPDATA 'Ryxo'))) {
+  if (-not (Test-Path $dir)) { Beat ('  ' + $dir + ': does not exist'); continue }
+  foreach ($f in @(Get-ChildItem $dir -Recurse -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 12)) {
+    Beat ('  ' + $f.LastWriteTime.ToString('HH:mm:ss') + '  ' + $f.FullName + '  ' + $f.Length + ' bytes')
+  }
+}
 Beat 'L7: the numbers'
 Beat ('  entries the dropdown offered: ' + $entryNames.Count + ' (' + ($entryNames -join ', ') + ')')
 Beat ('  German: app log lines saying so: ' + $deLines.Count + '; the rail label for Settings became [' + $deSettings + ']: ' + (@($deNames | Where-Object { $_ -eq $deSettings }).Count -gt 0))
