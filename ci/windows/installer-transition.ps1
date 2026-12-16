@@ -1316,6 +1316,25 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
       $okText = (($failBlock.Count -eq $wantCount) -and ($missing.Count -eq 0))
       if ($okText) { $badLine = ('the block is ' + $failBlock.Count + ' lines, as expected, and carries the three sentences that must be there') }
       else { $badLine = ('the block is ' + $failBlock.Count + ' line(s), expected ' + $wantCount + '; missing sentences: ' + $(if ($missing.Count -gt 0) { $missing -join ', ' } else { 'none' })) }
+      # read the finished file again: at detection time the last lines may not have been written, and a count over a
+      # partial file reports a missing line the installer did print
+      $all = @(Get-Content $outFile -ErrorAction SilentlyContinue)
+      $failBlock = @()
+      $inBlock = $false
+      foreach ($l in $all) {
+        $t = (([string]$l) -replace "`e\[[0-9;]*[A-Za-z]", '').Trim()
+        if (-not $inBlock -and $t -match '(?i)could not be updated') { $inBlock = $true }
+        if ($inBlock -and $t -ne '') { $failBlock += $t }
+        if ($inBlock -and $t -match '(?i)put back') { break }
+      }
+      $missing = @()
+      foreach ($m in $mustHave) { if (@($failBlock | Where-Object { $_ -match $m }).Count -eq 0) { $missing += $m } }
+      $okText = (($failBlock.Count -eq $wantCount) -and ($missing.Count -eq 0))
+      if ($okText) { $badLine = ('the block is ' + $failBlock.Count + ' lines, as expected, and carries the sentences that must be there') }
+      else { $badLine = ('the block is ' + $failBlock.Count + ' line(s), expected ' + $wantCount + '; missing: ' + $(if ($missing.Count -gt 0) { $missing -join ', ' } else { 'none' })) }
+      Say ('  ' + $tag + ': the failure block as the finished file has it, ' + $failBlock.Count + ' line(s):')
+      $i = 0
+      foreach ($l in $failBlock) { $i++; Say ('    final[' + $i + ']: ' + $l); Rec ($tag + ' final[' + $i + ']: ' + $l) }
       Verdict ($tag + ' the failure path prints its ' + $wantCount + ' lines, and carries the sentences that must be there') $okText ($badLine + '; the run printed ' + $all.Count + ' line(s) in total')
       $holdSecs = 0
       if ($pipedSentenceAt -and $pipedExitAt) { $holdSecs = [math]::Round(($pipedExitAt - $pipedSentenceAt).TotalSeconds,1) }
