@@ -124,3 +124,20 @@ a stray quote in the path in a single run, after four builds of screenshots had 
 
 So: record state, compute verdicts from it, and never print a verdict from a variable that may be unassigned. A verdict
 from nothing is worse than no verdict, because it looks like a measurement and will be argued with.
+
+## When a test and a build disagree, check which of them changed before touching either
+
+Two expectations moved under their tests in one afternoon:
+
+- T10 required the sentence "put back", which had been removed from the block on purpose. The test would have failed a
+  correct build.
+- langnotice sets ui.language to "pt-br" expecting a rejection; on 117 the resolver accepts that key and renders
+  Portuguese, so no fallback was due and no notice appeared. The test measured a build that understood the key.
+
+In both cases the expectation was the stale thing, and in both cases reading the expectation - not watching the test
+fail - is what caught it. So: when a test and a build disagree, decide which of the two changed first. A test that is
+wrong about a correct build costs a run and, worse, teaches everyone to disbelieve the test. It sits in the same family
+as "read the source, not the capture" and "photograph the thing before believing the count".
+
+langnotice now uses a key that cannot be a language ("zz-ZZ"), so the fallback path is taken on any build. The record of
+117 keeps the earlier result: the fallback was not exercised there.
