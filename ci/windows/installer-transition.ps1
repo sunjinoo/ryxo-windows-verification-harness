@@ -1242,7 +1242,7 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
     Say ('  STAGE ' + $tag + ': installer running, started with no arguments the way a double-click does; keys into its stdin, its output into ' + (Split-Path $outFile -Leaf))
     $capAt = (Get-Date).AddSeconds(180)
     $sawMenu = $false; $sawMode = $false; $sawSentence = $false
-    $typed1 = $false; $pressed = $false
+    $typed1 = $false; $pressed = $false; $sentY = $false
     $menuBlock = @()
     while ((Get-Date) -lt $capAt) {
       Start-Sleep -Seconds 1
@@ -1261,6 +1261,14 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
         Say ('  STAGE ' + $tag + ': at the mode menu; pressing Enter for Complete')
         try { $p.StandardInput.Write("`r`n"); $p.StandardInput.Flush(); $pressed = $true } catch { Say ('  the Enter could not be written: ' + $_.Exception.Message) }
         if ($pressed) { Say ('  STAGE ' + $tag + ': pressed Enter for Complete') }
+      }
+      if (-not $sentY -and $txt -match '(?i)continue \[y,n\]') {
+        # the third prompt on the person's path: with an installation already in place the installer asks before
+        # replacing it. A person types y; the harness must type it too or the run sits here for ever.
+        $sentY = $true
+        Say ('  STAGE ' + $tag + ': it asks whether to replace the installation that is already there; answering y')
+        try { $p.StandardInput.Write("y`r`n"); $p.StandardInput.Flush() } catch { Say ('  the y could not be written: ' + $_.Exception.Message) }
+        Say ('  STAGE ' + $tag + ': answered y')
       }
       if ($txt -match '(?i)step 5/8 failed|put back|close ryxo') { $sawSentence = $true; $pipedSentenceAt = Get-Date; break }
       if ($p.HasExited) { break }
