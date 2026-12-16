@@ -172,10 +172,19 @@ function Open-Page-By-Position([int]$index, [string]$name) {
   # THE RAIL IS A COLUMN OF BUTTON-SIZED ITEMS on the left, below the title bar. Without the Y and height limits the
   # filter also catches the window title ("Ryxo - Infinity Edition 2.0.0" at 8,8 1008x23) and the whole tree, which is
   # how a walk clicked a title bar and a menu bar and called them pages.
-  $rail = @($els | Where-Object {
+  # The column also holds the window title and the CURRENT PAGE'S HEADING at the top (both at y=107-108), and a section
+  # header (MAIN/SYSTEM) before each group. Counting those as items put every index five too high - which is why a walk
+  # labelled Dashboard's counts as "skins". So: nothing above the first section header, and no section header itself.
+  $col = @($els | Where-Object {
     $_.X -lt 260 -and $_.Y -gt 60 -and $_.W -gt 20 -and $_.W -lt 400 -and $_.H -ge 18 -and $_.H -le 60 -and
     $_.Name -and $_.Name.Trim() -ne ''
   } | Sort-Object Y)
+  $firstHeader = -1
+  for ($i = 0; $i -lt $col.Count; $i++) {
+    if ($col[$i].Name.Trim() -match '^(?i)main$|^(?i)system$') { $firstHeader = $col[$i].Y; break }
+  }
+  if ($firstHeader -lt 0 -and $col.Count -gt 0) { $firstHeader = $col[0].Y }
+  $rail = @($col | Where-Object { $_.Y -ge $firstHeader -and $_.Name.Trim() -notmatch '^(?i)main$|^(?i)system$' })
   $seen = @{}
   $uniq = @()
   foreach ($e in $rail) { $k = $e.Name.Trim() + '|' + $e.Y; if (-not $seen.ContainsKey($k)) { $seen[$k] = 1; $uniq += $e } }
