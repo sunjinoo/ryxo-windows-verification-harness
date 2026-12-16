@@ -133,6 +133,20 @@ function Open-Page([string[]]$labels) {
   return ''
 }
 
+function Open-Page-By-Position([int]$index, [string]$name) {
+  # A page is found by WHERE IT SITS, not by what it is called: the rail is a column on the left and its items are in a
+  # fixed order, while a label moves with the language. The name actually clicked is printed, so the report still says
+  # which item was used - it is reported, not searched for.
+  $els = @(Get-Els)
+  $rail = @($els | Where-Object { $_.X -lt 320 -and $_.W -gt 20 -and $_.H -gt 8 -and $_.Name -and $_.Name.Trim() -ne '' } | Sort-Object Y)
+  Beat ('  the left rail exposes ' + $rail.Count + ' named item(s)')
+  if ($rail.Count -le $index) { Beat ('  position ' + $index + ' does not exist on this rail'); return '' }
+  $e = $rail[$index]
+  Beat ('  position ' + $index + ' on the rail is [' + $e.Name.Trim() + '] at ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H + '; clicking it for ' + $name)
+  try { [W32]::Click((SafeInt ($e.X + $e.W / 2)), (SafeInt ($e.Y + $e.H / 2))) } catch { }
+  Start-Sleep -Seconds 7
+  return $e.Name.Trim()
+}
 Beat ('A0: installing ' + $Edition)
 $setup = Join-Path $Root 'Setup.cmd'
 if (-not (Test-Path $setup)) { Beat '  no Setup.cmd at the package root'; Beat 'DONE'; return }
@@ -158,14 +172,19 @@ Census 'the page the app opened on'
 Shot 'start'
 
 $pages = @(
-  @{ Name = 'Dashboard';    Labels = @('Dashboard', 'Übersicht', 'لوحة النظام', 'Panel', 'Tableau de bord', 'Painel', '仪表板') },
-  @{ Name = 'Theme Engine'; Labels = @('Theme Engine', 'Design-Engine', 'محرك الثيمات', 'Motor de temas', 'Moteur de thème', '主题引擎') },
-  @{ Name = 'Desktop';      Labels = @('Desktop', 'Schreibtisch', 'سطح المكتب', 'Escritorio', 'Bureau', '桌面') },
-  @{ Name = 'Settings';     Labels = @('Settings', 'Einstellungen', 'الإعدادات', 'Configuración', 'Paramètres', '设置') }
+  @{ Name = 'Dashboard';    Labels = @('Dashboard', 'Übersicht', 'لوحة النظام', 'Panel', 'Tableau de bord', 'Painel', '仪表板'); Position = 0 },
+  @{ Name = 'Theme Engine'; Labels = @('Theme Engine', 'Design-Engine', 'محرك الثيمات', 'Motor de temas', 'Moteur de thème', '主题引擎'); Position = 1 },
+  @{ Name = 'Desktop';      Labels = @('Desktop', 'Schreibtisch', 'سطح المكتب', 'Escritorio', 'Bureau', '桌面'); Position = 6 },
+  @{ Name = 'Settings';     Labels = @('Settings', 'Einstellungen', 'الإعدادات', 'Configuración', 'Paramètres', '设置'); Position = -1 }
 )
 foreach ($pg in $pages) {
   Beat ('A2: ' + $pg.Name)
   $used = Open-Page $pg.Labels
+  if (-not $used -and $pg.Position -ge 0) {
+    # the label did not match, which happens the moment a language changes - fall back to the rail's own order
+    Beat ('  no label matched; falling back to position ' + $pg.Position + ' on the rail, which does not move with the language')
+    $used = Open-Page-By-Position $pg.Position $pg.Name
+  }
   if (-not $used) { Beat ('  ' + $pg.Name + ' was not opened, so it is not measured'); continue }
   Census ($pg.Name + ' (opened by [' + $used + '])')
   Shot $pg.Name
