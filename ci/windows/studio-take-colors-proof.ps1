@@ -127,6 +127,33 @@ function Beat-Combo-Values([string]$tag) {
     Beat ('    combo ' + $i + ' AutoId=' + $ai + ' value=[' + $v + ']')
   }
 }
+function Crop-Shot([string]$tag, [int]$x, [int]$y, [int]$w, [int]$h) {
+  # a person can see whether the dropdown now shows a theme name; the value pattern may not be implemented at all,
+  # so the picture is the cheaper proof and the two together also say something about the ComboBox's accessibility
+  try {
+    $pad = 40
+    $rx = [Math]::Max(0, $x - $pad); $ry = [Math]::Max(0, $y - $pad)
+    $rw = [Math]::Min($w + (2 * $pad), 1200); $rh = [Math]::Min($h + (2 * $pad), 400)
+    $bmp = New-Object System.Drawing.Bitmap($rw, $rh)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($rx, $ry, 0, 0, $bmp.Size)
+    $f = Join-Path $OutDir ('studio-' + $tag + '.png')
+    $bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
+    Beat ('  crop saved: ' + $f + ' (' + $rw + 'x' + $rh + ' from ' + $rx + ',' + $ry + ')')
+  } catch { Beat ('  the crop could not be taken: ' + $_.Exception.Message) }
+}
+function Empty-Name-Census([string]$tag) {
+  # a control a screen reader can reach but cannot name is worse than one that names itself in the wrong language
+  $els = @(Get-Els)
+  $kinds = @('Button', 'ComboBox', 'Edit', 'CheckBox', 'RadioButton', 'TabItem', 'ListItem', 'Slider', 'MenuItem', 'Hyperlink')
+  Beat ('  ' + $tag + ': interactive controls by kind, total and how many have no accessible name:')
+  foreach ($k in $kinds) {
+    $all = @($els | Where-Object { $_.Type -match $k })
+    if ($all.Count -eq 0) { continue }
+    $empty = @($all | Where-Object { -not $_.Name -or $_.Name.Trim() -eq '' })
+    Beat ('    ' + $k + ': ' + $all.Count + ' total, ' + $empty.Count + ' with no name')
+  }
+}
 function Click-El($el) {
   $cx = SafeInt ($el.X + $el.W / 2); $cy = SafeInt ($el.Y + $el.H / 2)
   Beat ('    clicking [' + $el.Name + '] at ' + $cx + ',' + $cy)
@@ -248,6 +275,8 @@ Beat ('  picking [' + $want.Name.Trim() + ']')
 Click-El $want
 Start-Sleep -Seconds 4
 Beat-Combo-Values 'after the pick - the source value must have changed or the pick did not take'
+Crop-Shot 'source-after-pick' $src.X $src.Y $src.W $src.H
+Empty-Name-Census 'the studio panel'
 Settings-Language | Out-Null
 
 Beat 'S5: the composition line before the click'
