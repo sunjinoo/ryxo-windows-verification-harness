@@ -1308,7 +1308,7 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
       $hit = 0
       foreach ($l in $all) {
         if ($hit -ge $wantText.Count) { break }
-        $t = ([string]$l).Trim()
+        $t = (([string]$l) -replace "`e\[[0-9;]*[A-Za-z]", '').Trim()
         if ($t -eq $wantText[$hit]) { $hit++ }
         elseif ($t -eq $wantText[0]) { $hit = 1 }
       }
@@ -1376,15 +1376,23 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
         if (-not $p1 -and $t2 -match '(?i)choose an option') { try { $q.StandardInput.Write("1`r`n"); $q.StandardInput.Flush() } catch { }; $p1 = $true; Say ('  STAGE ' + $tag + ': probe: typed 1') }
         if (-not $p2 -and $t2 -match '(?i)press enter for complete') { try { $q.StandardInput.Write("`r`n"); $q.StandardInput.Flush() } catch { }; $p2 = $true; Say ('  STAGE ' + $tag + ': probe: pressed Enter for Complete') }
         if (-not $p3 -and $t2 -match '(?i)continue \[y,n\]') { try { $q.StandardInput.Write("y`r`n"); $q.StandardInput.Flush() } catch { }; $p3 = $true; Say ('  STAGE ' + $tag + ': probe: answered y') }
-        if ($t2 -match '(?i)step 5/8 failed') { $probeSentence = Get-Date; try { $q.StandardInput.Close() } catch { }; Say ('  STAGE ' + $tag + ': probe: the sentence is there; its stdin is closed, so nothing can release a pause'); break }
+        if ($t2 -match '(?i)step 5/8 failed') { $probeSentence = Get-Date; Say ('  STAGE ' + $tag + ': probe: the sentence is there; its stdin stays open and empty - no key, and no end of input either, since a pause reads an end of input as a key'); break }
         if ($q.HasExited) { break }
       }
       if ($probeSentence) {
         Start-Sleep -Seconds 10
         $probeAlive = (-not $q.HasExited)
-        Say ('  STAGE ' + $tag + ': probe: still running 10 s after the sentence with no key available: ' + $probeAlive)
-        Verdict ($tag + ' the person''s run holds the failure open with no key available') $probeAlive ('still running 10 s after the sentence with stdin closed: ' + $probeAlive + '. A console app blocked on pause cannot have closed its console, because the console closes when the process exits.')
-        try { $q.Kill() } catch { }
+        Say ('  STAGE ' + $tag + ': probe: still running 10 s after the sentence with no key and no end of input: ' + $probeAlive)
+        Verdict ($tag + ' the person''s run holds the failure open with no key and no end of input') $probeAlive ('still running 10 s after the sentence with an open, empty stdin: ' + $probeAlive + '. A console app blocked on pause cannot have closed its console, because the console closes when the process exits.')
+        if ($probeAlive) {
+          Say ('  STAGE ' + $tag + ': probe: sending Enter to release it')
+          try { $q.StandardInput.Write("`r`n"); $q.StandardInput.Flush() } catch { }
+          try { [void]$q.WaitForExit(30000) } catch { }
+          Say ('  STAGE ' + $tag + ': probe: released, exited ' + $q.HasExited + ' with code ' + $(if ($q.HasExited) { $q.ExitCode } else { 'none' }))
+          try { $q.Kill() } catch { }
+        } else {
+          try { $q.Kill() } catch { }
+        }
         try { [void]$q.WaitForExit(15000) } catch { }
       } else {
         Say ('  STAGE ' + $tag + ': probe: the sentence never appeared within 150 s')
