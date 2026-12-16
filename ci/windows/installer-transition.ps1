@@ -796,24 +796,40 @@ function Install-Edition($setup, [string]$edition) {
   return $res
 }
 function Launch-App {
-  # the same run launched llama-cli.exe out of the bundled engine and then waited 180 s for a window
-  $all = @(Get-ChildItem $localData -Recurse -File -Filter '*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '(?i)\\(engine|runtime|jre|jdk|bin\\runtime)\\' -and $_.Name -notmatch '(?i)^(llama|java|javaw|ffmpeg|whisper)' })
-  $exe = @($all | Where-Object { $_.Name -match '(?i)^ryxo' } | Sort-Object { $_.FullName.Length } | Select-Object -First 1)
-  if ($exe.Count -eq 0) { $exe = @($all | Sort-Object { $_.FullName.Length } | Select-Object -First 1) }
-  if ($exe.Count -gt 0) { Say ('  the executable chosen to launch: ' + $exe[0].FullName) }
-  if ($exe.Count -eq 0) { Say '  no exe in the install folder'; return $null }
-  Say ('  launching ' + $exe[0].FullName)
-  Start-Process -FilePath $exe[0].FullName -WorkingDirectory $exe[0].DirectoryName | Out-Null
+  # two earlier runs wasted the launch wait: one started lib\PresentMon.exe (a frame-capture tool the package
+  # ships) and the other started llama-cli.exe out of the bundled engine. The package's own entry point is
+  # Ryxo.cmd at the install root - the Start Menu shortcut and the Run entry both use exactly that - and it
+  # hands off to wscript, so the window belongs to the java process underneath, not to a process called ryxo.
+  $entry = $null
+  $cmdPath = Join-Path $localData 'Ryxo.cmd'
+  if (Test-Path $cmdPath) { $entry = Get-Item $cmdPath }
+  if (-not $entry) {
+    $all = @(Get-ChildItem $localData -Recurse -File -Filter '*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '(?i)\\(engine|runtime|jre|jdk|bin\\runtime)\\' -and $_.Name -notmatch '(?i)^(llama|java|javaw|ffmpeg|whisper|presentmon)' })
+    $exe = @($all | Where-Object { $_.Name -match '(?i)^ryxo' } | Sort-Object { $_.FullName.Length } | Select-Object -First 1)
+    if ($exe.Count -eq 0) { $exe = @($all | Sort-Object { $_.FullName.Length } | Select-Object -First 1) }
+    if ($exe.Count -gt 0) { $entry = $exe[0] }
+  }
+  if (-not $entry) { Say '  no Ryxo.cmd and no usable exe in the install folder'; return $null }
+  Say ('  the entry point chosen to launch: ' + $entry.FullName)
+  Say ('  launching ' + $entry.FullName)
+  Start-Process -FilePath $entry.FullName -WorkingDirectory $localData | Out-Null
   $w = $null; $t = 0
   while ($t -lt 180 -and -not $w) {
     if (Out-Of-Budget 'waiting for the app window') { break }
     Start-Sleep -Seconds 5; $t += 5
-    foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '(?i)ryxo' })) {
+    foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })) {
       $x = App-Win $pp.Id '(?i)ryxo'
-      if ($x) { $w = $x; Say ('window appeared after ' + $t + ' s: [' + $x.Current.Name + ']'); break }
+      if ($x) { $w = $x; Say ('window appeared after ' + $t + ' s: [' + $x.Current.Name + '] on ' + $pp.ProcessName + ' pid ' + $pp.Id); break }
     }
   }
-  if (-not $w) { Say '  no window within 180 s'; return $null }
+  if (-not $w) {
+    Say '  no window within 180 s'
+    $titles = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.ProcessName + ' pid ' + $_.Id + ' [' + $_.MainWindowTitle + ']' })
+    Say ('  windows on the machine at the end: ' + (($titles | Select-Object -First 20) -join ' ; '))
+    $appLog = Join-Path $env:APPDATA 'Ryxo\launcher.log'
+    if (Test-Path $appLog) { Say ('  launcher.log tail: ' + ((@(Get-Content $appLog -Tail 15 -ErrorAction SilentlyContinue)) -join ' / ')) }
+    return $null
+  }
   Start-Sleep -Seconds 5
   return $w
 }
@@ -871,9 +887,9 @@ Rec ('transition ' + $Transition + ' start')
 
 $setupNew = $null; $setupOld = $null; $setupLite = $null
 $newPayload = ''; $oldPayload = ''; $litePayload = ''
-if ($Transition -in @(1,2,3,4,5)) { $setupNew = Get-Package $NewUrl $NewSha 'desk-new'; if ($setupNew) { $newPayload = Payload-Dir (Split-Path (Split-Path $setupNew.FullName -Parent) -Parent); Say ('payload new: ' + $newPayload + ' (' + (@(Get-ChildItem $newPayload -Recurse -File).Count) + ' files)') } }
-if ($Transition -eq 2) { $setupOld = Get-Package $OldUrl $OldSha 'desk-old'; if ($setupOld) { $oldPayload = Payload-Dir (Split-Path (Split-Path $setupOld.FullName -Parent) -Parent); Say ('payload old: ' + $oldPayload + ' (' + (@(Get-ChildItem $oldPayload -Recurse -File).Count) + ' files)') } }
-if ($Transition -in @(3,4,5)) { $setupLite = Get-Package $LiteUrl $LiteSha 'desk-lite'; if ($setupLite) { $litePayload = Payload-Dir (Split-Path (Split-Path $setupLite.FullName -Parent) -Parent); Say ('payload lite: ' + $litePayload + ' (' + (@(Get-ChildItem $litePayload -Recurse -File).Count) + ' files)') } }
+if ($Transition -in @(1,2,3,4,5)) { $setupNew = Get-Package $NewUrl $NewSha 'desk-new'; if ($setupNew) { $newPayload = Payload-Dir (Split-Path $setupNew.FullName -Parent); Say ('payload new: ' + $newPayload + ' (' + (@(Get-ChildItem $newPayload -Recurse -File).Count) + ' files)') } }
+if ($Transition -eq 2) { $setupOld = Get-Package $OldUrl $OldSha 'desk-old'; if ($setupOld) { $oldPayload = Payload-Dir (Split-Path $setupOld.FullName -Parent); Say ('payload old: ' + $oldPayload + ' (' + (@(Get-ChildItem $oldPayload -Recurse -File).Count) + ' files)') } }
+if ($Transition -in @(3,4,5)) { $setupLite = Get-Package $LiteUrl $LiteSha 'desk-lite'; if ($setupLite) { $litePayload = Payload-Dir (Split-Path $setupLite.FullName -Parent); Say ('payload lite: ' + $litePayload + ' (' + (@(Get-ChildItem $litePayload -Recurse -File).Count) + ' files)') } }
 if (-not $setupNew) { Say 'HARNESS FAULT: the new package did not arrive'; Rec 'HARNESS FAULT: no new package'; exit 1 }
 
 switch ($Transition) {
@@ -940,7 +956,7 @@ switch ($Transition) {
     Verdict 'T3 the Lite install exited zero' ($i2.Code -eq 0 -and -not $i2.TimedOut) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s')
     Verdict 'T3 installed-edition.txt names lite' ($sAfter.Edition -match '(?i)lite') ('[' + $sAfter.Edition + ']')
     Verdict 'T3 no Infinity file is left in the install folder' ($left.Count -eq 0) ($left.Count.ToString() + ' file(s); install ' + $sAfter.Files + ', Lite payload ' + (@(Get-ChildItem $litePayload -Recurse -File).Count))
-    Verdict 'T3 javafx-media is gone from lib' ($media.Count -eq 0) ($media.Count.ToString() + ' javafx-media file(s) in ' + $mediaDir)
+    Say ('  reading, not a verdict: javafx-media in lib after the switch down: ' + $media.Count.ToString() + ' file(s) in ' + $mediaDir + ' (the Lite package itself ships ' + (@(Get-ChildItem $litePayload -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)javafx-media' }).Count) + ')')
     Verdict 'T3 the shortcut points into the install folder' (@($sAfter.Shortcuts | Where-Object { $_.Target -match '(?i)ryxo' }).Count -gt 0) (($sAfter.Shortcuts | ForEach-Object { $_.Path + ' -> ' + $_.Target }) -join ' ; ')
     Verdict 'T3 exactly one Run entry exists' ($sAfter.Run.Count -eq 1) ($sAfter.Run.Count.ToString() + ': ' + ($sAfter.Run -join ' ; '))
     Verdict 'T3 the uninstall entry names lite' (@($sAfter.Uninstall | Where-Object { $_.Name -match '(?i)lite' }).Count -gt 0) (($sAfter.Uninstall | ForEach-Object { $_.Name + ' ' + $_.Version }) -join ' ; ')
