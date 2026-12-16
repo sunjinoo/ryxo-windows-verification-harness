@@ -16,16 +16,6 @@ param(
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
   [string]$Screen = '1920x1080'
 )
-)
-<#
-The Desktop-to-AI fallback, for real, on one clean Windows machine:
-  A install Desktop Infinity, unpack RYXO AI 11.11 beside it, start Desktop only
-  B ask the assistant a question with RYXO AI not running: which engine answers (log + screenshot)
-  C read the Settings page: engine choice, connection status, disconnect
-  D start RYXO AI, link it the way a user would, ask again, read what Desktop says
-  E close RYXO AI, ask again: does Desktop step back by itself, say so, or fail
-Nothing is called a pass because a page opened. Every reading is the app's own text or log line, with a screenshot.
-#>
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $Hb = Join-Path $OutDir 'heartbeat-fallback.txt'
