@@ -923,6 +923,25 @@ function Launcher-Read {
   foreach ($j in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '(?i)^(java|javaw)$' })) { Say ('  java running: pid ' + $j.Id + ' path ' + $j.Path) }
   foreach ($c in @(Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" -ErrorAction SilentlyContinue)) { Say ('  java command line: ' + $c.CommandLine) }
 }
+function Root-Snapshot([string]$label) {
+  # the packaging agent says a successful install leaves exactly one tree in %LOCALAPPDATA%\Ryxo, with staging at
+  # %LOCALAPPDATA%\Ryxo-staging and the previous tree moved to %LOCALAPPDATA%\Ryxo.old and then deleted. So this
+  # prints the root's shape and the state of both siblings, before and after an install that lands on top of one.
+  if (Test-Path $localData) {
+    $dirs = @(Get-ChildItem $localData -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name + '=' + (@(Get-ChildItem $_.FullName -Recurse -File -ErrorAction SilentlyContinue).Count) })
+    $rf = @(Get-ChildItem $localData -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+    Say ('  SNAP ' + $label + ' root: ' + (@(Get-ChildItem $localData -Recurse -File -ErrorAction SilentlyContinue).Count) + ' file(s); dirs [' + ($dirs -join ' ; ') + ']; root files ' + $rf.Count + ' [' + (($rf | Sort-Object) -join ', ') + ']')
+    Rec ('SNAP ' + $label + ' root dirs :: ' + ($dirs -join ' | ') + ' :: root files :: ' + (($rf | Sort-Object) -join ' | '))
+  } else { Say ('  SNAP ' + $label + ' root: does not exist') }
+  foreach ($sib in @(($localData + '.old'), ($localData + '-staging'))) {
+    if (Test-Path $sib) {
+      $n = @(Get-ChildItem $sib -Recurse -File -ErrorAction SilentlyContinue).Count
+      $t = @(Get-ChildItem $sib -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+      Say ('  SNAP ' + $label + ' ' + (Split-Path $sib -Leaf) + ': EXISTS, ' + $n + ' file(s), entries [' + (($t | Sort-Object | Select-Object -First 20) -join ', ') + ']')
+      Rec ('SNAP ' + $label + ' ' + (Split-Path $sib -Leaf) + ' exists files ' + $n + ' :: ' + (($t | Sort-Object | Select-Object -First 20) -join ' | '))
+    } else { Say ('  SNAP ' + $label + ' ' + (Split-Path $sib -Leaf) + ': absent') }
+  }
+}
 switch ($Transition) {
   1 {
     Say 'transition 1 upgrade: start'
@@ -931,9 +950,11 @@ switch ($Transition) {
     $w = Launch-App
     if ($w) { About-Text $w | Out-Null; Kill-App } else { Say '  the app did not launch after the first install' }
     $sBefore = State 't1-before'
+    Root-Snapshot 't1-pre2'
     $settingsBefore = Settings-File 'infinity'
     Copy-Item $settingsBefore (Join-Path $OutDir 'settings-t1-before.json') -Force -ErrorAction SilentlyContinue
     $i2 = Install-Edition $setupNew 'infinity'
+    Root-Snapshot 't1-post2'
     $sAfter = State 't1-after'
     $diff = Settings-Diff (Join-Path $OutDir 'settings-t1-before.json') (Settings-File 'infinity')
     $left = @(Leftovers $newPayload $localData)
@@ -957,8 +978,10 @@ switch ($Transition) {
     if ($w) { About-Text $w | Out-Null; Kill-App } else { Say '  the app did not launch after the first install' }
     $sBefore = State 't2-before'
     Copy-Item (Settings-File 'infinity') (Join-Path $OutDir 'settings-t2-before.json') -Force -ErrorAction SilentlyContinue
+    Root-Snapshot 't2-pre2'
     Say '  now the older package on top'
     $i2 = Install-Edition $setupOld 'infinity'
+    Root-Snapshot 't2-post2'
     $sAfter = State 't2-after'
     $diff = Settings-Diff (Join-Path $OutDir 'settings-t2-before.json') (Settings-File 'infinity')
     $left = @(Leftovers $oldPayload $localData)
