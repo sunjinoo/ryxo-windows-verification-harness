@@ -264,9 +264,28 @@ foreach ($c in $cs) {
 }
 if ($srcIdx -lt 1) { Beat '  no ComboBox carries the take-a-part prompt, so the source selector cannot be identified'; Beat 'DONE'; return }
 $srcEl = $cs[$srcIdx - 1]
+$srcAuto = $srcEl.Current.AutomationId
 $box = $null
-foreach ($e in @(Get-Els)) { if ($e.AutoId -eq $srcEl.Current.AutomationId) { $box = $e; break } }
+foreach ($e in @(Get-Els)) { if ($e.AutoId -eq $srcAuto) { $box = $e; break } }
 if (-not $box) { Beat '  the source selector has no geometry, so it cannot be clicked'; Beat 'DONE'; return }
+# the panel scrolls: on the first attempt the source selector sat at y=1206 in a 768-tall window, the click landed
+# on nothing, and the only list item in the tree was the system menu. Scroll until it is inside the window.
+$wr = $null; try { $wr = $script:win.Current.BoundingRectangle } catch { }
+$winBottom = 700
+if ($wr) { $winBottom = (SafeInt $wr.Y) + (SafeInt $wr.Height) - 60 }
+Beat ('  the source selector is at y=' + $box.Y + '; the window bottom for clicking is ' + $winBottom)
+$tries = 0
+while ($box.Y -gt $winBottom -and $tries -lt 12) {
+  $tries++
+  try { [W32]::SetCursorPos(600, 500); [W32]::mouse_event(0x0800, 0, 0, -360, [IntPtr]::Zero) } catch { }
+  Start-Sleep -Seconds 2
+  $box = $null
+  foreach ($e in @(Get-Els)) { if ($e.AutoId -eq $srcAuto) { $box = $e; break } }
+  if (-not $box) { break }
+  Beat ('  after scroll ' + $tries + ' the source selector is at y=' + $box.Y)
+}
+if (-not $box) { Beat '  the source selector disappeared while scrolling'; Beat 'DONE'; return }
+if ($box.Y -gt $winBottom) { Beat ('  the source selector never came inside the window (' + $box.Y + ' > ' + $winBottom + '), so it is not clicked'); Beat 'DONE'; return }
 Click-El $box
 Start-Sleep -Seconds 3
 $items = @((Get-Els) | Where-Object { $_.Type -match 'ListItem|MenuItem' -and $_.W -gt 0 -and $_.H -gt 0 -and $_.Name -and $_.Name.Trim() -ne '' })
