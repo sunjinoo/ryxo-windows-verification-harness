@@ -1193,112 +1193,125 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
   $pipedThree = @()
   $pipedTail = @()
   if ($interactive) {
-    # THE PERSON'S PATH, DRIVEN OVER PIPES.
+    # THE PERSON'S PATH, DRIVEN THROUGH A PIPE AND READ OFF A FILE.
     # A console window cannot be enumerated in this runner's session - two harnesses never saw a single one - so the
-    # person's run is driven through stdin and read through stdout instead. The menu answers go into the pipe; the
-    # failure sentences come off the stream. The sentence arriving on the stream is itself the proof that the failure
-    # path ran, rather than an inference from a picture of a window.
-    # The hold is measured, not captured: a console application blocked on pause cannot have closed its console,
-    # because the console closes when the process exits. "Still running ten seconds after it printed the sentence" is
-    # therefore evidence the window is open. That is an inference from the process state and it is reported as one.
-    $errFile = Join-Path $OutDir ('t10-stderr.txt')
+    # person's run is answered through stdin and read through a file: the menu keys go into the pipe, and everything
+    # the run prints lands in a file this script can read at any moment. A file, not a stream, because a batch file's
+    # output through a pipe arrives in blocks and can sit unwritten for minutes; the file is complete as soon as it is
+    # flushed, and it survives the process.
+    # The sentence appearing in that file is the proof the failure path ran. The hold is measured: a console
+    # application blocked on pause cannot have closed its console, because the console closes when the process exits,
+    # so "still running ten seconds after the sentence appeared" is evidence the window is open. That is an inference
+    # from the process state, not a picture of the window, and it is reported as one.
+
+    # first: where the mode menu's sizes come from. The menu runs this tool and parses its lines; running it here the
+    # same way, with its errors kept, says whether "unknown" is an empty table or a tool that never spoke.
+    $modesOut = Join-Path $OutDir 't10-modes-tool.txt'
+    $modesErr = Join-Path $OutDir 't10-modes-tool-err.txt'
+    $javaExe = Join-Path $setup.DirectoryName 'runtime\bin\java.exe'
+    $jarFile = Join-Path $setup.DirectoryName 'lib\ryxo.jar'
+    if ((Test-Path $javaExe) -and (Test-Path $jarFile)) {
+      Say ('  ' + $tag + ': running the mode-size tool the menu runs, keeping its errors this time')
+      $mt = Start-Process -FilePath $javaExe -ArgumentList ('-cp "' + $jarFile + '" com.dsx.pkg.InstallModesTool "' + $setup.DirectoryName + '"') -RedirectStandardOutput $modesOut -RedirectStandardError $modesErr -PassThru -WindowStyle Hidden -Wait
+      Say ('  ' + $tag + ': the size tool exited ' + $mt.ExitCode)
+      foreach ($l in @(Get-Content $modesOut -ErrorAction SilentlyContinue)) { Say ('    modes: ' + $l); Rec ($tag + ' modes: ' + $l) }
+      foreach ($l in @(Get-Content $modesErr -ErrorAction SilentlyContinue)) { Say ('    modes err: ' + $l); Rec ($tag + ' modes err: ' + $l) }
+      $mm = @(Get-Content $modesOut -ErrorAction SilentlyContinue | Where-Object { $_ -match '^mode minimal ' })
+      if ($mm.Count -gt 0) {
+        $tok = @($mm[0] -split '\s+')
+        Say ('  ' + $tag + ': the menu parses this line: [' + $mm[0] + ']; its tokens 6 and 7 are [' + $tok[5] + '] and [' + $tok[6] + ']')
+        Rec ($tag + ' menu parses: ' + $mm[0] + ' :: tokens 6,7 = ' + $tok[5] + ' | ' + $tok[6])
+      } else {
+        Say ('  ' + $tag + ': the size tool printed no "mode minimal" line, so the menu can only show unknown')
+      }
+    } else { Say ('  NOT TESTED ' + $tag + ': the package carries no runtime\bin\java.exe or no lib\ryxo.jar to measure with') }
+
+    $outFile = Join-Path $OutDir 't10-person-run-stdout.txt'
+    $errFile = Join-Path $OutDir 't10-person-run-stderr.txt'
+    Remove-Item $outFile -ErrorAction SilentlyContinue
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $env:ComSpec
-    $psi.Arguments = '/c ""' + $setup.FullName + '" 2>"' + $errFile + '""'
+    $psi.Arguments = '/c ""' + $setup.FullName + '" > "' + $outFile + '" 2> "' + $errFile + '""'
     $psi.WorkingDirectory = $setup.DirectoryName
     $psi.UseShellExecute = $false
     $psi.RedirectStandardInput = $true
-    $psi.RedirectStandardOutput = $true
     $psi.CreateNoWindow = $true
     $p = New-Object System.Diagnostics.Process
     $p.StartInfo = $psi
     [void]$p.Start()
-    Say ('  STAGE ' + $tag + ': installer running, started with no arguments the way a double-click does, stdin and stdout piped')
+    Say ('  STAGE ' + $tag + ': installer running, started with no arguments the way a double-click does; keys into its stdin, its output into ' + (Split-Path $outFile -Leaf))
     $capAt = (Get-Date).AddSeconds(180)
     $sawMenu = $false; $sawMode = $false; $sawSentence = $false
-    $three = New-Object System.Collections.ArrayList
-    $tail = New-Object System.Collections.ArrayList
-    $rt = $null
-    $lineCount = 0
-    while ($true) {
-      if ((Get-Date) -gt $capAt) {
-        Say ('  STAGE ' + $tag + ': the 180 s wall-clock cap for this transition was reached; stopping the installer')
-        Rec ('WALL CLOCK CAP ' + $tag + ' at 180 s; stages reached: menu=' + $sawMenu + ' mode=' + $sawMode + ' sentence=' + $sawSentence)
-        $pathOk = $false; $pathStuck = 'wall-clock cap at 180 s'
-        try { $p.Kill() } catch { }
-        break
-      }
-      if ($rt -eq $null) { $rt = $p.StandardOutput.ReadLineAsync() }
-      if (-not $rt.Wait(2000)) { continue }
-      $line = $rt.Result
-      $rt = $null
-      if ($line -eq $null) { break }
-      $lineCount++
-      [void]$tail.Add($line); if ($tail.Count -gt 50) { [void]$tail.RemoveAt(0) }
-      Say ('    out: ' + $line)
-      if (-not $sawMenu -and $line -match '(?i)choose an option') {
+    $typed1 = $false; $pressed = $false
+    $menuBlock = @()
+    while ((Get-Date) -lt $capAt) {
+      Start-Sleep -Seconds 1
+      $txt = ''
+      if (Test-Path $outFile) { try { $txt = (Get-Content $outFile -Raw -ErrorAction SilentlyContinue) } catch { $txt = '' } }
+      if (-not $txt) { $txt = '' }
+      if (-not $sawMenu -and $txt -match '(?i)choose an option') {
         $sawMenu = $true
         Say ('  STAGE ' + $tag + ': at the main menu; typing 1 for Install')
-        try { $p.StandardInput.Write("1`r`n"); $p.StandardInput.Flush() } catch { Say ('  the 1 could not be written: ' + $_.Exception.Message) }
-        Say ('  STAGE ' + $tag + ': typed 1')
+        try { $p.StandardInput.Write("1`r`n"); $p.StandardInput.Flush(); $typed1 = $true } catch { Say ('  the 1 could not be written: ' + $_.Exception.Message) }
+        if ($typed1) { Say ('  STAGE ' + $tag + ': typed 1') }
       }
-      if (-not $sawMode -and $line -match '(?i)press enter for complete') {
+      if (-not $sawMode -and $txt -match '(?i)press enter for complete') {
         $sawMode = $true
+        $menuBlock = @(($txt -split "`r?`n") | Where-Object { $_ -match '(?i)what should this install|minimal|complete  |custom|press enter for complete' })
         Say ('  STAGE ' + $tag + ': at the mode menu; pressing Enter for Complete')
-        try { $p.StandardInput.Write("`r`n"); $p.StandardInput.Flush() } catch { Say ('  the Enter could not be written: ' + $_.Exception.Message) }
-        Say ('  STAGE ' + $tag + ': pressed Enter for Complete')
+        try { $p.StandardInput.Write("`r`n"); $p.StandardInput.Flush(); $pressed = $true } catch { Say ('  the Enter could not be written: ' + $_.Exception.Message) }
+        if ($pressed) { Say ('  STAGE ' + $tag + ': pressed Enter for Complete') }
       }
-      if (-not $sawSentence -and $line -match '(?i)step 5/8 failed|put back|close ryxo') {
-        $sawSentence = $true
-        $pipedSentenceAt = Get-Date
-        Say ('  STAGE ' + $tag + ': the failure sentence is on the stream ' + [math]::Round(($pipedSentenceAt - $t0).TotalSeconds,1) + ' s after start; collecting the lines and polling for the hold')
-      }
-      if ($sawSentence) {
-        [void]$three.Add($line)
-        if ($three.Count -ge 3) { break }
-      }
+      if ($txt -match '(?i)step 5/8 failed|put back|close ryxo') { $sawSentence = $true; $pipedSentenceAt = Get-Date; break }
+      if ($p.HasExited) { break }
     }
-    if (-not $sawMenu -and $pathOk) { $pathOk = $false; $pathStuck = 'main menu (no "Choose an option" on the stream)' }
-    elseif (-not $sawMode -and $pathOk) { $pathOk = $false; $pathStuck = 'mode menu (no "Press Enter for Complete" on the stream)' }
-    if (-not $sawSentence -and $pathOk) { $pathOk = $false; $pathStuck = 'the steps (the install never reached the promote failure)' }
     if ($sawSentence) {
-      Say ('  STAGE ' + $tag + ': found it - the three lines off the stream, verbatim and in arrival order:')
-      $i = 0
-      foreach ($l in $three) { $i++; Say ('    line ' + $i + ': ' + $l); Rec ($tag + ' line ' + $i + ': ' + $l) }
+      Say ('  STAGE ' + $tag + ': found it - the failure sentence is in the file ' + [math]::Round(($pipedSentenceAt - $t0).TotalSeconds,1) + ' s after start')
+      $all = @(Get-Content $outFile -ErrorAction SilentlyContinue)
+      $want = @('(?i)close ryxo', '(?i)step 5/8 failed', '(?i)put back')
+      $three = New-Object System.Collections.ArrayList
+      foreach ($wnt in $want) {
+        foreach ($l in $all) { if ($l -match $wnt) { [void]$three.Add($l); break } }
+      }
       $pipedThree = @($three)
+      Say ('  ' + $tag + ': the three lines, verbatim and in order:')
+      $i = 0
+      foreach ($l in $pipedThree) { $i++; Say ('    line ' + $i + ': ' + $l); Rec ($tag + ' line ' + $i + ': ' + $l) }
+      if ($menuBlock.Count -gt 0) {
+        Say ('  ' + $tag + ': the mode menu block, verbatim, with the sizes on its three lines:')
+        foreach ($l in $menuBlock) { Say ('    menu: ' + $l); Rec ($tag + ' menu: ' + $l) }
+      }
       Say ('  STAGE ' + $tag + ': polling for the hold - waiting 10 s before any key is sent')
       Start-Sleep -Seconds 10
       $pipedAlive = (-not $p.HasExited)
       Say ('  STAGE ' + $tag + ': alive after the 10 s hold: ' + $pipedAlive)
       try { $p.StandardInput.Write("`r`n"); $p.StandardInput.Flush() } catch { Say ('  the key could not be written: ' + $_.Exception.Message) }
       Say ('  STAGE ' + $tag + ': sent a key; waiting for the process to exit')
-    }
-    # drain whatever is left so the tail and the exit code are both real
-    while ($true) {
-      $r2 = $p.StandardOutput.ReadLineAsync()
-      if (-not $r2.Wait(3000)) { if ($p.HasExited) { break } else { continue } }
-      $l2 = $r2.Result
-      if ($l2 -eq $null) { break }
-      [void]$tail.Add($l2); if ($tail.Count -gt 50) { [void]$tail.RemoveAt(0) }
-      Say ('    out: ' + $l2)
+      $pipedTail = @(Get-Content $outFile -ErrorAction SilentlyContinue | Select-Object -Last 50)
+    } elseif ((Get-Date) -ge $capAt) {
+      Say ('  STAGE ' + $tag + ': the 180 s wall-clock cap for this transition was reached; stopping the installer')
+      Rec ('WALL CLOCK CAP ' + $tag + ' at 180 s; stages reached: menu=' + $sawMenu + ' mode=' + $sawMode + ' sentence=' + $sawSentence)
     }
     $pipedDone = $p.WaitForExit(60000)
     $pipedExitAt = Get-Date
     if ($pipedDone) { $pipedCode = $p.ExitCode } else { try { $p.Kill() } catch { } }
     Say ('  STAGE ' + $tag + ': exited ' + $pipedDone + ' with code ' + $pipedCode)
-    $pipedTail = @($tail)
-    Say ('  ' + $tag + ': the last ' + $pipedTail.Count + ' line(s) of the person''s run, verbatim:')
-    foreach ($l in $pipedTail) { Rec ($tag + ' tail: ' + $l) }
-    # the assertions
+    if (-not $sawMenu) { $pathOk = $false; $pathStuck = 'main menu (no "Choose an option" in the run''s own output)' }
+    elseif (-not $sawMode) { $pathOk = $false; $pathStuck = 'mode menu (no "Press Enter for Complete" in the run''s own output)' }
+    elseif (-not $sawSentence) { $pathOk = $false; $pathStuck = 'the steps (the install never reached the promote failure)' }
+    if ($pipedTail.Count -gt 0) {
+      Say ('  ' + $tag + ': the last ' + $pipedTail.Count + ' line(s) of the person''s run, verbatim:')
+      foreach ($l in $pipedTail) { Rec ($tag + ' tail: ' + $l) }
+    }
     if ($pathOk) {
-      $want = @('(?i)close ryxo', '(?i)step 5/8 failed', '(?i)put back')
       $orderOk = ($pipedThree.Count -ge 3)
       $i = 0
       while ($orderOk -and $i -lt 3) { if ($pipedThree[$i] -notmatch $want[$i]) { $orderOk = $false }; $i++ }
-      Verdict ($tag + ' the three lines print, in this order: close Ryxo, step 5/8 failed, put back') $orderOk ('lines captured: ' + $pipedThree.Count + '; first [' + $pipedThree[0] + ']')
+      Verdict ($tag + ' the three lines print, in this order: close Ryxo, step 5/8 failed, put back') $orderOk ('lines captured: ' + $pipedThree.Count + '; first [' + $(if ($pipedThree.Count -gt 0) { $pipedThree[0] } else { '' }) + ']')
       $holdSecs = 0
       if ($pipedSentenceAt -and $pipedExitAt) { $holdSecs = [math]::Round(($pipedExitAt - $pipedSentenceAt).TotalSeconds,1) }
       Verdict ($tag + ' the person''s run holds after the sentence instead of closing') ($pipedAlive -and $holdSecs -ge 10) ('still running 10 s after the sentence: ' + $pipedAlive + '; measured sentence to exit: ' + $holdSecs + ' s. This is an inference from the process state, not a picture of the window: a console app blocked on pause cannot have closed its console, because the console closes when the process exits.')
+      Verdict ($tag + ' the installer exited with code 6') ($pipedCode -eq 6) ('exit ' + $pipedCode + ' after ' + [math]::Round(($pipedExitAt - $t0).TotalSeconds,1) + ' s')
     } else {
       $note = 'INSTRUMENT NOTE - transition ' + $Transition + ' (' + $tag + ')' + "`r`n" +
         'This run did not reach the installer''s steps: ' + $pathStuck + '.' + "`r`n" +
@@ -1308,10 +1321,6 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
       Rec ('INSTRUMENT NOTE: ' + $pathStuck + '; the sentence and exit-code assertions are UNMEASURED')
       Unmeasured ($tag + ' the three lines print, in this order: close Ryxo, step 5/8 failed, put back') ('the harness never got to the steps - ' + $pathStuck + '; this is the harness, not the package')
       Unmeasured ($tag + ' the person''s run holds after the sentence instead of closing') ('the harness never got to the steps - ' + $pathStuck)
-    }
-    if ($pathOk) {
-      Verdict ($tag + ' the installer exited with code 6') ($pipedCode -eq 6) ('exit ' + $pipedCode + ' after ' + [math]::Round(($pipedExitAt - $t0).TotalSeconds,1) + ' s')
-    } else {
       Unmeasured ($tag + ' the installer exited with code 6') ('the run was stopped by the harness - ' + $pathStuck + '; exit ' + $pipedCode + ' is the harness, not a code the installer chose')
     }
   } else {
