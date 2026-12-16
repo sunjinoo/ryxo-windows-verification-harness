@@ -288,6 +288,25 @@ foreach ($pg in $pages) {
   Census ($pg.Name + ' (opened by [' + $used + '])')
   Shot $pg.Name
 }
+# SETTINGS BY TWO ROUTES. Clicking the item labelled Settings landed on "Desktop customisation" and the question has
+# been open all day: does that rail item really open Desktop's page, or did the label click land somewhere else? Both
+# routes are taken and both headings printed, so the answer is a page title rather than an inference from two counts.
+Beat 'A2b: Settings by its label, then by its rail position'
+$hLabel = ''
+$uLabel = Open-Page @('Settings', 'Einstellungen', 'الإعدادات', 'Configuración', 'Paramètres', '设置')
+if ($uLabel) { Start-Sleep -Seconds 3; $hLabel = Read-Heading }
+$setIdx = -1
+if ($pageIds.Count -gt 0) { $setIdx = [array]::IndexOf($pageIds, 'settings') }
+$hPos = ''
+if ($setIdx -ge 0) {
+  $uPos = Open-Page-By-Position $setIdx 'settings'
+  if ($uPos) { Start-Sleep -Seconds 3; $hPos = Read-Heading }
+}
+Beat ('  Settings by its label [' + $uLabel + ']: heading [' + $hLabel + ']')
+Beat ('  Settings by rail position ' + $setIdx + ' [' + $uPos + ']: heading [' + $hPos + ']')
+if ($hLabel -and $hPos -and $hLabel -eq $hPos) { Beat '  both routes land on the same page, so the duplicate is in the rail rather than in the reader' }
+else { Beat '  the two routes land on different pages, so the label click and the position click are not the same item' }
+
 if ($pageIds.Count -gt 0) {
   # WIDEN THE COVERAGE. The four pages above are the ones with translated labels; the rest are reached by their
   # position on the rail, which is the build's own registration order. Each attempt prints the heading it landed on, so
