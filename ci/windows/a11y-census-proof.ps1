@@ -94,7 +94,26 @@ function Lang-Now {
   Beat ('  at this moment the settings file says ui.language = [' + $l + ']')
   return $l
 }
-function Read-Heading {
+function Get-Rail {
+  # The rail is read fresh every time it is needed: a snapshot taken before a navigation goes stale, and a stale
+  # position clicks whatever now sits there. The version chip at the foot of the rail is not an item.
+  $col = @(Get-Els | Where-Object {
+    $_.X -lt 260 -and $_.Y -gt 60 -and $_.W -gt 20 -and $_.W -lt 400 -and $_.H -ge 18 -and $_.H -le 60 -and
+    $_.Name -and $_.Name.Trim() -ne '' -and $_.Name.Trim() -notmatch '^v\d' -and $_.Name.Trim() -notmatch '(?i)^main$|^(?i)system$|^(?i)info$'
+  } | Sort-Object Y)
+  $seen = @{}; $uniq = @()
+  foreach ($e in $col) { $k = $e.Name.Trim() + '|' + $e.Y; if (-not $seen.ContainsKey($k)) { $seen[$k] = 1; $uniq += $e } }
+  return @($uniq)
+}
+function Click-Rail-By-Name([string]$label) {
+  $rail = @(Get-Rail)
+  $hit = @($rail | Where-Object { $_.Name.Trim() -eq $label })
+  if ($hit.Count -eq 0) { return '' }
+  $e = $hit[0]
+  try { [W32]::Click((SafeInt ($e.X + $e.W / 2)), (SafeInt ($e.Y + $e.H / 2))) } catch { }
+  Start-Sleep -Seconds 6
+  return $e.Name.Trim()
+}function Read-Heading {
   # THE PAGE'S OWN HEADING, printed before its counts. Two pages measuring identically is then a visible fact - either
   # the heading says the same thing twice or the same page was measured twice - rather than two identical pairs of
   # numbers a reader has to interpret.
@@ -347,7 +366,7 @@ if ($pageIds.Count -gt 0) {
       continue
     }
     $before = Read-Heading
-    $clicked = Open-Page-By-Position $mi $lab
+    $clicked = Click-Rail-By-Name $lab
     $after = Read-Heading
     if (-not $clicked) { Beat ('  rail[' + $mi + '] label [' + $lab + ']: no clickable item at that position'); $mi++; continue }
     $match = ($after -eq $lab) -or ($after -match [regex]::Escape($lab)) -or ($lab -match [regex]::Escape($after))
