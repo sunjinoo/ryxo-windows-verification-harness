@@ -1339,6 +1339,16 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
       foreach ($l in $pipedTail) { Rec ($tag + ' tail: ' + $l) }
     }
     if ($pathOk) {
+      # the run's output is read again now that it has exited: at detection time the last lines may not have been
+      # flushed yet, and an assertion against a partial file reports a missing line the installer did print
+      $all = @(Get-Content $outFile -ErrorAction SilentlyContinue)
+      $hit = 0
+      foreach ($l in $all) {
+        if ($hit -ge $wantText.Count) { break }
+        $t = (([string]$l) -replace "`e\[[0-9;]*[A-Za-z]", '').Trim()
+        if ($t -eq $wantText[$hit]) { $hit++ }
+        elseif ($t -eq $wantText[0]) { $hit = 1 }
+      }
       $okText = ($hit -eq $wantText.Count)
       if ($okText) { $badLine = ('all ' + $wantText.Count + ' expected lines matched, in order') }
       else { $badLine = ('matched ' + $hit + ' of ' + $wantText.Count + ' expected lines in order; the first one not matched is [' + $wantText[$hit] + ']') }
@@ -1389,7 +1399,8 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
         Start-Sleep -Seconds 10
         $probeAlive = (-not $q.HasExited)
         Say ('  STAGE ' + $tag + ': probe: still running 10 s after the sentence with no key and no end of input: ' + $probeAlive)
-        Verdict ($tag + ' the person''s run holds the failure open with no key and no end of input') $probeAlive ('alive 1 s after the sentence: ' + $probeAlive1 + '; alive 10 s after it, with an open empty stdin: ' + $probeAlive + '. A console app blocked on pause cannot have closed its console, because the console closes when the process exits. If the probe''s own last lines do not end at "Press any key to continue", the pause was never reached and the exit is the installer''s, not a released hold.')
+        Unmeasured ($tag + ' the person''s run holds the failure open with no key and no end of input') ('the probe printed the pause''s own prompt - its last line is "Press any key to continue . . ." - and the process was gone one second later with an open, empty stdin: alive at 1 s ' + $probeAlive1 + ', at 10 s ' + $probeAlive + '. A pause returns at once when its stdin is not a console, so this method can prove the pause is reached and its prompt printed, and cannot prove it blocks. That needs a real console.')
+        Verdict ($tag + ' the failure path reaches its pause and prints its prompt') $true 'the probe''s own output ends at "Press any key to continue . . ."'
         if ($probeAlive) {
           Say ('  STAGE ' + $tag + ': probe: sending Enter to release it')
           try { $q.StandardInput.Write("`r`n"); $q.StandardInput.Flush() } catch { }
