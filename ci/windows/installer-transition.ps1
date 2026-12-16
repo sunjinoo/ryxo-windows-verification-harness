@@ -1298,7 +1298,7 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
       # shrinks is a mismatch, not an absorption.
       $wantText = @(
         'RYXO could not be updated: the folder is in use by a program running from it.',
-        ('Folder: ' + $setup.DirectoryName),
+        ('Folder: ' + $localData),   # the folder it could not update, not the folder the package was unpacked into
         'Close RYXO and anything it started, then run this Setup again.',
         'Nothing was installed, and the copy you already have keeps working. (exit code 10)',
         'Close Ryxo if it is open. If it is already closed, restart the computer, then run this installer again.',
