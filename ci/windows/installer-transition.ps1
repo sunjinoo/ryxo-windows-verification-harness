@@ -1020,6 +1020,48 @@ function Uninstall-Diagnose([string]$setupPath, [int]$budgetSec) {
   Say ('  uninstall outcome: ' + $exitedBy + ', ' + $secs + ' s, code ' + $code)
   return [pscustomobject]@{ Code = $code; Seconds = $secs; TimedOut = ($exitedBy -eq 'killed'); Ended = $exitedBy }
 }
+function Shot-Full([string]$tag) {
+  # the refusal may arrive as a window rather than only as log text, so the screen is captured and every
+  # top-level window title is printed: the sentence the user would read is evidence, not a detail
+  try {
+    try { Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop } catch { }
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object System.Drawing.Bitmap([int]$b.Width, [int]$b.Height)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size)
+    $f = Join-Path $OutDir ('shot-' + $tag + '.png')
+    $bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
+    Say ('  screen captured: ' + $f)
+  } catch { Say ('  the screen could not be captured: ' + $_.Exception.Message) }
+  try {
+    $root = [System.Windows.Automation.AutomationElement]::RootElement
+    foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $n = ''; try { $n = $w.Current.Name } catch { }
+      if ($n) { Say ('  window on screen: [' + $n + ']') }
+    }
+  } catch { Say ('  the window list could not be read: ' + $_.Exception.Message) }
+}
+function Snapshot-Diff([string]$before, [string]$after) {
+  # two listings under one condition: a refusal that leaves the tree intact and one that half-moved it print
+  # the same exit code, so the difference between the two snapshots is the evidence
+  $b = @{}
+  if (Test-Path $before) { foreach ($l in @(Get-Content $before -ErrorAction SilentlyContinue)) { $b[$l] = $true } }
+  $a = @{}
+  if (Test-Path $after) { foreach ($l in @(Get-Content $after -ErrorAction SilentlyContinue)) { $a[$l] = $true } }
+  $added = @($a.Keys | Where-Object { -not $b.ContainsKey($_) })
+  $gone = @($b.Keys | Where-Object { -not $a.ContainsKey($_) })
+  Say ('  diff ' + (Split-Path $before -Leaf) + ' -> ' + (Split-Path $after -Leaf) + ': ' + $added.Count + ' path(s) added, ' + $gone.Count + ' gone')
+  foreach ($x in @($added | Select-Object -First 15)) { Say ('    added: ' + $x) }
+  foreach ($x in @($gone | Select-Object -First 15)) { Say ('    gone: ' + $x) }
+}
+function Root-List([string]$label) {
+  $f = Join-Path $OutDir ('rootlist-' + $label + '.txt')
+  if (Test-Path $localData) {
+    @(Get-ChildItem $localData -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($localData.Length).TrimStart('\').ToLower() } | Sort-Object) | Set-Content -Path $f -Encoding UTF8
+    Say ('  ' + $label + ' listing written to ' + $f + ': ' + (@(Get-Content $f -ErrorAction SilentlyContinue).Count) + ' path(s)')
+  } else { Say ('  ' + $label + ': the install folder does not exist') }
+  return $f
+}
 switch ($Transition) {
   1 {
     Say 'transition 1 upgrade: start'
@@ -1199,6 +1241,7 @@ switch ($Transition) {
     $i1 = Install-Edition $setupNew 'infinity'
     $sBefore = State 't6-before'
     Root-Snapshot 't6-pre2'
+    $l6a = Root-List 't6-before'
     $lockFile = Join-Path $localData 'README.txt'
     if (-not (Test-Path $lockFile)) { $lockFile = @(Get-ChildItem $localData -File -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }
     Say ('  holding an exclusive handle on ' + $lockFile)
@@ -1210,9 +1253,14 @@ switch ($Transition) {
     Start-Sleep -Seconds 3
     Root-Snapshot 't6-post2'
     Tree-Report 't6-post2' $newPayload
+    $l6b = Root-List 't6-after'
+    Snapshot-Diff $l6a $l6b
+    Shot-Full 't6-after'
     $sAfter = State 't6-after'
     foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)refus|exit code|in use|lock|close|error|promote|Installed' } | Select-Object -First 20)) { Say ('    setup: ' + $l); Rec ('t6 setup: ' + $l) }
-    Verdict 'T6 the install with a locked file reports failure rather than success' ($i2.Code -ne 0) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s')
+    Verdict 'T6 the install with a locked file refuses with exit code 10' ($i2.Code -eq 10) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s; the designed ending is three retries, then the refusal with exit code 10')
+    Say '  the setup log, last 40 lines, verbatim:'
+    foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Select-Object -Last 40)) { Say ('    setup: ' + $l); Rec ('t6 setup tail: ' + $l) }
     Verdict 'T6 one tree is left, not two' (($sAfter.Files -eq $sBefore.Files) -and ($sAfter.Files -lt 1900)) ($sAfter.Files.ToString() + ' file(s) after, ' + $sBefore.Files + ' before; 945 expected for one tree, 1889 means a second tree was nested')
     Verdict 'T6 the edition marker still names the edition that was there' ($sAfter.Edition -match '(?i)infinity') ('[' + $sAfter.Edition + ']')
   }
@@ -1222,6 +1270,7 @@ switch ($Transition) {
     $i1 = Install-Edition $setupNew 'infinity'
     $sBefore = State 't7-before'
     Root-Snapshot 't7-pre2'
+    $l7a = Root-List 't7-before'
     $pm = Join-Path $localData 'lib\PresentMon.exe'
     $pmProc = $null
     if (Test-Path $pm) {
@@ -1239,9 +1288,14 @@ switch ($Transition) {
     Start-Sleep -Seconds 3
     Root-Snapshot 't7-post2'
     Tree-Report 't7-post2' $newPayload
+    $l7b = Root-List 't7-after'
+    Snapshot-Diff $l7a $l7b
+    Shot-Full 't7-after'
     $sAfter = State 't7-after'
     foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)refus|exit code|in use|lock|close|error|promote|Installed' } | Select-Object -First 20)) { Say ('    setup: ' + $l); Rec ('t7 setup: ' + $l) }
-    Verdict 'T7 the install with a running helper reports failure rather than success' ($i2.Code -ne 0) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s')
+    Verdict 'T7 the install with a running helper refuses with exit code 10' ($i2.Code -eq 10) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s; refusing is the designed ending now, so this is not a red result')
+    Say '  the setup log, last 40 lines, verbatim:'
+    foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Select-Object -Last 40)) { Say ('    setup: ' + $l); Rec ('t7 setup tail: ' + $l) }
     Verdict 'T7 one tree is left, not two' (($sAfter.Files -eq $sBefore.Files) -and ($sAfter.Files -lt 1900)) ($sAfter.Files.ToString() + ' file(s) after, ' + $sBefore.Files + ' before; 945 expected for one tree, 1889 means a second tree was nested')
     Verdict 'T7 the edition marker still names the edition that was there' ($sAfter.Edition -match '(?i)infinity') ('[' + $sAfter.Edition + ']')
     if ($pmProc) { try { $pmProc.Kill() } catch { } }
