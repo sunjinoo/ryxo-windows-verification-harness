@@ -526,9 +526,22 @@ $elsA = @(Get-Elements)
 $arrows = @($elsA | Where-Object { $_.Type -match 'Button' -and (($_.H -le 4) -or ($_.W -le 20)) })
 Beat ('  hidden arrow buttons in the tree: ' + $arrows.Count)
 foreach ($a in $arrows) { Beat ('    arrow: Name=[' + $a.Name + '] Type=' + $a.Type + ' AutoId=' + $a.AutoId + ' at ' + $a.X + ',' + $a.Y + ' ' + $a.W + 'x' + $a.H) }
-$arNamed = @($arrows | Where-Object { $_.Name -match '[\u0600-\u06FF]' })
-$enNamed = @($arrows | Where-Object { $_.Name -match '(?i)increment|decrement' })
-Beat ('  of those, the Name property is Arabic on: ' + $arNamed.Count + '; it is still increment or decrement on: ' + $enNamed.Count)
+# the four names the desktop side says the arrows now carry, compared by value and printed verbatim
+$up = -join ([char[]]@(0x062A,0x0645,0x0631,0x064A,0x0631,0x0020,0x0644,0x0623,0x0639,0x0644,0x0649))
+$down = -join ([char[]]@(0x062A,0x0645,0x0631,0x064A,0x0631,0x0020,0x0644,0x0623,0x0633,0x0641,0x0644))
+$fwd = -join ([char[]]@(0x062A,0x0645,0x0631,0x064A,0x0631,0x0020,0x0644,0x0644,0x0623,0x0645,0x0627,0x0645))
+$back = -join ([char[]]@(0x062A,0x0645,0x0631,0x064A,0x0631,0x0020,0x0644,0x0644,0x062E,0x0644,0x0641))
+Beat ('  expected names: up [' + $up + '] down [' + $down + '] forward [' + $fwd + '] back [' + $back + ']')
+foreach ($a in $arrows) {
+  $nm = $a.Name.Trim()
+  $which = 'none of the four'
+  if ($nm -eq $up) { $which = 'up' }
+  elseif ($nm -eq $down) { $which = 'down' }
+  elseif ($nm -eq $fwd) { $which = 'forward' }
+  elseif ($nm -eq $back) { $which = 'back' }
+  elseif ($nm -match '(?i)increment|decrement') { $which = 'STILL ENGLISH - the role is winning' }
+  Beat ('  arrow Name verbatim [' + $nm + '] matches: ' + $which)
+}
 Beat ('  the Name property is what a screen reader announces first, so Arabic here closes the question and increment here means the role is winning and the fix did not take')
 Beat 'L6b: the Arabic pages the report needs - the skin cards and the Monitors paragraph'
 $arLabels = @{}
