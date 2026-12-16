@@ -1344,6 +1344,14 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
       Unmeasured ($tag + ' the person''s run holds after the sentence instead of closing') ('this run wrote three keys into the pipe (1, Enter, y) and a pause reads whatever is waiting there, so "still running after the sentence: ' + $pipedAlive + '; sentence to exit: ' + $holdSecs + ' s" cannot be told apart from a pause released by a key already written. The hold is measured by the probe below, whose stdin is closed.')
       Verdict ($tag + ' the installer exited with code 6') ($pipedCode -eq 6) ('exit ' + $pipedCode + ' after ' + [math]::Round(($pipedExitAt - $t0).TotalSeconds,1) + ' s')
     }
+    if ($interactive -and $null -eq $pipedCode) {
+      # wait for the process once, so the exit code and elapsed time are real numbers: without this the verdict
+      # printed "exit  after -63933031135.4 s", a harness fault wearing a FAIL
+      $pipedDone = $p.WaitForExit(60000)
+      $pipedExitAt = Get-Date
+      if ($pipedDone) { $pipedCode = $p.ExitCode } else { try { $p.Kill() } catch { } }
+      Say ('  STAGE ' + $tag + ': exited ' + $pipedDone + ' with code ' + $pipedCode)
+    }
     if ($pathOk) {
       # THE HOLD, MEASURED WITH NO KEY IN THE PIPE. Same path, and stdin is closed the moment the sentence appears, so
       # nothing the harness wrote can release the pause. Still running ten seconds later is the hold; a console app
