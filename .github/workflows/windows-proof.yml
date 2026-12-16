@@ -1729,7 +1729,7 @@ jobs:
         timeout-minutes: 40
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/lang-render-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Langs 'pt-br,zh-cn,zh-CN,zh'
+          ./ci/windows/lang-render-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Langs 'pt-br,pt-BR,pt_BR,zh-cn,zh-CN,zh'
 
       - name: 'The window frame: press "Use for this theme" on the Window Frames page, look at the window, restart, look again'
         if: ${{ inputs.job == 'frame' }}
