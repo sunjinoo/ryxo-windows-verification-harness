@@ -1,0 +1,258 @@
+<#
+The Theme Studio's "take a part from a theme" path, driven as a person drives it.
+
+The text layer tried this headlessly: it selected the source theme in the dropdown, fired the button's handler in
+code, waited for the rebuild, and the composition line still read that nothing had been taken. That is a statement
+about their harness, not about the button, and the gap between firing an event and clicking a control is exactly the
+gap that hid three faults today. So this clicks.
+
+Nothing here asserts a pass. Every line is a reading, and it is written so that a click which lands on nothing still
+leaves the control list behind for the next attempt:
+  - the settings file's ui.language at the same instant as the names are read, because 112 is a frozen commit and the
+    language in it decides what every label is;
+  - the full list of items the source dropdown offers, before anything is picked;
+  - the composition line before the click, then the click, then the same line again;
+  - if the line does not change, the whole panel's text is dumped, because a part that landed somewhere unexpected is
+    still a part that landed and it changes what the defect is;
+  - the element list before and after, so the controls are recoverable from the artifact alone.
+#>
+param(
+  [string]$Root = '',
+  [string]$Edition = 'infinity',
+  [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
+  [string]$Lang = 'de'
+)
+$ErrorActionPreference = 'Continue'
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$Hb = Join-Path $OutDir ('heartbeat-studio-' + $Edition + '.txt')
+function Beat([string]$m) {
+  $line = '[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m
+  Add-Content -Path $Hb -Value $line
+  Write-Host $line
+}
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+
+$win32 = @'
+using System;
+using System.Runtime.InteropServices;
+public static class W32 {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, IntPtr e);
+  public const uint DOWN = 0x0002, UP = 0x0004;
+  public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(120); mouse_event(DOWN, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(80); mouse_event(UP, 0, 0, 0, IntPtr.Zero); }
+}
+'@
+try { Add-Type -TypeDefinition $win32 -ErrorAction Stop } catch { }
+
+function SafeInt($v) {
+  $d = 0.0
+  try { $d = [double]$v } catch { return 0 }
+  if ([double]::IsNaN($d) -or [double]::IsInfinity($d)) { return 0 }
+  if ($d -gt 100000) { return 100000 }
+  if ($d -lt -100000) { return -100000 }
+  return [int]$d
+}
+
+$script:appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
+$script:appData = Join-Path $env:APPDATA 'Ryxo'
+$script:win = $null
+
+function App-Window {
+  $root = [System.Windows.Automation.AutomationElement]::RootElement
+  foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+    $n = ''; try { $n = $w.Current.Name } catch { }
+    if ($n -match '(?i)^ryxo') { return $w }
+  }
+  return $null
+}
+
+function Get-Els {
+  if (-not $script:win) { return @() }
+  $out = @()
+  try { $all = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) } catch { return @() }
+  foreach ($e in $all) {
+    $nm = ''; $ct = ''; $ai = ''
+    try { $nm = [string]$e.Current.Name } catch { }
+    try { $ct = [string]$e.Current.ControlType.ProgrammaticName } catch { }
+    try { $ai = [string]$e.Current.AutomationId } catch { }
+    $r = $null
+    try { $r = $e.Current.BoundingRectangle } catch { }
+    $x = 0; $y = 0; $w = 0; $h = 0
+    if ($r) { $x = SafeInt $r.X; $y = SafeInt $r.Y; $w = SafeInt $r.Width; $h = SafeInt $r.Height }
+    $out = $out + [pscustomobject]@{ Name = $nm; Type = $ct; AutoId = $ai; X = $x; Y = $y; W = $w; H = $h }
+  }
+  return $out
+}
+
+function Dump-Els([string]$tag) {
+  $els = @(Get-Els)
+  Beat ('  ' + $tag + ': elements ' + $els.Count)
+  $byType = @($els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' } | Group-Object Type)
+  foreach ($g in $byType) { Beat ('    ' + ($g.Name -replace 'ControlType\.', '') + ' x' + $g.Count) }
+  foreach ($e in @($els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' -and $_.W -gt 0 -and $_.H -gt 0 } | Select-Object -First 120)) {
+    Beat ('    el ' + ($e.Type -replace 'ControlType\.', '') + ' [' + $e.Name.Trim() + '] ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H)
+  }
+}
+
+function Click-El($el) {
+  $cx = SafeInt ($el.X + $el.W / 2); $cy = SafeInt ($el.Y + $el.H / 2)
+  Beat ('    clicking [' + $el.Name + '] at ' + $cx + ',' + $cy)
+  try { [W32]::Click($cx, $cy) } catch { Beat ('    the click threw: ' + $_.Exception.Message) }
+}
+
+function Settings-Language {
+  $f = Join-Path $script:appData ('settings-' + $Edition + '.json')
+  if (-not (Test-Path $f)) { Beat ('  the settings file does not exist yet: ' + $f); return '' }
+  $j = $null
+  try { $j = Get-Content $f -Raw | ConvertFrom-Json } catch { Beat ('  the settings file is not JSON: ' + $_.Exception.Message); return '' }
+  $lang = ''
+  try { $lang = [string]$j.ui.language } catch { }
+  Beat ('  the settings file right now: ' + $f + ' (' + (Get-Item $f).Length + ' bytes), ui.language = [' + $lang + ']')
+  return $lang
+}
+
+function Set-Language([string]$want) {
+  # the app writes ui.language into settings-<edition>.json, so it can be set before a start the same way the pick
+  # would set it. The file has to exist first, which means one start and one clean stop.
+  $f = Join-Path $script:appData ('settings-' + $Edition + '.json')
+  if (-not (Test-Path $f)) { Beat '  no settings file to edit yet'; return $false }
+  $j = $null
+  try { $j = Get-Content $f -Raw | ConvertFrom-Json } catch { Beat '  the settings file is not JSON, so it is not edited'; return $false }
+  if (-not $j.ui) { $j | Add-Member -NotePropertyName ui -NotePropertyValue ([pscustomobject]@{}) -Force }
+  if ($j.ui.PSObject.Properties['language']) { $j.ui.language = $want } else { $j.ui | Add-Member -NotePropertyName language -NotePropertyValue $want -Force }
+  ($j | ConvertTo-Json -Depth 8) | Set-Content -Path $f -Encoding UTF8
+  Beat ('  ui.language set to [' + $want + '] in ' + $f + ' before the next start')
+  return $true
+}
+
+function Start-App([string]$why) {
+  $entry = Join-Path $script:appDir 'Ryxo.cmd'
+  if (-not (Test-Path $entry)) { Beat ('  no Ryxo.cmd in ' + $script:appDir); return $null }
+  Beat ('  starting ' + $entry + ' (' + $why + ')')
+  Start-Process -FilePath $entry -WorkingDirectory $script:appDir | Out-Null
+  $t = 0
+  while ($t -lt 120) {
+    Start-Sleep -Seconds 4; $t += 4
+    $w = App-Window
+    if ($w) {
+      $script:win = $w
+      $n = ''; try { $n = $w.Current.Name } catch { }
+      Beat ('  window is up after ' + $t + ' s: [' + $n + ']')
+      Start-Sleep -Seconds 6
+      return $w
+    }
+  }
+  Beat ('  no window within 120 s')
+  return $null
+}
+
+function Stop-App {
+  foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '(?i)^(java|javaw)$' })) { try { $pp.Kill(); Beat ('  closed ' + $pp.ProcessName + ' pid ' + $pp.Id) } catch { } }
+  Start-Sleep -Seconds 5
+}
+
+Beat ('S0: installing ' + $Edition + ' from ' + $Root)
+$setup = Join-Path $Root 'Setup.cmd'
+if (-not (Test-Path $setup)) { Beat '  the package has no Setup.cmd at its root'; Beat 'DONE'; return }
+$io = Join-Path $OutDir 'studio-install-out.txt'
+$ie = Join-Path $OutDir 'studio-install-err.txt'
+$p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '" /install ' + $Edition + ' /quiet')) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru -Wait
+Beat ('  the install exited with code ' + $p.ExitCode)
+foreach ($l in @(Get-Content $io -ErrorAction SilentlyContinue | Where-Object { $_.Trim() -ne '' } | Select-Object -Last 12)) { Beat ('    out: ' + $l) }
+foreach ($l in @(Get-Content $ie -ErrorAction SilentlyContinue | Where-Object { $_.Trim() -ne '' } | Select-Object -Last 6)) { Beat ('    err: ' + $l) }
+Beat ('  installed-edition.txt: [' + (@(Get-Content (Join-Path $script:appDir 'installed-edition.txt') -ErrorAction SilentlyContinue) -join ' ') + ']')
+
+Beat 'S1: one start so the settings file exists, then stop'
+$w = Start-App 'first start, to create the settings file'
+if (-not $w) { Beat '  the app did not start, so nothing below can run'; Beat 'DONE'; return }
+Settings-Language | Out-Null
+Stop-App
+
+Beat ('S2: set ui.language to ' + $Lang + ' and start again')
+Set-Language $Lang | Out-Null
+$w = Start-App ('a start in ' + $Lang)
+if (-not $w) { Beat '  the app did not start in the asked-for language'; Beat 'DONE'; return }
+Settings-Language | Out-Null
+Dump-Els 'S2 after the start'
+
+Beat 'S3: open the Theme Studio from the rail'
+$els = @(Get-Els)
+$studio = $null
+foreach ($e in $els) {
+  if ($e.Name -and $e.Name -match '(?i)^(themen-studio|theme-studio)$') { $studio = $e; break }
+}
+if (-not $studio) {
+  Beat '  no rail item matching Theme-Studio or Themen-Studio was found; the rail carries:'
+  foreach ($e in @($els | Where-Object { $_.W -gt 100 -and $_.H -ge 24 -and $_.Name } | Select-Object -First 40)) { Beat ('    rail candidate [' + $e.Name + '] ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
+  Beat 'DONE'
+  return
+}
+Click-El $studio
+Start-Sleep -Seconds 8
+Dump-Els 'S3 after opening the Theme Studio'
+
+Beat 'S4: every ComboBox on the page, and the items the source one offers'
+$els = @(Get-Els)
+$combos = @($els | Where-Object { $_.Type -match 'ComboBox' })
+Beat ('  ComboBox elements: ' + $combos.Count)
+foreach ($c in $combos) { Beat ('    combo [' + $c.Name + '] AutoId=' + $c.AutoId + ' at ' + $c.X + ',' + $c.Y + ' ' + $c.W + 'x' + $c.H) }
+$src = $null
+if ($combos.Count -gt 0) { $src = $combos[0] }
+if (-not $src) { Beat '  no ComboBox was exposed, so there is no source dropdown to open'; Beat 'DONE'; return }
+Click-El $src
+Start-Sleep -Seconds 3
+$els2 = @(Get-Els)
+$items = @($els2 | Where-Object { $_.Type -match 'ListItem|MenuItem' -and $_.Name -and $_.Name.Trim() -ne '' })
+Beat ('  the open dropdown exposes ' + $items.Count + ' entr(ies), every label in full:')
+foreach ($i in $items) { Beat ('    item [' + $i.Name.Trim() + '] at ' + $i.X + ',' + $i.Y + ' ' + $i.W + 'x' + $i.H) }
+if ($items.Count -eq 0) { Beat '  the dropdown opened but exposed no items - that is the first thing to report'; Beat 'DONE'; return }
+
+$want = $null
+foreach ($i in $items) { if ($i.Name -match '(?i)teil') { $want = $i; break } }
+if (-not $want) { Beat '  no item mentions a part (teil), so the first item is used and the pick is reported as a guess'; $want = $items[0] }
+Beat ('  picking [' + $want.Name.Trim() + ']')
+Click-El $want
+Start-Sleep -Seconds 4
+Settings-Language | Out-Null
+
+Beat 'S5: the composition line before the click'
+$els = @(Get-Els)
+$before = @($els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' -and $_.Type -match 'Text' })
+foreach ($t in $before) { if ($t.Name -match '(?i)teil|übernommen|uebernommen|keine') { Beat ('    line before: [' + $t.Name.Trim() + ']') } }
+
+Beat 'S6: click the take-the-colours button as a person clicks it'
+$els = @(Get-Els)
+$btn = $null
+foreach ($e in $els) { if ($e.Name -and $e.Name -match '(?i)bernimm|farben') { $btn = $e; break } }
+if (-not $btn) {
+  Beat '  no button matching Übernimm or Farben was found; every button on the page:'
+  foreach ($e in @($els | Where-Object { $_.Type -match 'Button' -and $_.Name } | Select-Object -First 40)) { Beat ('    button [' + $e.Name + '] ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
+  Beat 'DONE'
+  return
+}
+Beat ('  the button is reachable: [' + $btn.Name + '] at ' + $btn.X + ',' + $btn.Y + ' ' + $btn.W + 'x' + $btn.H + ' - clickable: ' + ($btn.W -gt 0 -and $btn.H -gt 0))
+Click-El $btn
+Start-Sleep -Seconds 6
+
+Beat 'S7: the same line after the click'
+$els = @(Get-Els)
+$after = @($els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' -and $_.Type -match 'Text' })
+foreach ($t in $after) { if ($t.Name -match '(?i)teil|übernommen|uebernommen|keine') { Beat ('    line after: [' + $t.Name.Trim() + ']') } }
+$b = @($before | ForEach-Object { $_.Name.Trim() }) -join ' | '
+$a = @($after | ForEach-Object { $_.Name.Trim() }) -join ' | '
+Beat ('  the line changed: ' + ($a -ne $b))
+if ($a -eq $b) {
+  Beat '  the line did not change, so the whole panel is dumped - a part that landed somewhere unexpected is still a part that landed:'
+  foreach ($t in @($after | Where-Object { $_.W -gt 100 -and $_.H -gt 0 } | Select-Object -First 60)) { Beat ('    panel [' + $t.Name.Trim() + '] ' + $t.X + ',' + $t.Y + ' ' + $t.W + 'x' + $t.H) }
+}
+
+Beat 'S8: the settings file and the app log after the click'
+Settings-Language | Out-Null
+$log = Join-Path $script:appData ('logs\ryxo.log')
+if (Test-Path $log) { foreach ($l in @(Get-Content $log -ErrorAction SilentlyContinue | Select-Object -Last 25)) { Beat ('    log: ' + $l) } }
+Dump-Els 'S8 final'
+Beat 'DONE'
