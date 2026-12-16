@@ -763,11 +763,25 @@ function Get-Package([string]$url, [string]$sha, [string]$name) {
   $bt = @(Get-ChildItem $root -Recurse -File -Filter 'BUILD.txt' -ErrorAction SilentlyContinue | Select-Object -First 1)
   $btText = ''
   if ($bt.Count -gt 0) { $btText = ((@(Get-Content $bt[0].FullName -ErrorAction SilentlyContinue)) -join ' / ') }
-  $commit = 'unknown'
-  if ($btText -match '([0-9a-fA-F]{7,40})') { $commit = $Matches[1] }
+  # BUILD.txt contract: four keys (commit, built, version, edition), read by key name and never by line order.
+  # The commit value is its first whitespace-separated token; a trailing " dirty" stays part of the value.
+  $commit = 'unknown'; $built = ''; $bver = ''; $bedition = ''
+  if ($bt.Count -gt 0) {
+    foreach ($bl in @(Get-Content $bt[0].FullName -ErrorAction SilentlyContinue)) {
+      if ($bl -match '^\s*([A-Za-z]+)\s*=\s*(.*)$') {
+        $bk = $Matches[1].ToLower(); $bv = $Matches[2].Trim()
+        if ($bk -eq 'commit') { $commit = $bv }
+        elseif ($bk -eq 'built') { $built = $bv }
+        elseif ($bk -eq 'version') { $bver = $bv }
+        elseif ($bk -eq 'edition') { $bedition = $bv }
+      }
+    }
+    if ($commit -match '^\s*([0-9a-fA-F]{7,40})(\s+dirty)?\s*$') { $commit = $Matches[1] + $Matches[2] }
+    elseif ($commit -ne 'unknown') { $commit = ($commit -split '\s+')[0] }
+  }
   Say ('BUILD ' + $commit + ' ' + (Split-Path $zip -Leaf) + ' ' + $sha)
-  if ($btText) { Say ('  BUILD.txt: ' + $btText.Substring(0, [Math]::Min(300, $btText.Length))) }
-  Rec ('BUILD ' + $commit + ' ' + (Split-Path $zip -Leaf) + ' ' + $sha + ' :: ' + $btText)
+  if ($bt.Count -gt 0) { Say ('  BUILD.txt: commit=' + $commit + ' built=' + $built + ' version=' + $bver + ' edition=' + $bedition) }
+  Rec ('BUILD ' + $commit + ' ' + (Split-Path $zip -Leaf) + ' ' + $sha + ' :: commit=' + $commit + ' built=' + $built + ' version=' + $bver + ' edition=' + $bedition)
   return $setup[0]
 }
 function Install-Edition($setup, [string]$edition) {
