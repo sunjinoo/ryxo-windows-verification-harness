@@ -197,3 +197,29 @@ On 120, Settings by its label landed on [Desktop customisation]; on 121 it lands
 120 reading is suspected of being the same fold/offset artefact as the seven above. The test that settles it: Desktop by
 name with a proven point, read its heading and counts; then Settings by name with a proven point, read its heading and
 counts. Two different pages withdraw the duplicate; the same page keeps it.
+
+## The right-edge strip: another window behind the frame, not content (2026-12-16)
+
+A column of about nine pixels of clipped glyphs sits between the content pane's scroll bar and the window frame at 1024
+and at 1600 wide. It is not the app's content. rail-nav-map-proof's "elements past the scene edge" test measured the
+window's own chrome (Minimize/Maximize/Close, the title bar, the scroll bar) because the scene is 16 px narrower than the
+window, so that test is not a measure of content overflow - do not use it as one.
+
+What decided it: SetWindowPos moved the app window 200 px left, and the area that had been behind its right edge became
+visible as the runner's own terminal full of JSON - the left halves of that window's text, seen through the app window's
+16 px unpainted right margin. Every element in the right-hand band moved with the window by exactly -200; nothing the app
+owns crosses its right edge at 1600 (0 elements), and at 1024 the only crossing element is the title-bar OS chip text at
+981,226 393x19. The app's scene is 16 px narrower and 39 px shorter than its window at both sizes (1008x681 of 1024x720,
+1404x861 of 1420x900), which is Windows 11 drawing a transparent resize border.
+
+Lesson: when a sliver of something appears at a window's edge, move the window and photograph again before calling it
+content. A strip that stays put belongs to another window.
+
+## The rail map is 25 of 25 on 121 infinity (2026-12-16)
+
+rail-nav-map-proof.ps1 with the fold fix (width >= 90, x < 250, no floor on y so scrolled-up items are still found)
+reached every rail item on 121: coverage line "the build answers 25 page(s); this walk clicked 25 rail item(s) and read
+23 distinct heading(s)". Unnamed controls: 0 on 24 of the 25 pages; Mod Forge has 1, the DESCRIPTION field
+(ControlType.Edit, automation id JavaFX10110, 626,387 341x55). Theme Studio 84/0, AI Assistant 38/0, Launcher 384/0.
+The heading rule reads the biggest text in the content area, which is why Dashboard reads [Under pressure] - that is the
+reader's choice, not the page's title (the title bar says "System dashboard").
