@@ -486,6 +486,10 @@ $opened = Open-Combo 'the language dropdown'
 if (-not $opened) { Beat '  the dropdown could not be opened, so nothing after this is measured'; Beat 'done'; return }
 $entryNames = @($script:entries | ForEach-Object { $_.Name.Trim() })
 Beat ('  the dropdown offers ' + $entryNames.Count + ' entries: ' + ($entryNames -join ' | '))
+# THE SCREEN SETTLES THE DROPDOWN, NOT THE TREE. An enumeration can pick up a neighbouring list; a photograph cannot.
+# Taken with the list still open, so a duplicate entry or a stray one is visible rather than inferred.
+Shot ('lang-' + $Edition + '-2b-dropdown-open.png')
+Beat '  the open dropdown is photographed as lang-<edition>-2b-dropdown-open.png; what is on that picture is the list'
 
 Beat 'L4: pick Deutsch, and read whether the interface follows the pick'
 $picked = Pick-Entry 'Deutsch' 'German'
