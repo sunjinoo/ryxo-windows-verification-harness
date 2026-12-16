@@ -329,6 +329,23 @@ foreach ($nm in $names) {
   Start-Sleep -Seconds 7
   $h = Census-Page $nm
   Shot ('page-' + $idx + '-' + $nm)
+  if ($nm -match '(?i)mod forge') {
+    # THE FORM ITSELF, field by field: a zero unnamed count is not the same as the right words. Each edit control is
+    # printed with the name it announces and with the caption that actually sits above it and to its left, so a field
+    # that announces the neighbouring field's caption is visible as a mismatch between the two.
+    $fel = @(Get-Els)
+    $edits = @($fel | Where-Object { $_.Type -match '(?i)edit' } | Sort-Object Y, X)
+    Beat ('  MOD FORGE FORM: ' + $edits.Count + ' edit control(s) in the tree')
+    foreach ($e in $edits) {
+      $above = @($fel | Where-Object { $_.Type -match '(?i)text' -and $_.Name -and $_.Name.Trim() -ne '' -and $_.X -le ($e.X + 60) -and $_.X -ge ($e.X - 80) -and $_.Y -lt $e.Y -and ($e.Y - $_.Y) -le 45 } | Sort-Object Y -Descending)
+      $cap = '(no caption found above it)'
+      if ($above.Count -gt 0) { $cap = $above[0].Name.Trim() }
+      $left = @($fel | Where-Object { $_.Type -match '(?i)text' -and $_.Name -and $_.Name.Trim() -ne '' -and [math]::Abs($_.Y - $e.Y) -le 14 -and $_.X -lt $e.X } | Sort-Object X -Descending)
+      $lc = '(no text to its left on its row)'
+      if ($left.Count -gt 0) { $lc = $left[0].Name.Trim() }
+      Beat ('    edit announces [' + $e.Name + '] id [' + $e.AutoId + '] at ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H + '; caption above it: [' + $cap + ']; text to its left on its row: [' + $lc + ']')
+    }
+  }
   $rows += [pscustomobject]@{ Label = $nm; Heading = $h; Tot = 0; Unn = 0 }
   if ($nm -match '(?i)automation') {
     Beat '  AUTOMATION IS OPEN: what is on screen, from UIA'
