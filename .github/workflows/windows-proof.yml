@@ -133,6 +133,7 @@ permissions:
 jobs:
   test:
     name: ${{ inputs.job }} on the downloaded package
+    if: ${{ inputs.job != 'ainsttrans' }}
     runs-on: windows-latest
     timeout-minutes: 75
     steps:
@@ -142,7 +143,7 @@ jobs:
         shell: pwsh
         run: |
           $bad = 0
-          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/guest-windows-restart-proof.ps1', './ci/windows/guest-devm-vm-restart-proof.ps1', './ci/windows/rail-scroll-proof.ps1', './ci/windows/temp-removal-check.ps1', './ci/windows/rail-sweep-proof.ps1', './ci/windows/skin-library-proof.ps1', './ci/windows/theme-keyboard-contrast.ps1', './ci/windows/page-capture-proof.ps1', './ci/windows/skin-image-proof.ps1', './ci/windows/theme-detail-probe.ps1', './ci/windows/theme-detail-probe2.ps1', './ci/windows/theme-detail-proof.ps1', './ci/windows/theme-click-path-proof.ps1', './ci/windows/window-early-close-proof.ps1', './ci/windows/desk-capture-set.ps1', './ci/windows/signin-tray-proof.ps1', './ci/windows/install-replace-proof.ps1', './ci/windows/check-artifacts.ps1', './ci/windows/published-build-proof.ps1', './ci/windows/published-replace-proof.ps1', './ci/windows/published-ai-proof.ps1', './ci/windows/model-load-proof.ps1', './ci/windows/link-join-proof.ps1', './ci/windows/ai-features-proof.ps1', './ci/windows/edition-forge-proof.ps1', './ci/windows/jar-forge-proof.ps1', './ci/windows/jar-swap-proof.ps1', './ci/windows/jar-recut-proof.ps1', './ci/windows/jar-swap-features-proof.ps1', './ci/windows/jar-swap-features2-proof.ps1', './ci/windows/theme-streaks-proof.ps1', './ci/windows/theme-streaks2-proof.ps1', './ci/windows/wallpaper-apply-proof.ps1', './ci/windows/studio-hunt-proof.ps1', './ci/windows/wallpaper-apply2-proof.ps1', './ci/windows/build104-proof.ps1', './ci/windows/studio-hunt2-proof.ps1', './ci/windows/b104b-proof.ps1', './ci/windows/apply-state-proof.ps1', './ci/windows/invoke-proof.ps1', './ci/windows/keyboard-proof.ps1', './ci/windows/studios3-proof.ps1', './ci/windows/studio-modes-proof.ps1', './ci/windows/vssave-proof.ps1', './ci/windows/vssave2-proof.ps1', './ci/windows/fallback-proof.ps1', './ci/windows/fallback2-proof.ps1', './ci/windows/ai-wizard-proof.ps1', './ci/windows/ai-fix-proof.ps1', './ci/windows/ai-engine-proof.ps1', './ci/windows/ai-link-proof.ps1', './ci/windows/link-folder-proof.ps1', './ci/windows/link-bridge-proof.ps1', './ci/windows/link-write-proof.ps1', './ci/windows/link-guard-proof.ps1', './ci/windows/link-token-proof.ps1', './ci/windows/temperature-probe.ps1', './ci/windows/chat-arith-proof.ps1', './ci/windows/chat-attrib-proof.ps1', './ci/windows/persona-ab-proof.ps1', './ci/windows/busy-send-proof.ps1', './ci/windows/gibberish-probe.ps1', './ci/windows/firstsession-probe.ps1', './ci/windows/installer-transitions-proof.ps1', './ci/windows/rtl-capture-proof.ps1', './ci/windows/lang-switch-proof.ps1', './ci/windows/trust-chain-proof.ps1', './ci/windows/setup-matrix.ps1', './ci/windows/record-proof.ps1', './ci/windows/max-record-matrix.ps1')) {
+          foreach ($f in @('./ci/windows/offline-setup-test.ps1', './ci/windows/desktop-layer-proof.ps1', './ci/windows/edition-proof.ps1', './ci/windows/taskbar-proof.ps1', './ci/windows/settings-tray-proof.ps1', './ci/windows/tray-tooltip-proof.ps1', './ci/windows/window-tray-proof.ps1', './ci/windows/tray-fail-after-hide-proof.ps1', './ci/windows/guest-reboot-proof.ps1', './ci/windows/guest-windows-restart-proof.ps1', './ci/windows/guest-devm-vm-restart-proof.ps1', './ci/windows/rail-scroll-proof.ps1', './ci/windows/temp-removal-check.ps1', './ci/windows/rail-sweep-proof.ps1', './ci/windows/skin-library-proof.ps1', './ci/windows/theme-keyboard-contrast.ps1', './ci/windows/page-capture-proof.ps1', './ci/windows/skin-image-proof.ps1', './ci/windows/theme-detail-probe.ps1', './ci/windows/theme-detail-probe2.ps1', './ci/windows/theme-detail-proof.ps1', './ci/windows/theme-click-path-proof.ps1', './ci/windows/window-early-close-proof.ps1', './ci/windows/desk-capture-set.ps1', './ci/windows/signin-tray-proof.ps1', './ci/windows/install-replace-proof.ps1', './ci/windows/check-artifacts.ps1', './ci/windows/published-build-proof.ps1', './ci/windows/published-replace-proof.ps1', './ci/windows/published-ai-proof.ps1', './ci/windows/model-load-proof.ps1', './ci/windows/link-join-proof.ps1', './ci/windows/ai-features-proof.ps1', './ci/windows/edition-forge-proof.ps1', './ci/windows/jar-forge-proof.ps1', './ci/windows/jar-swap-proof.ps1', './ci/windows/jar-recut-proof.ps1', './ci/windows/jar-swap-features-proof.ps1', './ci/windows/jar-swap-features2-proof.ps1', './ci/windows/theme-streaks-proof.ps1', './ci/windows/theme-streaks2-proof.ps1', './ci/windows/wallpaper-apply-proof.ps1', './ci/windows/studio-hunt-proof.ps1', './ci/windows/wallpaper-apply2-proof.ps1', './ci/windows/build104-proof.ps1', './ci/windows/studio-hunt2-proof.ps1', './ci/windows/b104b-proof.ps1', './ci/windows/apply-state-proof.ps1', './ci/windows/invoke-proof.ps1', './ci/windows/keyboard-proof.ps1', './ci/windows/studios3-proof.ps1', './ci/windows/studio-modes-proof.ps1', './ci/windows/vssave-proof.ps1', './ci/windows/vssave2-proof.ps1', './ci/windows/fallback-proof.ps1', './ci/windows/fallback2-proof.ps1', './ci/windows/ai-wizard-proof.ps1', './ci/windows/ai-fix-proof.ps1', './ci/windows/ai-engine-proof.ps1', './ci/windows/ai-link-proof.ps1', './ci/windows/link-folder-proof.ps1', './ci/windows/link-bridge-proof.ps1', './ci/windows/link-write-proof.ps1', './ci/windows/link-guard-proof.ps1', './ci/windows/link-token-proof.ps1', './ci/windows/temperature-probe.ps1', './ci/windows/chat-arith-proof.ps1', './ci/windows/chat-attrib-proof.ps1', './ci/windows/persona-ab-proof.ps1', './ci/windows/busy-send-proof.ps1', './ci/windows/gibberish-probe.ps1', './ci/windows/firstsession-probe.ps1', './ci/windows/installer-transitions-proof.ps1', './ci/windows/installer-transition.ps1', './ci/windows/rtl-capture-proof.ps1', './ci/windows/lang-switch-proof.ps1', './ci/windows/trust-chain-proof.ps1', './ci/windows/setup-matrix.ps1', './ci/windows/record-proof.ps1', './ci/windows/max-record-matrix.ps1')) {
             $errs = $null
             $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
             if ($errs) {
@@ -1255,18 +1256,6 @@ jobs:
         run: |
           ./ci/windows/chat-arith-proof.ps1 -AiAsset '${{ inputs.package_url }}' -AiSha '${{ inputs.package_sha256 }}' -CairoParagraphs 6 -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
 
-      - name: 'Five installer transitions: upgrade, downgrade, edition switch both ways, uninstall after a switch'
-        if: ${{ inputs.job == 'ainsttrans' }}
-        shell: pwsh
-        timeout-minutes: 170
-        env:
-          PKG_TOKEN: ${{ secrets.PKG_TOKEN }}
-          RYXO_READ_TOKEN: ${{ secrets.RYXO_READ_TOKEN }}
-        run: |
-          # package_url = the newest draft Infinity, package_url_max = an older Infinity draft,
-          # package_url_infinity = the Lite package (the only Lite that exists is in the published 105 release)
-          ./ci/windows/installer-transitions-proof.ps1 -NewUrl '${{ inputs.package_url }}' -NewSha '${{ inputs.package_sha256 }}' -OldUrl '${{ inputs.package_url_max }}' -OldSha '${{ inputs.package_sha256_max }}' -LiteUrl '${{ inputs.package_url_infinity }}' -LiteSha '${{ inputs.package_sha256_infinity }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
-
       - name: 'The Desktop-to-AI link on the shipping bytes: pair, ask, close the AI, reopen it, ask again'
         if: ${{ inputs.job == 'alinkfinal' }}
         shell: pwsh
@@ -1320,14 +1309,6 @@ jobs:
           RYXO_READ_TOKEN: ${{ secrets.RYXO_READ_TOKEN }}
         run: |
           ./ci/windows/busy-send-proof.ps1 -AiAsset '${{ inputs.package_url }}' -AiSha '${{ inputs.package_sha256 }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
-
-      - name: 'The installer transitions must leave their own record, or this run is red'
-        if: ${{ always() && inputs.job == 'ainsttrans' }}
-        shell: pwsh
-        run: |
-          $rec = Join-Path $env:RUNNER_TEMP 'shots/fallback-record.txt'
-          if (-not (Test-Path $rec)) { throw 'the installer transitions left no record, so nothing ran and this run proves nothing' }
-          Get-Content $rec
 
       - name: 'The shipping-bytes link run must leave its own record, or this run is red'
         if: ${{ always() && inputs.job == 'alinkfinal' }}
@@ -1752,6 +1733,36 @@ jobs:
         if: always()
         with:
           name: evidence-${{ inputs.job }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn
+
+  installertrans:
+    name: installer transition ${{ matrix.t }} on a clean machine
+    if: ${{ inputs.job == 'ainsttrans' }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        t: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: transition ${{ matrix.t }}
+        shell: pwsh
+        env:
+          PKG_TOKEN: ${{ secrets.PKG_TOKEN }}
+          RYXO_READ_TOKEN: ${{ secrets.RYXO_READ_TOKEN }}
+        run: |
+          # one transition per machine, so one bad transition cannot hide the other four, and each has its
+          # own budget inside the script as well as this job's timeout
+          ./ci/windows/installer-transition.ps1 -Transition ${{ matrix.t }} -NewUrl '${{ inputs.package_url }}' -NewSha '${{ inputs.package_sha256 }}' -OldUrl '${{ inputs.package_url_max }}' -OldSha '${{ inputs.package_sha256_max }}' -LiteUrl '${{ inputs.package_url_infinity }}' -LiteSha '${{ inputs.package_sha256_infinity }}' -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - name: hand over this transition's lines whatever happened
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-transition-${{ matrix.t }}
           path: ${{ runner.temp }}/shots
           if-no-files-found: warn
 
