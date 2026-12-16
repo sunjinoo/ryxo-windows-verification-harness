@@ -906,7 +906,7 @@ Rec ('transition ' + $Transition + ' start')
 
 $setupNew = $null; $setupOld = $null; $setupLite = $null
 $newPayload = ''; $oldPayload = ''; $litePayload = ''
-if ($Transition -in @(1,2,3,4,5,6,7,8,9)) { $setupNew = Get-Package $NewUrl $NewSha 'desk-new'; if ($setupNew) { $newPayload = Payload-Dir (Split-Path $setupNew.FullName -Parent); Say ('payload new: ' + $newPayload + ' (' + (@(Get-ChildItem $newPayload -Recurse -File).Count) + ' files)') } }
+if ($Transition -in @(1,2,3,4,5,6,7,8,9,10,11)) { $setupNew = Get-Package $NewUrl $NewSha 'desk-new'; if ($setupNew) { $newPayload = Payload-Dir (Split-Path $setupNew.FullName -Parent); Say ('payload new: ' + $newPayload + ' (' + (@(Get-ChildItem $newPayload -Recurse -File).Count) + ' files)') } }
 if ($Transition -in @(2,8,9)) { $setupOld = Get-Package $OldUrl $OldSha 'desk-old'; if ($setupOld) { $oldPayload = Payload-Dir (Split-Path $setupOld.FullName -Parent); Say ('payload old: ' + $oldPayload + ' (' + (@(Get-ChildItem $oldPayload -Recurse -File).Count) + ' files)') } }
 if ($Transition -in @(3,4,5)) { $setupLite = Get-Package $LiteUrl $LiteSha 'desk-lite'; if ($setupLite) { $litePayload = Payload-Dir (Split-Path $setupLite.FullName -Parent); Say ('payload lite: ' + $litePayload + ' (' + (@(Get-ChildItem $litePayload -Recurse -File).Count) + ' files)') } }
 if (-not $setupNew) { Say 'HARNESS FAULT: the new package did not arrive'; Rec 'HARNESS FAULT: no new package'; exit 1 }
@@ -1131,6 +1131,97 @@ function Lock-Case([string]$tag, $setup, [string]$how) {
   if ($proc) { try { $proc.Kill() } catch { } }
   Say ('  ' + $tag + ': done')
 }
+function Top-Windows {
+  $root = [System.Windows.Automation.AutomationElement]::RootElement
+  $out = @()
+  foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+    $n = ''; try { $n = $w.Current.Name } catch { }
+    $cls = ''; try { $cls = $w.Current.ClassName } catch { }
+    $out += [pscustomobject]@{ Win = $w; Title = $n; Class = $cls }
+  }
+  return $out
+}
+function Read-Window-Text($win) {
+  # the three lines have to be read off the window itself, not off the log, because the log never carried them
+  $lines = @()
+  try {
+    foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $n = ''; try { $n = [string]$e.Current.Name } catch { }
+      if ($n -and $n.Trim() -ne '') { $lines += $n.Trim() }
+    }
+  } catch { }
+  return $lines
+}
+function Press-Enter($win) {
+  try { $win.SetFocus() } catch { }
+  Start-Sleep -Milliseconds 500
+  try { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') } catch { Say ('  the key could not be sent: ' + $_.Exception.Message) }
+}
+function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
+  # T10/T11: the promote failure. With INTERACTIVE defined the installer holds the window with its own pause and a
+  # person reads the sentence; without it, the same failure must exit promptly. Both are asserted.
+  Say ('  ' + $tag + ': installing clean, then locking the root and running the installer again (interactive=' + $interactive + ')')
+  $i1 = Install-Edition $setup 'infinity'
+  $before = State ($tag + '-before')
+  Root-Snapshot ($tag + '-pre')
+  $listA = Root-List ($tag + '-before')
+  $pm = Join-Path $localData 'lib\PresentMon.exe'
+  $proc = $null
+  if (Test-Path $pm) {
+    $proc = Start-Process -FilePath $pm -WorkingDirectory (Split-Path $pm -Parent) -PassThru
+    Start-Sleep -Seconds 5
+    Verdict ($tag + ' the helper is running and holding the folder') (-not $proc.HasExited) ('pid ' + $proc.Id)
+  } else { Say ('  NOT TESTED ' + $tag + ': this package ships no lib\PresentMon.exe') }
+  if ($interactive) { $env:INTERACTIVE = '1' } else { Remove-Item Env:\INTERACTIVE -ErrorAction SilentlyContinue }
+  Say ('  ' + $tag + ': INTERACTIVE defined: ' + [bool]$env:INTERACTIVE)
+  $t0 = Get-Date
+  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c "' + $setup.FullName + '" /install infinity /quiet') -WorkingDirectory $setup.DirectoryName -PassThru
+  $held = $null
+  $heldAt = 0
+  $waited = 0
+  while ($waited -lt 180) {
+    Start-Sleep -Seconds 2; $waited += 2
+    if ($p.HasExited) { break }
+    foreach ($w in @(Top-Windows)) {
+      if ($w.Class -match '(?i)console' -and $w.Title -match '(?i)ryxo|setup|cmd') {
+        $lines = @(Read-Window-Text $w.Win)
+        $hit = @($lines | Where-Object { $_ -match '(?i)step 5/8|put back|close ryxo|failed' })
+        if ($hit.Count -gt 0) { $held = $w; $heldAt = $waited; break }
+      }
+    }
+    if ($held) { break }
+  }
+  if ($held) {
+    Say ('  ' + $tag + ': the installer window is still on screen at ' + $heldAt + ' s, title [' + $held.Title + ']')
+    Shot-Full ($tag + '-held')
+    $lines = @(Read-Window-Text $held.Win)
+    Say ('  ' + $tag + ': every line read off that window, verbatim:')
+    foreach ($l in $lines) { Say ('    window: ' + $l); Rec ($tag + ' window: ' + $l) }
+    Verdict ($tag + ' the window is still open with the message on it') $true ('held for at least ' + $heldAt + ' s before a key was sent')
+    Press-Enter $held.Win
+    Say ('  ' + $tag + ': a key was sent; waiting for the process to exit')
+  } else {
+    Say ('  ' + $tag + ': no window was caught holding the message within 180 s')
+    Verdict ($tag + ' the window is still open with the message on it') $false 'no console window with the message was found'
+  }
+  $done = $p.WaitForExit(120000)
+  $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
+  $code = -1
+  if ($done) { $code = $p.ExitCode } else { try { $p.Kill() } catch { } }
+  Verdict ($tag + ' the installer exited with code 6') ($code -eq 6) ('exit ' + $code + ' after ' + $secs + ' s')
+  if (-not $interactive) {
+    Verdict ($tag + ' the unattended run did not wait for a key') ($done -and $secs -lt 120) ('finished: ' + $done + ' after ' + $secs + ' s; a hold here would hang every silent install')
+  }
+  Remove-Item Env:\INTERACTIVE -ErrorAction SilentlyContinue
+  if ($proc) { try { $proc.Kill() } catch { } }
+  Start-Sleep -Seconds 3
+  Root-Snapshot ($tag + '-post')
+  $listB = Root-List ($tag + '-after')
+  Snapshot-Diff $listA $listB
+  $after = State ($tag + '-after')
+  Verdict ($tag + ' one tree is left, not two') (($after.Files -eq $before.Files) -and ($after.Files -lt 1900)) ($after.Files.ToString() + ' file(s) after, ' + $before.Files + ' before')
+  Verdict ($tag + ' the edition marker still names the edition that was there') ($after.Edition -match '(?i)infinity') ('[' + $after.Edition + ']')
+}
 switch ($Transition) {
   1 {
     Say 'transition 1 upgrade: start'
@@ -1308,6 +1399,8 @@ switch ($Transition) {
   7 { Say 'transition 7: a real PresentMon helper held inside the root, on the package under test'; Clean-Machine; Lock-Case 't7' $setupNew 'helper' }
   8 { Say 'transition 8: an exclusive handle held inside the root, on the pre-fix package'; Clean-Machine; Lock-Case 't8' $setupOld 'handle' }
   9 { Say 'transition 9: a real PresentMon helper held inside the root, on the pre-fix package'; Clean-Machine; Lock-Case 't9' $setupOld 'helper' }
+  10 { Say 'transition 10: the promote failure held on screen for a person (INTERACTIVE defined)'; Clean-Machine; Promote-Fail-Case 't10' $setupNew $true }
+  11 { Say 'transition 11: the same failure unattended, which must not wait (INTERACTIVE undefined)'; Clean-Machine; Promote-Fail-Case 't11' $setupNew $false }
 
   default { Say ('HARNESS FAULT: transition ' + $Transition + ' is not one of 1 to 5'); Rec ('HARNESS FAULT: bad transition ' + $Transition); exit 1 }
 }
