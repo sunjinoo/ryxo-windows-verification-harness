@@ -586,9 +586,21 @@ if ($arNow.Count -eq 0) {
     foreach ($a in $arrAfter) { Beat ('    after restart: arrow Name=[' + $a.Name + '] AutoId=' + $a.AutoId + ' ' + $a.W + 'x' + $a.H) }
     $arAfter = @($arrAfter | Where-Object { $_.Name -match '[\u0600-\u06FF]' })
     Beat ('  after the restart, arrow names in Arabic: ' + $arAfter.Count + ' of ' + $arrAfter.Count)
-    Beat '  a dozen other accessible names after the restart, to see whether anything else is stale:'
-    $sample = @((Get-Elements) | Where-Object { $_.Name -and $_.Name.Trim() -ne '' } | Select-Object -First 12)
-    foreach ($e in $sample) { Beat ('    name [' + $e.Name.Trim() + '] type ' + $e.Type) }
+    Beat '  one accessible name per kind of control after the restart, so the shape of any staleness is visible:'
+    $allE = @((Get-Elements) | Where-Object { $_.Name -and $_.Name.Trim() -ne '' })
+    $byType = @($allE | Group-Object Type)
+    foreach ($g in $byType) {
+      $one = @($g.Group | Select-Object -First 1)[0]
+      $isAr = $false
+      if ($one.Name -match '[\u0600-\u06FF]') { $isAr = $true }
+      Beat ('    ' + ($g.Name -replace 'ControlType\.', '') + ' x' + $g.Count + ': [' + $one.Name.Trim() + '] arabic=' + $isAr)
+    }
+    # the distinction main asked for, printed rather than inferred
+    if ($arAfter.Count -gt 0) {
+      Beat '  DISTINCTION: the arrows are Arabic after a restart and were German after a live switch, so the accessible names are built once at startup - a live switch leaves them stale until the app is relaunched'
+    } else {
+      Beat '  DISTINCTION: the arrows are still not Arabic after a restart either, so this is not a startup-once problem - the names are not following the language at all on this build'
+    }
   }
 }
 Beat 'L6b: the Arabic pages the report needs - the skin cards and the Monitors paragraph'
