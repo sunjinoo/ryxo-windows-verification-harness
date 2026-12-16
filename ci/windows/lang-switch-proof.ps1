@@ -521,6 +521,15 @@ Shot ('lang-' + $Edition + '-5-arabic.png')
 Dump-Page 'the Settings page in Arabic' 'arabic' | Out-Null
 
 
+Beat 'L6a: the hidden scroll arrows, and the name a screen reader would read first'
+$elsA = @(Get-Elements)
+$arrows = @($elsA | Where-Object { $_.Type -match 'Button' -and (($_.H -le 4) -or ($_.W -le 20)) })
+Beat ('  hidden arrow buttons in the tree: ' + $arrows.Count)
+foreach ($a in $arrows) { Beat ('    arrow: Name=[' + $a.Name + '] Type=' + $a.Type + ' AutoId=' + $a.AutoId + ' at ' + $a.X + ',' + $a.Y + ' ' + $a.W + 'x' + $a.H) }
+$arNamed = @($arrows | Where-Object { $_.Name -match '[\u0600-\u06FF]' })
+$enNamed = @($arrows | Where-Object { $_.Name -match '(?i)increment|decrement' })
+Beat ('  of those, the Name property is Arabic on: ' + $arNamed.Count + '; it is still increment or decrement on: ' + $enNamed.Count)
+Beat ('  the Name property is what a screen reader announces first, so Arabic here closes the question and increment here means the role is winning and the fix did not take')
 Beat 'L6b: the Arabic pages the report needs - the skin cards and the Monitors paragraph'
 $arLabels = @{}
 $arLabels['skins'] = -join ([char[]]@(0x0627,0x0644,0x0633,0x0643,0x064A,0x0646,0x0627,0x062A))
