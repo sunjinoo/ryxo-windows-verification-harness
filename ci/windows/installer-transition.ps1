@@ -735,6 +735,15 @@ function Get-Package([string]$url, [string]$sha, [string]$name) {
   if ($setup.Count -eq 0) { P ('HARNESS FAULT: no Setup.cmd in the ' + $name + ' package'); R ('HARNESS FAULT: no Setup.cmd in ' + $name); return $null }
   P ('package ' + $name + ': ' + $setup[0].FullName)
   R ('package ' + $name + ': ' + $url + ' sha256 ' + $sha + ' setup ' + $setup[0].FullName)
+  # which build this actually is: without this line a green run proves that some build installed
+  $bt = @(Get-ChildItem $root -Recurse -File -Filter 'BUILD.txt' -ErrorAction SilentlyContinue | Select-Object -First 1)
+  $btText = ''
+  if ($bt.Count -gt 0) { $btText = ((@(Get-Content $bt[0].FullName -ErrorAction SilentlyContinue)) -join ' / ') }
+  $commit = 'unknown'
+  if ($btText -match '([0-9a-fA-F]{7,40})') { $commit = $Matches[1] }
+  P ('BUILD ' + $commit + ' ' + (Split-Path $zip -Leaf) + ' ' + $sha)
+  if ($btText) { P ('  BUILD.txt: ' + $btText.Substring(0, [Math]::Min(300, $btText.Length))) }
+  R ('BUILD ' + $commit + ' ' + (Split-Path $zip -Leaf) + ' ' + $sha + ' :: ' + $btText)
   return $setup[0]
 }
 function Install-Edition($setup, [string]$edition) {
@@ -940,5 +949,11 @@ switch ($Transition) {
 }
 
 R ('verdicts: ' + ($Verdicts -join '; '))
+# the evidence folder must stay small enough to open: counts and lines, never the install tree or the archives
+$files = @(Get-ChildItem $OutDir -File -ErrorAction SilentlyContinue | Sort-Object Length -Descending)
+$total = 0
+foreach ($f in $files) { $total += $f.Length }
+P ('evidence: ' + $files.Count + ' file(s), ' + [math]::Round($total / 1KB, 1) + ' KB in total')
+foreach ($f in $files) { P ('    ' + $f.Name + ' ' + $f.Length + ' bytes') }
 P ('T' + $Transition + ': done')
 foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(java|llama|Ryxo)' })) { try { $pp.Kill() } catch { } }
