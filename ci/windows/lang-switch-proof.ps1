@@ -267,14 +267,31 @@ function Lang-Lines([string]$why) {
   return $hits
 }
 
-function Settings-File-Line([string]$why) {
-  $f = Join-Path $env:APPDATA 'Ryxo\settings.properties'
-  $line = ''
-  if (Test-Path $f) { foreach ($l in @(Get-Content $f -ErrorAction SilentlyContinue)) { if ($l -match '^\s*ui\.language\s*=') { $line = $l } } }
-  Beat ('  ' + $why + ': the settings file says [' + $line.Trim() + ']')
-  return $line.Trim()
+function Keys-Of($obj, [string]$prefix) {
+  foreach ($p in $obj.PSObject.Properties) {
+    $name = $prefix + $p.Name
+    if ($p.Value -is [System.Management.Automation.PSCustomObject]) { Keys-Of $p.Value ($name + '.') }
+    else { Beat ('    key: ' + $name + ' = ' + $p.Value) }
+  }
 }
-
+function Settings-File-Line([string]$why) {
+  # the settings file is settings-<edition>.json. The earlier reader looked for settings.properties and a
+  # ui.language line in it, which does not exist, so it printed [] three times and hid the language key.
+  $found = @()
+  foreach ($n in @('settings-infinity.json','settings-lite.json','settings-max.json')) {
+    $f = Join-Path $env:APPDATA ('Ryxo\' + $n)
+    if (Test-Path $f) { $found += $f }
+  }
+  $txt = ''
+  if ($found.Count -eq 0) { Beat ('  ' + $why + ': no settings-<edition>.json exists yet'); return '' }
+  foreach ($f in $found) {
+    $txt = ((@(Get-Content $f -ErrorAction SilentlyContinue)) -join ' ')
+    Beat ('  ' + $why + ': ' + (Split-Path $f -Leaf) + ' ' + (Get-Item $f).Length + ' bytes')
+    Beat ('    whole file: ' + $txt)
+    try { $j = Get-Content $f -Raw | ConvertFrom-Json; Keys-Of $j '' } catch { Beat ('    the file is not valid JSON: ' + $_.Exception.Message) }
+  }
+  return $txt
+}
 function Rail-Names {
   $els = @(Get-Elements)
   $ri = Rail-Items $els $script:winL $script:winR
