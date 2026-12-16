@@ -715,7 +715,7 @@ function State([string]$label) {
     if (Test-Path $sf) {
       $h = (Get-FileHash $sf -Algorithm SHA256).Hash.ToLower()
       $k = @(Settings-Keys $sf)
-      Say ('    ' + (Split-Path $sf -Leaf) + ' sha256 ' + $h.Substring(0,16) + ', ' + $k.Count + ' key(s)')
+      Say ('    ' + (Split-Path $sf -Leaf) + ' sha256 ' + $h.Substring(0,16) + ', ' + $k.Count + ' key(s) by name: [' + ($k -join ' ; ') + ']')
       Rec ('state ' + $label + ' settings ' + $ed2 + ': sha ' + $h + ' keys ' + $k.Count + ' :: ' + ($k -join ' ; '))
     }
   }
@@ -887,7 +887,7 @@ Rec ('transition ' + $Transition + ' start')
 
 $setupNew = $null; $setupOld = $null; $setupLite = $null
 $newPayload = ''; $oldPayload = ''; $litePayload = ''
-if ($Transition -in @(1,2,3,4,5)) { $setupNew = Get-Package $NewUrl $NewSha 'desk-new'; if ($setupNew) { $newPayload = Payload-Dir (Split-Path $setupNew.FullName -Parent); Say ('payload new: ' + $newPayload + ' (' + (@(Get-ChildItem $newPayload -Recurse -File).Count) + ' files)') } }
+if ($Transition -in @(1,2,3,4,5,6,7)) { $setupNew = Get-Package $NewUrl $NewSha 'desk-new'; if ($setupNew) { $newPayload = Payload-Dir (Split-Path $setupNew.FullName -Parent); Say ('payload new: ' + $newPayload + ' (' + (@(Get-ChildItem $newPayload -Recurse -File).Count) + ' files)') } }
 if ($Transition -eq 2) { $setupOld = Get-Package $OldUrl $OldSha 'desk-old'; if ($setupOld) { $oldPayload = Payload-Dir (Split-Path $setupOld.FullName -Parent); Say ('payload old: ' + $oldPayload + ' (' + (@(Get-ChildItem $oldPayload -Recurse -File).Count) + ' files)') } }
 if ($Transition -in @(3,4,5)) { $setupLite = Get-Package $LiteUrl $LiteSha 'desk-lite'; if ($setupLite) { $litePayload = Payload-Dir (Split-Path $setupLite.FullName -Parent); Say ('payload lite: ' + $litePayload + ' (' + (@(Get-ChildItem $litePayload -Recurse -File).Count) + ' files)') } }
 if (-not $setupNew) { Say 'HARNESS FAULT: the new package did not arrive'; Rec 'HARNESS FAULT: no new package'; exit 1 }
@@ -1193,6 +1193,59 @@ switch ($Transition) {
     Verdict 'T5 the uninstall entry is gone' ($sAfter.Uninstall.Count -eq 0) ($sAfter.Uninstall.Count.ToString() + ': ' + (($sAfter.Uninstall | ForEach-Object { $_.Name }) -join ' ; '))
   }
 
+  6 {
+    Say 'transition 6 a controlled lock inside the install root, then an install on top: start'
+    Clean-Machine
+    $i1 = Install-Edition $setupNew 'infinity'
+    $sBefore = State 't6-before'
+    Root-Snapshot 't6-pre2'
+    $lockFile = Join-Path $localData 'README.txt'
+    if (-not (Test-Path $lockFile)) { $lockFile = @(Get-ChildItem $localData -File -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }
+    Say ('  holding an exclusive handle on ' + $lockFile)
+    $fh = $null
+    try { $fh = [System.IO.File]::Open($lockFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None); Say ('  the handle is open: ' + ($fh -ne $null)) } catch { Say ('  the handle could not be opened: ' + $_.Exception.Message) }
+    Say '  installing the same package while that handle is open'
+    $i2 = Install-Edition $setupNew 'infinity'
+    if ($fh) { $fh.Dispose(); Say '  the handle is released' }
+    Start-Sleep -Seconds 3
+    Root-Snapshot 't6-post2'
+    Tree-Report 't6-post2' $newPayload
+    $sAfter = State 't6-after'
+    foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)refus|exit code|in use|lock|close|error|promote|Installed' } | Select-Object -First 20)) { Say ('    setup: ' + $l); Rec ('t6 setup: ' + $l) }
+    Verdict 'T6 the install with a locked file reports failure rather than success' ($i2.Code -ne 0) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s')
+    Verdict 'T6 one tree is left, not two' (($sAfter.Files -eq $sBefore.Files) -and ($sAfter.Files -lt 1900)) ($sAfter.Files.ToString() + ' file(s) after, ' + $sBefore.Files + ' before; 945 expected for one tree, 1889 means a second tree was nested')
+    Verdict 'T6 the edition marker still names the edition that was there' ($sAfter.Edition -match '(?i)infinity') ('[' + $sAfter.Edition + ']')
+  }
+  7 {
+    Say 'transition 7 a real helper holding a file in the install root (lib\PresentMon.exe), then an install on top: start'
+    Clean-Machine
+    $i1 = Install-Edition $setupNew 'infinity'
+    $sBefore = State 't7-before'
+    Root-Snapshot 't7-pre2'
+    $pm = Join-Path $localData 'lib\PresentMon.exe'
+    $pmProc = $null
+    if (Test-Path $pm) {
+      $pmProc = Start-Process -FilePath $pm -WorkingDirectory (Split-Path $pm -Parent) -PassThru
+      Start-Sleep -Seconds 5
+      $alive = -not $pmProc.HasExited
+      Say ('  started ' + $pm + ' pid ' + $pmProc.Id + '; still running: ' + $alive)
+      Verdict 'T7 the helper really is running and holding the folder' $alive ('pid ' + $pmProc.Id + ' alive: ' + $alive)
+    } else { Say ('  ' + $pm + ' is not in this package, so this case cannot run'); Say '  NOT TESTED T7 the helper lock' }
+    Say '  installing the same package while that helper runs'
+    $i2 = Install-Edition $setupNew 'infinity'
+    $still = $false
+    if ($pmProc) { try { $still = -not $pmProc.HasExited } catch { $still = $false } }
+    Say ('  the helper after the install: still running: ' + $still)
+    Start-Sleep -Seconds 3
+    Root-Snapshot 't7-post2'
+    Tree-Report 't7-post2' $newPayload
+    $sAfter = State 't7-after'
+    foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)refus|exit code|in use|lock|close|error|promote|Installed' } | Select-Object -First 20)) { Say ('    setup: ' + $l); Rec ('t7 setup: ' + $l) }
+    Verdict 'T7 the install with a running helper reports failure rather than success' ($i2.Code -ne 0) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s')
+    Verdict 'T7 one tree is left, not two' (($sAfter.Files -eq $sBefore.Files) -and ($sAfter.Files -lt 1900)) ($sAfter.Files.ToString() + ' file(s) after, ' + $sBefore.Files + ' before; 945 expected for one tree, 1889 means a second tree was nested')
+    Verdict 'T7 the edition marker still names the edition that was there' ($sAfter.Edition -match '(?i)infinity') ('[' + $sAfter.Edition + ']')
+    if ($pmProc) { try { $pmProc.Kill() } catch { } }
+  }
   default { Say ('HARNESS FAULT: transition ' + $Transition + ' is not one of 1 to 5'); Rec ('HARNESS FAULT: bad transition ' + $Transition); exit 1 }
 }
 
