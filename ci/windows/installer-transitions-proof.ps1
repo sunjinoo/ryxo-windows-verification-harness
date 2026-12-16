@@ -1,0 +1,910 @@
+<#
+Five installer transitions on one clean Windows machine, each starting from a clean install and each
+judged afterwards by looking at state, never by an exit code.
+  T1 upgrade: Infinity over the same Infinity, after the app has run once and written its settings
+  T2 downgrade: an older Infinity package over the newest one, to find out whether anything guards it
+  T3 edition switch down: Lite over Infinity - leftovers, javafx-media, shortcut, Run entry, uninstall entry
+  T4 edition switch up: Infinity over Lite - the same list, plus the media classes and the edition line
+  T5 uninstall after a switch: /uninstall /quiet, and what survives it
+Every reading is a file, a registry value, a shortcut target, the app's own About text, or an inspected screenshot.
+Nothing here calls a transition a pass because Setup.cmd returned zero.
+#>
+param(
+  [string]$NewUrl = '', [string]$NewSha = '',
+  [string]$OldUrl = '', [string]$OldSha = '',
+  [string]$LiteUrl = '', [string]$LiteSha = '',
+  [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
+  [string]$Screen = '1920x1080'
+)
+)
+<#
+The Desktop-to-AI fallback, for real, on one clean Windows machine:
+  A install Desktop Infinity, unpack RYXO AI 11.11 beside it, start Desktop only
+  B ask the assistant a question with RYXO AI not running: which engine answers (log + screenshot)
+  C read the Settings page: engine choice, connection status, disconnect
+  D start RYXO AI, link it the way a user would, ask again, read what Desktop says
+  E close RYXO AI, ask again: does Desktop step back by itself, say so, or fail
+Nothing is called a pass because a page opened. Every reading is the app's own text or log line, with a screenshot.
+#>
+$ErrorActionPreference = 'Continue'
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$Hb = Join-Path $OutDir 'heartbeat-fallback.txt'
+$Rec = Join-Path $OutDir 'fallback-record.txt'
+function Beat([string]$m) { $line = '[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m; Add-Content $Hb $line; Write-Host $line }
+function Rec([string]$m) { Add-Content $Rec $m }
+trap {
+  $e = $_.Exception
+  Beat ('HARNESS FAULT: ' + $e.GetType().FullName + ': ' + $e.Message)
+  Beat ('  at: ' + $_.InvocationInfo.PositionMessage)
+  Beat ('  stack: ' + ($_.ScriptStackTrace -replace "`r?`n", ' | '))
+  exit 1
+}
+function Get-Pkg([string]$urls, [string]$sha, [string]$dest) {
+  $reasons = @()
+  foreach ($u in ($urls -split ';')) {
+    $u = $u.Trim(); if (-not $u) { continue }
+    foreach ($hdr in @(@{}, @{ 'Accept' = 'application/octet-stream' })) {
+      try {
+        if ($hdr.Count) { Invoke-WebRequest -Uri $u -OutFile $dest -UseBasicParsing -TimeoutSec 1800 -Headers $hdr }
+        else { Invoke-WebRequest -Uri $u -OutFile $dest -UseBasicParsing -TimeoutSec 1800 }
+      } catch { $reasons += ($u + ' [' + ($hdr['Accept']) + '] threw: ' + $_.Exception.Message); continue }
+      $len = (Get-Item $dest).Length
+      $h = (Get-FileHash $dest -Algorithm SHA256).Hash.ToLower()
+      if ($h -eq ([string]$sha).Trim().ToLower()) { Beat ('  fetched ' + $len + ' bytes from ' + $u + ', sha256 matches'); return $true }
+      $reasons += ($u + ' [' + ($hdr['Accept']) + '] gave ' + $len + ' bytes, sha256 ' + $h)
+      if ($len -lt 1048576) { $head = ''; try { $head = (Get-Content $dest -TotalCount 1 -ErrorAction SilentlyContinue) } catch { }; if ($head) { $reasons += ('  first line of that body: ' + $head.Substring(0, [Math]::Min(200, $head.Length))) } }
+    }
+  }
+  foreach ($r in $reasons) { Beat ('  AI download attempt: ' + $r) }
+  Beat 'HARNESS FAULT: no candidate URL gave the expected AI zip'
+  exit 1
+}
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+
+$code = @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class DS {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct DEVMODE {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+    public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra;
+    public int dmFields;
+    public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation; public int dmDisplayFixedOutput;
+    public short dmColor; public short dmDuplex; public short dmYResolution; public short dmTTOption; public short dmCollate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+    public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight;
+    public int dmDisplayFlags; public int dmDisplayFrequency;
+    public int dmICMMethod; public int dmICMIntent; public int dmMediaType; public int dmDitherType;
+    public int dmReserved1; public int dmReserved2; public int dmPanningWidth; public int dmPanningHeight;
+  }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumDisplaySettingsW(string dev, int mode, ref DEVMODE dm);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettingsW(ref DEVMODE dm, int flags);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, IntPtr e);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+
+  public static string Mode(int i) {
+    DEVMODE d = new DEVMODE();
+    d.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+    if (!EnumDisplaySettingsW(null, i, ref d)) { return null; }
+    return d.dmPelsWidth + "x" + d.dmPelsHeight;
+  }
+  public static string SetMode(int w, int h) {
+    DEVMODE t = new DEVMODE();
+    t.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+    int i = 0; bool found = false;
+    while (true) {
+      DEVMODE q = new DEVMODE();
+      q.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+      if (!EnumDisplaySettingsW(null, i, ref q)) { break; }
+      if (q.dmPelsWidth == w && q.dmPelsHeight == h) { t = q; found = true; break; }
+      i = i + 1;
+    }
+    if (!found) { return "the driver does not report " + w + "x" + h; }
+    t.dmFields = 0x80000 | 0x100000;
+    int rc = ChangeDisplaySettingsW(ref t, 0);
+    return "ChangeDisplaySettings to " + w + "x" + h + " returned " + rc + " (0 means the change was applied), screen now " + GetSystemMetrics(0) + "x" + GetSystemMetrics(1);
+  }
+  public static string Screen() { return GetSystemMetrics(0) + "x" + GetSystemMetrics(1); }
+  public static void Click(int x, int y) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(200);
+    mouse_event(0x0002, 0, 0, 0, IntPtr.Zero);
+    System.Threading.Thread.Sleep(80);
+    mouse_event(0x0004, 0, 0, 0, IntPtr.Zero);
+  }
+  public static void WheelOne(int x, int y, int dir) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(200);
+    mouse_event(0x0800, 0, 0, (dir < 0 ? -120 : 120), IntPtr.Zero);
+    System.Threading.Thread.Sleep(200);
+  }
+  public static bool Focus(long h) { return SetForegroundWindow(new IntPtr(h)); }
+  private static List<string> allw;
+  private static bool AllCb(IntPtr h, IntPtr l) {
+    if (!IsWindowVisible(h)) { return true; }
+    StringBuilder c = new StringBuilder(256); GetClassNameW(h, c, 256);
+    StringBuilder t = new StringBuilder(256); GetWindowTextW(h, t, 256);
+    int pid; GetWindowThreadProcessId(h, out pid);
+    RECT r; GetWindowRect(h, out r);
+    long style = GetWindowLongPtr(h, -16).ToInt64();
+    long ex = GetWindowLongPtr(h, -20).ToInt64();
+    allw.Add(h.ToInt64() + "|" + pid + "|" + c.ToString() + "|" + t.ToString() + "|" + r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom + "|" + style.ToString("X8") + "|" + ex.ToString("X8"));
+    return true;
+  }
+  public static string[] Windows() {
+    allw = new List<string>();
+    EnumWindows(new EnumProc(AllCb), IntPtr.Zero);
+    return allw.ToArray();
+  }
+  public static string Foreground() {
+    IntPtr h = GetForegroundWindow();
+    if (h == IntPtr.Zero) { return "no window holds the foreground"; }
+    StringBuilder c = new StringBuilder(256); GetClassNameW(h, c, 256);
+    StringBuilder t = new StringBuilder(256); GetWindowTextW(h, t, 256);
+    int pid; GetWindowThreadProcessId(h, out pid);
+    RECT r; GetWindowRect(h, out r);
+    return "hwnd " + h.ToInt64() + ", pid " + pid + ", class [" + c.ToString() + "], title [" + t.ToString() + "], rect " + r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom;
+  }
+}
+'@
+Add-Type -TypeDefinition $code -Language CSharp -ErrorAction SilentlyContinue
+
+Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public class KB6 {
+  [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, IntPtr dwExtraInfo);
+  public static void Tap(byte vk) { keybd_event(vk, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(50); keybd_event(vk, 0, 2, IntPtr.Zero); System.Threading.Thread.Sleep(90); }
+  public static void Space() { Tap(0x20); }
+  public static void Enter() { Tap(0x0D); }
+}
+"@
+function Frames([int]$procId) {
+  $root = [System.Windows.Automation.AutomationElement]::RootElement
+  $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $procId)
+  return $root.FindAll([System.Windows.Automation.TreeScope]::Children, $c)
+}
+function App-Win([int]$procId, [string]$titlePattern) {
+  $best = $null; $bestArea = 0
+  foreach ($w in (Frames $procId)) {
+    try { $n = $w.Current.Name; $r = $w.Current.BoundingRectangle } catch { continue }
+    $area = [double]$r.Width * [double]$r.Height
+    if ($area -gt $bestArea -and $n -match $titlePattern) { $best = $w; $bestArea = $area }
+  }
+  return $best
+}
+function Find-El($win, [string]$name, [string]$types) {
+  foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+    $n=''; $t=''; try { $n = $e.Current.Name } catch { }; try { $t = $e.Current.ControlType.ProgrammaticName } catch { }
+    if ($n -and $n.Trim() -eq $name -and ($t -replace 'ControlType\.', '') -match $types) { return $e }
+  }
+  return $null
+}
+function Find-Like($win, [string]$pattern, [string]$types) {
+  foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+    $n=''; $t=''; try { $n = $e.Current.Name } catch { }; try { $t = $e.Current.ControlType.ProgrammaticName } catch { }
+    if ($n -and $n -match $pattern -and ($t -replace 'ControlType\.', '') -match $types) { return $e }
+  }
+  return $null
+}
+function Header($win) {
+  $best = $null; $bestH = 0
+  foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+    $n=''; $t=''; $r=$null
+    try { $n = $e.Current.Name } catch { }; try { $t = $e.Current.ControlType.ProgrammaticName } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+    if ($n -and ($t -replace 'ControlType\.', '') -eq 'Text' -and [double]$r.Top -lt 160 -and [double]$r.Left -gt 240 -and [double]$r.Height -gt $bestH) { $best = $n; $bestH = [double]$r.Height }
+  }
+  if ($best) { return $best } else { return '(none)' }
+}
+function Capture([string]$tag) {
+  try {
+    $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $bmp = New-Object System.Drawing.Bitmap([int]$b.Width, [int]$b.Height)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size)
+    $f = Join-Path $OutDir ('fb-' + $tag + '.png'); $bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
+    Beat ('  capture ' + $tag + ': ' + $f); Rec ('capture ' + $tag)
+    return $f
+  } catch { Beat ('  capture ' + $tag + ' FAILED: ' + $_.Exception.Message); return $null }
+}
+function Press($win, $el, [string]$label) {
+  if (-not $el) { Beat ('  ' + $label + ': not found'); return $false }
+  try { $el.SetFocus() } catch { Beat ('  could not focus ' + $label); return $false }
+  Start-Sleep -Milliseconds 300
+  [KB6]::Space(); Start-Sleep -Milliseconds 400; [KB6]::Enter()
+  Start-Sleep -Seconds 2
+  Beat ('  pressed ' + $label)
+  return $true
+}
+function Type-Into($win, $field, [string]$text) {
+  if (-not $field) { Beat '  no field to type into'; return $false }
+  try { $field.SetFocus() } catch { }
+  Start-Sleep -Milliseconds 300
+  $vp = $null
+  try { $vp = $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern) } catch { }
+  if ($vp) { $vp.SetValue($text); Beat ('  set the field to [' + $text + '] via ValuePattern'); return $true }
+  [System.Windows.Forms.SendKeys]::SendWait($text)
+  Beat ('  typed [' + $text + '] with SendKeys')
+  return $true
+}
+function AppLog([string]$pattern, [int]$last) {
+  $p = $null
+  foreach ($base in @((Join-Path $env:APPDATA 'Ryxo'), (Join-Path $env:LOCALAPPDATA 'Ryxo'))) { if (Test-Path $base) { $c = @(Get-ChildItem $base -Recurse -File -Filter 'ryxo.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending); if ($c.Count -gt 0) { $p = $c[0].FullName; break } } }
+  if (-not $p) { return @() }
+  $out = @()
+  foreach ($l in @(Get-Content $p -ErrorAction SilentlyContinue | Select-Object -Last $last)) { if ($l -match $pattern) { $out += $l } }
+  return $out
+}
+function Page-Text($win) {
+  $t = @()
+  try {
+    foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $n=''; $ty=''; try { $n = $e.Current.Name } catch { }; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }
+      if ($n -and ($ty -replace 'ControlType\.', '') -match 'Text|Edit|Document') { $t += $n.Trim() }
+    }
+  } catch { Beat ('  the window stopped answering the automation tree: ' + $_.Exception.Message) }
+  return $t
+}
+
+function Edits($win) {
+  $out = @()
+  foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+    $ty=''; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }
+    if (($ty -replace 'ControlType\.','') -match 'Edit|Document') {
+      $n=''; $h=''; $aid=''; $r=$null
+      try { $n = $e.Current.Name } catch { }; try { $h = $e.Current.HelpText } catch { }; try { $aid = $e.Current.AutomationId } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+      $out += [pscustomobject]@{ El=$e; Name=$n; Help=$h; Aid=$aid; W=[double]$r.Width; H=[double]$r.Height; X=[double]$r.Left; Y=[double]$r.Top }
+    }
+  }
+  return $out
+}
+function Composer($win) {
+  $c = @(Edits $win | Where-Object { $_.W -gt 60 -and $_.H -gt 8 } | Sort-Object @{ Expression = { $_.W * $_.H }; Descending = $true })
+  if ($c.Count -gt 0) { return $c[0] } else { return $null }
+}
+function Ask($win, [string]$q, [string]$tag) {
+  $c = Composer $win
+  if (-not $c) { Beat ('  ' + $tag + ': no composer field anywhere on the page'); return $false }
+  Beat ('  ' + $tag + ': composer name [' + $c.Name + '] help [' + $c.Help + '] id [' + $c.Aid + '] at ' + [int]$c.X + ',' + [int]$c.Y + ' ' + [int]$c.W + 'x' + [int]$c.H)
+  try { $c.El.SetFocus() } catch { }
+  Start-Sleep -Milliseconds 500
+  $set = $false
+  try { $vp = $c.El.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern); $vp.SetValue($q); $set = $true } catch { }
+  if (-not $set) { try { [System.Windows.Forms.SendKeys]::SendWait($q) } catch { } }
+  Start-Sleep -Milliseconds 600
+  $v = ''
+  try { $v = $c.El.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { }
+  if ($v -ne $q) {
+    Beat ('  ' + $tag + ': the field read [' + $v + '], so click it and type with the keyboard')
+    [DS]::Click([int]($c.X + ($c.W / 2)), [int]($c.Y + ($c.H / 2)))
+    Start-Sleep -Milliseconds 500
+    try { [System.Windows.Forms.SendKeys]::SendWait($q) } catch { }
+    Start-Sleep -Milliseconds 600
+    try { $v = $c.El.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { }
+  }
+  Beat ('  ' + $tag + ': the field holds [' + $v + ']')
+  $send = Find-Like $win '(?i)^send$' 'Button'
+  if (-not $send) { $send = Find-Like $win '(?i)^(ask|send message|ask the assistant)$' 'Button' }
+  if ($send) {
+    try { $send.SetFocus() } catch { }
+    Start-Sleep -Milliseconds 300
+    [KB6]::Space(); Start-Sleep -Seconds 2
+    Beat ('  ' + $tag + ': pressed Send once')
+  } else { Beat ('  ' + $tag + ': there is no Send button on the page'); return $false }
+  return $true
+}
+function NewText($win, [string[]]$before) {
+  $now = @(Page-Text $win)
+  return @($now | Where-Object { $before -notcontains $_ -and $_.Trim().Length -gt 1 })
+}
+
+
+$EN = 'What is 17 times 3?'
+$ArQ = -join (@(0x0625,0x064A,0x0647,0x20,0x0647,0x0648,0x20,0x0639,0x0627,0x0635,0x0645,0x0629,0x20,0x0645,0x0635,0x0631,0x061F) | ForEach-Object { [char]$_ })
+$ArA = -join (@(0x0627,0x0644,0x0642,0x0627,0x0647,0x0631,0x0629) | ForEach-Object { [char]$_ })
+$Verdicts = @()
+function Verdict([string]$name, [bool]$ok, [string]$evidence) {
+  $v = $(if ($ok) { 'PASS' } else { 'FAIL' })
+  Beat ('  ' + $v + ' ' + $name + ': ' + $evidence)
+  Rec ($v + ' ' + $name + ': ' + $evidence)
+  $script:Verdicts += ($name + '=' + $v)
+}
+function Press1($win, $el, [string]$label) {
+  if (-not $el) { Beat ('  ' + $label + ': not found'); return $false }
+  try { $el.SetFocus() } catch { Beat ('  could not focus ' + $label); return $false }
+  Start-Sleep -Milliseconds 400
+  [KB6]::Space(); Start-Sleep -Seconds 2
+  Beat ('  pressed ' + $label + ' once')
+  return $true
+}
+function Get-Asset([string]$url, [string]$sha, [string]$dest) {
+  $tok = [string]$env:PKG_TOKEN
+  if (-not $tok) { $tok = [string]$env:RYXO_READ_TOKEN }
+  if (-not $tok) { Beat 'HARNESS FAULT: no token in the environment for a draft asset'; exit 1 }
+  try { Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing -TimeoutSec 1800 -Headers @{ 'Authorization' = ('token ' + $tok); 'Accept' = 'application/octet-stream' } } catch { Beat ('HARNESS FAULT: the asset download threw: ' + $_.Exception.Message); exit 1 }
+  $h = (Get-FileHash $dest -Algorithm SHA256).Hash.ToLower()
+  Beat ('  asset: ' + (Get-Item $dest).Length + ' bytes, sha256 ' + $h + ', expected ' + $sha + ', matches: ' + ($h -eq ([string]$sha).Trim().ToLower()))
+  if ($h -ne ([string]$sha).Trim().ToLower()) { Beat 'HARNESS FAULT: the asset does not match the sha256 I was given, so nothing is installed'; exit 1 }
+  return $true
+}
+function LlamaProcs() {
+  return @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '(?i)^llama' })
+}
+function CmdOf([int]$procId) {
+  $cl = ''
+  try { $cl = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $procId) -ErrorAction SilentlyContinue).CommandLine } catch { }
+  return $cl
+}
+function ListenersOf([int]$procId) {
+  return @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -eq $procId })
+}
+function Norm([string]$t) {
+  if (-not $t) { return '' }
+  $sb = New-Object System.Text.StringBuilder
+  foreach ($ch in $t.ToCharArray()) {
+    $c = [int][char]$ch
+    if ($c -ge 0x064B -and $c -le 0x0652) { continue }
+    if ($c -eq 0x0670 -or $c -eq 0x0640) { continue }
+    if ($c -eq 0x0623 -or $c -eq 0x0625 -or $c -eq 0x0622 -or $c -eq 0x0671) { $c = 0x0627 }
+    if ($c -eq 0x0649) { $c = 0x064A }
+    if ($c -eq 0x0629) { $c = 0x0647 }
+    [void]$sb.Append([char]$c)
+  }
+  return $sb.ToString()
+}
+function AiText($win) { return (@(Page-Text $win) -join ' || ') }
+function Controls($win) {
+  $out = @()
+  try {
+    foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $n=''; $ty=''; $r=$null
+      try { $n = $e.Current.Name } catch { }; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+      if ($n -and ($ty -replace 'ControlType\.','') -match 'Button|RadioButton|CheckBox|ComboBox|ListItem|Hyperlink') { $out += (($ty -replace 'ControlType\.','') + ' [' + $n.Trim() + '] at ' + [int]$r.Left + ',' + [int]$r.Top) }
+    }
+  } catch { }
+  return $out
+}
+function Checks($win) {
+  foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+    $ty=''; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }
+    if (($ty -replace 'ControlType\.','') -eq 'CheckBox') {
+      $n=''; $r=$null; $st='no TogglePattern'
+      try { $n = $e.Current.Name } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+      try { $tp = $e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); $st = $tp.Current.ToggleState } catch { }
+      Beat ('  checkbox [' + $n + '] state: ' + $st + ' at ' + [int]$r.Left + ',' + [int]$r.Top + ' ' + [int]$r.Width + 'x' + [int]$r.Height)
+      Rec ('checkbox [' + $n + '] state: ' + $st)
+    }
+  }
+}
+function UseInstalledEngine($win) {
+  $cands = @()
+  try {
+    foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $n=''; $ty=''; $r=$null
+      try { $n = $e.Current.Name } catch { }; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+      if ($n -and ($ty -replace 'ControlType\.','') -eq 'Button' -and $n.Trim() -match '(?i)^use this engine') { $cands += [pscustomobject]@{ El=$e; Name=$n.Trim(); Y=[double]$r.Top } }
+    }
+  } catch { }
+  if ($cands.Count -eq 0) { Beat '  no Use this engine buttons on the Models page'; return $false }
+  $texts = @()
+  try {
+    foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $n=''; $ty=''; $r=$null
+      try { $n = $e.Current.Name } catch { }; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+      if ($n -and ($ty -replace 'ControlType\.','') -eq 'Text') { $texts += [pscustomobject]@{ Name=$n.Trim(); Y=[double]$r.Top } }
+    }
+  } catch { }
+  $chosen = $null
+  foreach ($c in ($cands | Sort-Object Y)) {
+    $band = @($texts | Where-Object { $_.Y -ge ($c.Y - 320) -and $_.Y -le ($c.Y + 10) -and $_.Name -match '(?i)^installed' })
+    Beat ('    row at ' + [int]$c.Y + ' [' + $c.Name + ']: ' + $(if ($band.Count) { 'says ' + $band[0].Name } else { 'no Installed line above it' }))
+    if ($band.Count -gt 0 -and $band[0].Name -match '(?i)installed\s*100%') { $chosen = $c; break }
+  }
+  if (-not $chosen) { Beat '  no row that says Installed 100% has a Use this engine button'; return $false }
+  Beat ('  pressing [' + $chosen.Name + '] in the installed row at ' + [int]$chosen.Y)
+  return (Press1 $win $chosen.El 'Use this engine (installed row)')
+}
+function UseEngine($win, [string]$modelPattern) {
+  $row = $null
+  try {
+    foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $n=''; $r=$null
+      try { $n = $e.Current.Name } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+      if ($n -and $n.Trim() -match $modelPattern) { $row = $r; break }
+    }
+  } catch { }
+  if (-not $row) { Beat ('  no row matching ' + $modelPattern); return $false }
+  $best = $null; $bestDy = 100000
+  try {
+    foreach ($e in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $n=''; $ty=''; $r=$null
+      try { $n = $e.Current.Name } catch { }; try { $ty = $e.Current.ControlType.ProgrammaticName } catch { }; try { $r = $e.Current.BoundingRectangle } catch { }
+      if ($n -and ($ty -replace 'ControlType\.','') -eq 'Button' -and $n.Trim() -match '(?i)^use this engine') {
+        $dy = [double]$r.Top - [double]$row.Top
+        if ($dy -ge 0 -and $dy -lt $bestDy) { $bestDy = $dy; $best = $e; Beat ('    candidate [' + $n.Trim() + '] ' + [int]$dy + ' px below the row') }
+      }
+    }
+  } catch { }
+  if (-not $best) { Beat '  no Use this engine button'; return $false }
+  return (Press1 $win $best 'Use this engine')
+}
+function AiLogPath() {
+  $c = @(Get-ChildItem (Join-Path $env:APPDATA 'RYXO AI\logs') -File -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+  if ($c.Count -gt 0) { return $c[0].FullName } else { return '' }
+}
+function LogFrom([string]$path, [int]$skip) {
+  if (-not $path) { return @() }
+  return @(Get-Content $path -ErrorAction SilentlyContinue | Select-Object -Skip $skip)
+}
+function AskComposer($win, [string]$q, [string]$tag) {
+  $c = $null
+  $cands = @(Edits $win | Where-Object { $_.W -gt 100 -and $_.H -gt 10 } | Sort-Object @{ Expression = { $_.W * $_.H }; Descending = $true })
+  foreach ($x in $cands) { if (($x.Name + ' ' + $x.Help) -match '(?i)write to|ask|message|type|question') { $c = $x; break } }
+  if (-not $c -and $cands.Count -gt 0) { $c = $cands[0] }
+  if (-not $c) { Beat ('  ' + $tag + ': no composer'); return $false }
+  try { $c.El.SetFocus() } catch { }
+  Start-Sleep -Milliseconds 400
+  $set = $false
+  try { $c.El.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($q); $set = $true } catch { }
+  if (-not $set) { [System.Windows.Forms.SendKeys]::SendWait($q) }
+  Start-Sleep -Milliseconds 700
+  $send = Find-Like $win '(?i)^send$' 'Button'
+  if ($send) { try { $send.SetFocus() } catch { }; Start-Sleep -Milliseconds 300; [KB6]::Space(); Start-Sleep -Seconds 2 } else { [KB6]::Enter() }
+  Beat ('  ' + $tag + ': asked [' + $q + ']')
+  return $true
+}
+
+function Ask2($win, $c, [string]$q, [string]$tag) {
+  if (-not $c) { Beat ('  ' + $tag + ': no composer to click'); return $false }
+  [DS]::Click([int]($c.X + ($c.W / 2)), [int]($c.Y + ($c.H / 2)))
+  Start-Sleep -Milliseconds 600
+  [System.Windows.Forms.SendKeys]::SendWait($q)
+  Start-Sleep -Milliseconds 900
+  [KB6]::Enter()
+  Start-Sleep -Seconds 2
+  Beat ('  ' + $tag + ': clicked the composer at ' + [int]$c.X + ',' + [int]$c.Y + ', typed [' + $q + '] with real keys and pressed Enter')
+  return $true
+}
+function Echoed($win, [string]$q, [int]$seconds) {
+  $t = 0
+  while ($t -lt $seconds) {
+    Start-Sleep -Seconds 2; $t += 2
+    if (@(Page-Text $win) -contains $q) { return $true }
+  }
+  return $false
+}
+
+
+# ---------------------------------------------------------------------------
+# Helpers for this run. Get-Pkg in the shared head does not send a token, and
+# both packages here are drafts, so this one does.
+# ---------------------------------------------------------------------------
+function Get-PkgToken([string]$url, [string]$sha, [string]$dest) {
+  $tok = [string]$env:PKG_TOKEN
+  if (-not $tok) { $tok = [string]$env:RYXO_READ_TOKEN }
+  if (-not $tok) { Beat 'HARNESS FAULT: no token in the environment for a draft package'; exit 1 }
+  $reasons = @()
+  $probe = @('-s', '-o', 'NUL', '-w', '%{http_code} %{redirect_url}', '-H', ('Authorization: Bearer ' + $tok), '-H', 'Accept: application/octet-stream', $url)
+  $line = (& curl.exe @probe) -join ''
+  $code = ($line -split ' ')[0]
+  $loc = ''
+  if ($line -match '^\d+\s+(\S+)$') { $loc = $Matches[1] }
+  Beat ('  github answered ' + $code + ' for the draft package')
+  if (-not $loc) {
+    try { Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing -TimeoutSec 1800 -Headers @{ 'Authorization' = ('token ' + $tok); 'Accept' = 'application/octet-stream' } } catch { $reasons += ('direct token fetch threw: ' + $_.Exception.Message) }
+  } else {
+    Beat ('  the download location: ' + ($loc -replace '\?.*$', '') + ' (query stripped)')
+    & curl.exe -s -L -o $dest $loc
+  }
+  if (-not (Test-Path $dest)) { foreach ($r in $reasons) { Beat ('  ' + $r) }; Beat 'HARNESS FAULT: the draft package produced no file'; exit 1 }
+  $len = (Get-Item $dest).Length
+  $h = (Get-FileHash $dest -Algorithm SHA256).Hash.ToLower()
+  Beat ('  fetched ' + $len + ' bytes, sha256 ' + $h + ', expected ' + $sha + ', matches: ' + ($h -eq ([string]$sha).Trim().ToLower()))
+  if ($h -ne ([string]$sha).Trim().ToLower()) { Beat 'HARNESS FAULT: the package does not match the sha256 I was given, so nothing is installed'; exit 1 }
+}
+function AskField($win, [string]$q, [string]$tag) {
+  $c = Composer $win
+  if (-not $c) { Beat ('  ' + $tag + ': no composer field anywhere on the page'); return $false }
+  Beat ('  ' + $tag + ': field at ' + [int]$c.X + ',' + [int]$c.Y + ' ' + [int]$c.W + 'x' + [int]$c.H + ' name [' + $c.Name + '] help [' + $c.Help + '] id [' + $c.Aid + ']')
+  $got = ''
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    try { [DS]::Focus($win.Current.NativeWindowHandle) | Out-Null } catch { }
+    Start-Sleep -Milliseconds 700
+    [DS]::Click([int]($c.X + ($c.W / 2)), [int]($c.Y + ($c.H / 2)))
+    Start-Sleep -Milliseconds 700
+    try { [System.Windows.Forms.SendKeys]::SendWait($q) } catch { Beat ('  ' + $tag + ': SendKeys threw: ' + $_.Exception.Message) }
+    Start-Sleep -Milliseconds 900
+    $got = ''
+    try { $got = [string]$c.El.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { }
+    Beat ('  ' + $tag + ': after attempt ' + $attempt + ' the field holds [' + $got + ']')
+    if ($got -eq $q) { break }
+    if ($got -eq '' -or $got -eq $c.Name -or $got -eq 'Type a question') {
+      foreach ($ch in $q.ToCharArray()) { try { [System.Windows.Forms.SendKeys]::SendWait([string]$ch) } catch { }; Start-Sleep -Milliseconds 45 }
+      Start-Sleep -Milliseconds 800
+      $got = ''
+      try { $got = [string]$c.El.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { }
+      Beat ('  ' + $tag + ': after typing one character at a time the field holds [' + $got + ']')
+      if ($got -eq $q) { break }
+    }
+  }
+  Capture ($tag + '-typed') | Out-Null
+  if ($got -ne $q) { Beat ('  ' + $tag + ': the field never took the text, so this ask did not happen'); return $false }
+  [KB6]::Enter()
+  Start-Sleep -Milliseconds 800
+  Beat ('  ' + $tag + ': Enter pressed with [' + $q + '] in the field at ' + (Get-Date -Format 'HH:mm:ss.fff'))
+  return $true
+}
+function WaitReply($win, [string[]]$before, [string]$q, [int]$cap) {
+  $t = 0; $reply = ''; $secs = -1
+  while ($t -lt $cap -and -not $reply) {
+    Start-Sleep -Seconds 5; $t += 5
+    $new = @(Page-Text $win | Where-Object { $before -notcontains $_ -and $_.Trim().Length -gt 11 -and $_.Trim() -ne $q })
+    if ($new.Count -gt 0) { $reply = ($new -join ' || '); $secs = $t }
+    Beat ('  at ' + $t + ' s: ' + $(if ($new.Count) { ($new -join ' || ') } else { 'nothing yet' }))
+  }
+  return [pscustomobject]@{ Reply=$reply; Seconds=$secs }
+}
+function AiAsked([string]$from, [string]$pattern) {
+  return @(LogFrom $from 0 | Where-Object { $_ -match $pattern })
+}
+
+
+$ErrorActionPreference = 'Continue'
+$screen = $Screen
+$appData = Join-Path $env:APPDATA 'Ryxo'
+$localData = Join-Path $env:LOCALAPPDATA 'Ryxo'
+$setupLog = Join-Path $env:TEMP 'ryxo-setup.log'
+function Flat([string]$t) { return ($t -replace "`r?`n", ' / ') }
+
+function Kill-App {
+  foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(java|llama|Ryxo|ryxo)' })) {
+    try { $pp.Kill(); Beat ('  closed ' + $pp.ProcessName + ' pid ' + $pp.Id) } catch { }
+  }
+  Start-Sleep -Seconds 3
+}
+function Uninstall-Key {
+  $found = @()
+  foreach ($base in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')) {
+    if (-not (Test-Path $base)) { continue }
+    foreach ($k in @(Get-ChildItem $base -ErrorAction SilentlyContinue)) {
+      $p = $null
+      try { $p = Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue } catch { }
+      if ($p -and $p.DisplayName -and $p.DisplayName -match '(?i)ryxo') {
+        $found += [pscustomobject]@{ Key = $k.PSPath; Name = $p.DisplayName; Version = $p.DisplayVersion; Location = $p.InstallLocation; Uninstall = $p.UninstallString }
+      }
+    }
+  }
+  return $found
+}
+function Run-Value {
+  $found = @()
+  foreach ($base in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Run','HKLM:\Software\Microsoft\Windows\CurrentVersion\Run')) {
+    if (-not (Test-Path $base)) { continue }
+    $p = Get-ItemProperty $base -ErrorAction SilentlyContinue
+    if (-not $p) { continue }
+    foreach ($n in @($p.PSObject.Properties | Where-Object { $_.Name -notmatch '^PS' })) {
+      if (([string]$n.Value) -match '(?i)ryxo') { $found += ($n.Name + ' = ' + $n.Value) }
+    }
+  }
+  return $found
+}
+function Shortcut-List {
+  $found = @()
+  $ws = New-Object -ComObject WScript.Shell
+  foreach ($dir in @((Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'), $env:USERPROFILE + '\Desktop', $env:PUBLIC + '\Desktop')) {
+    if (-not (Test-Path $dir)) { continue }
+    foreach ($f in @(Get-ChildItem $dir -Recurse -Filter *.lnk -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)ryxo' })) {
+      $target = ''
+      try { $target = $ws.CreateShortcut($f.FullName).TargetPath } catch { $target = '(could not read)' }
+      $found += [pscustomobject]@{ Path = $f.FullName; Target = $target }
+    }
+  }
+  return $found
+}
+function Settings-File([string]$edition) {
+  return (Join-Path $appData ('settings-' + $edition + '.json'))
+}
+function Settings-Keys([string]$path) {
+  if (-not (Test-Path $path)) { return @() }
+  try { $j = Get-Content $path -Raw | ConvertFrom-Json } catch { return @() }
+  if (-not $j) { return @() }
+  return @($j.PSObject.Properties | ForEach-Object { $_.Name + '=' + ($_.Value | ConvertTo-Json -Compress -Depth 4) })
+}
+function State([string]$label) {
+  $u = @(Uninstall-Key)
+  $r = @(Run-Value)
+  $s = @(Shortcut-List)
+  $cnt = 0
+  if (Test-Path $localData) { $cnt = @(Get-ChildItem $localData -Recurse -File -ErrorAction SilentlyContinue).Count }
+  $ed = ''
+  $edFile = Join-Path $localData 'installed-edition.txt'
+  if (Test-Path $edFile) { $ed = ((@(Get-Content $edFile -ErrorAction SilentlyContinue)) -join ' ') }
+  Beat ('  STATE [' + $label + '] installed-edition.txt: [' + $ed + ']')
+  Beat ('  STATE [' + $label + '] files under ' + $localData + ': ' + $cnt)
+  Beat ('  STATE [' + $label + '] uninstall entries: ' + $u.Count)
+  foreach ($x in $u) { Beat ('      ' + $x.Name + ' | version ' + $x.Version + ' | location ' + $x.Location) ; Rec ('state ' + $label + ' uninstall: ' + $x.Name + ' | ' + $x.Version + ' | ' + $x.Location) }
+  Beat ('  STATE [' + $label + '] Run entries: ' + $r.Count)
+  foreach ($x in $r) { Beat ('      ' + $x); Rec ('state ' + $label + ' run: ' + $x) }
+  Beat ('  STATE [' + $label + '] shortcuts: ' + $s.Count)
+  foreach ($x in $s) { Beat ('      ' + $x.Path + ' -> ' + $x.Target); Rec ('state ' + $label + ' shortcut: ' + $x.Path + ' -> ' + $x.Target) }
+  foreach ($ed2 in @('infinity','lite','max')) {
+    $sf = Settings-File $ed2
+    if (Test-Path $sf) {
+      $h = (Get-FileHash $sf -Algorithm SHA256).Hash.ToLower()
+      Beat ('  STATE [' + $label + '] ' + (Split-Path $sf -Leaf) + ' sha256 ' + $h.Substring(0,16) + ', ' + (@(Settings-Keys $sf)).Count + ' keys')
+      Rec ('state ' + $label + ' settings ' + $ed2 + ': sha ' + $h + ' keys ' + (@(Settings-Keys $sf)).Count + ' :: ' + ((@(Settings-Keys $sf)) -join ' ; '))
+    }
+  }
+  Rec ('state ' + $label + ' edition: ' + $ed + ' files ' + $cnt + ' uninstall ' + $u.Count + ' run ' + $r.Count + ' shortcuts ' + $s.Count)
+  return [pscustomobject]@{ Edition = $ed; Files = $cnt; Uninstall = $u; Run = $r; Shortcuts = $s }
+}
+function Clean-Machine {
+  Beat '  reset: closing the app, uninstalling if an uninstaller exists, removing every trace'
+  Kill-App
+  $setup = @(Get-ChildItem $localData -Recurse -File -Filter 'Setup.cmd' -ErrorAction SilentlyContinue | Select-Object -First 1)
+  if ($setup.Count -gt 0) {
+    $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup[0].FullName + '" /uninstall /quiet')) -Wait -PassThru -WindowStyle Hidden
+    Beat ('    ran the installed Setup.cmd /uninstall /quiet, exit ' + $p.ExitCode)
+  }
+  Kill-App
+  foreach ($d in @($localData, $appData)) { if (Test-Path $d) { try { Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue } catch { } } }
+  if (Test-Path $setupLog) { Remove-Item $setupLog -Force -ErrorAction SilentlyContinue }
+  foreach ($u in @(Uninstall-Key)) { try { Remove-Item $u.Key -Recurse -Force -ErrorAction SilentlyContinue } catch { } }
+  foreach ($base in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Run','HKLM:\Software\Microsoft\Windows\CurrentVersion\Run')) {
+    if (-not (Test-Path $base)) { continue }
+    $p = Get-ItemProperty $base -ErrorAction SilentlyContinue
+    if (-not $p) { continue }
+    foreach ($n in @($p.PSObject.Properties | Where-Object { $_.Name -notmatch '^PS' })) {
+      if (([string]$n.Value) -match '(?i)ryxo') { try { Remove-ItemProperty -Path $base -Name $n.Name -Force -ErrorAction SilentlyContinue } catch { } }
+    }
+  }
+  foreach ($s in @(Shortcut-List)) { try { Remove-Item $s.Path -Force -ErrorAction SilentlyContinue } catch { } }
+  Start-Sleep -Seconds 2
+  $after = State 'clean'
+  Beat ('  reset done: edition [' + $after.Edition + '], files ' + $after.Files + ', uninstall ' + $after.Uninstall.Count + ', run ' + $after.Run.Count + ', shortcuts ' + $after.Shortcuts.Count)
+}
+function Get-Package([string]$url, [string]$sha, [string]$name) {
+  $zip = Join-Path $env:RUNNER_TEMP ($name + '.zip')
+  Get-PkgToken $url $sha $zip | Out-Null
+  $root = Join-Path $env:RUNNER_TEMP ($name + '-root')
+  if (Test-Path $root) { Remove-Item $root -Recurse -Force }
+  Expand-Archive -Path $zip -DestinationPath $root -Force
+  $setup = @(Get-ChildItem $root -Recurse -File -Filter 'Setup.cmd' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '(?i)packaging.windows' } | Select-Object -First 1)
+  if ($setup.Count -eq 0) { $setup = @(Get-ChildItem $root -Recurse -File -Filter 'Setup.cmd' -ErrorAction SilentlyContinue | Select-Object -First 1) }
+  if ($setup.Count -eq 0) { Beat ('HARNESS FAULT: no Setup.cmd in the ' + $name + ' package'); exit 1 }
+  Beat ('  ' + $name + ': ' + $setup[0].FullName)
+  Rec ('package ' + $name + ': ' + $url + ' sha256 ' + $sha + ' setup ' + $setup[0].FullName)
+  return $setup[0]
+}
+function Install-Edition($setup, [string]$edition) {
+  if (Test-Path $setupLog) { Remove-Item $setupLog -Force -ErrorAction SilentlyContinue }
+  $t = Get-Date
+  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup.FullName + '" /install ' + $edition + ' /quiet')) -WorkingDirectory $setup.DirectoryName -Wait -PassThru -WindowStyle Hidden
+  $secs = [math]::Round(((Get-Date) - $t).TotalSeconds, 1)
+  Beat ('  Setup.cmd /install ' + $edition + ' /quiet exit ' + $p.ExitCode + ' after ' + $secs + ' s')
+  Rec ('install ' + $edition + ' exit ' + $p.ExitCode + ' seconds ' + $secs + ' setup ' + $setup.FullName)
+  if (Test-Path $setupLog) {
+    $lines = @(Get-Content $setupLog -ErrorAction SilentlyContinue)
+    Beat ('  %TEMP%\ryxo-setup.log: ' + $lines.Count + ' lines')
+    foreach ($l in @($lines | Where-Object { $_ -match '(?i)promot|copy|remove|edition|version|error|fail' } | Select-Object -First 40)) { Beat ('    setup: ' + $l); Rec ('setup log: ' + $l) }
+  } else { Beat '  no %TEMP%\ryxo-setup.log after this install'; Rec 'setup log: missing' }
+  return $p.ExitCode
+}
+function Launch-App {
+  $exe = @(Get-ChildItem $localData -Recurse -File -Filter '*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)^ryxo' } | Select-Object -First 1)
+  if ($exe.Count -eq 0) { $exe = @(Get-ChildItem $localData -Recurse -File -Filter '*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1) }
+  if ($exe.Count -eq 0) { Beat '  no exe in the install folder'; return $null }
+  Beat ('  launching ' + $exe[0].FullName)
+  Start-Process -FilePath $exe[0].FullName -WorkingDirectory $exe[0].DirectoryName | Out-Null
+  $w = $null; $t = 0
+  while ($t -lt 180 -and -not $w) {
+    Start-Sleep -Seconds 5; $t += 5
+    foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '(?i)ryxo' })) {
+      $x = App-Win $pp.Id '(?i)ryxo'
+      if ($x) { $w = $x; Beat ('  window after ' + $t + ' s: [' + $x.Current.Name + ']'); break }
+    }
+  }
+  if (-not $w) { Beat '  no window within 180 s'; return $null }
+  Start-Sleep -Seconds 5
+  return $w
+}
+function About-Text($win) {
+  [DS]::ShowWindow($win.Current.NativeWindowHandle, 3) | Out-Null
+  [DS]::Focus($win.Current.NativeWindowHandle) | Out-Null
+  Start-Sleep -Seconds 2
+  Press $win (Find-Like $win '(?i)^about$' 'Button|MenuButton|RadioButton|ListItem') 'rail About' | Out-Null
+  Start-Sleep -Seconds 3
+  $t = Flat ((@(Page-Text $win | Select-Object -Unique)) -join ' || ')
+  Beat ('  About page: ' + $t)
+  Rec ('about: ' + $t)
+  return $t
+}
+function Leftovers([string]$payloadRoot, [string]$installRoot) {
+  if (-not (Test-Path $installRoot)) { return @() }
+  $rel = @{}
+  foreach ($f in @(Get-ChildItem $payloadRoot -Recurse -File -ErrorAction SilentlyContinue)) { $rel[$f.FullName.Substring($payloadRoot.Length).TrimStart('\').ToLower()] = $true }
+  $extra = @()
+  foreach ($f in @(Get-ChildItem $installRoot -Recurse -File -ErrorAction SilentlyContinue)) {
+    $r = $f.FullName.Substring($installRoot.Length).TrimStart('\').ToLower()
+    if (-not $rel.ContainsKey($r)) { $extra += $r }
+  }
+  return $extra
+}
+function Payload-Dir([string]$root) {
+  # the folder in the package that mirrors the install tree: the one holding the app jar and lib
+  $jars = @(Get-ChildItem $root -Recurse -File -Filter 'ryxo*.jar' -ErrorAction SilentlyContinue | Select-Object -First 1)
+  if ($jars.Count -gt 0) { return $jars[0].DirectoryName }
+  return $root
+}
+
+Beat ('T0: five installer transitions, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
+$kv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+Beat ('  ' + $kv.ProductName + ' build ' + $kv.CurrentBuild + '.' + $kv.UBR + ', screen ' + [DS]::Screen())
+$setupNew = Get-Package $NewUrl $NewSha 'desk-new'
+$setupOld = Get-Package $OldUrl $OldSha 'desk-old'
+$setupLite = Get-Package $LiteUrl $LiteSha 'desk-lite'
+$newPayload = Payload-Dir (Split-Path (Split-Path $setupNew.FullName -Parent) -Parent)
+$oldPayload = Payload-Dir (Split-Path (Split-Path $setupOld.FullName -Parent) -Parent)
+$litePayload = Payload-Dir (Split-Path (Split-Path $setupLite.FullName -Parent) -Parent)
+Beat ('  payload dirs: new ' + $newPayload + ' (' + (@(Get-ChildItem $newPayload -Recurse -File).Count) + ' files), old ' + $oldPayload + ' (' + (@(Get-ChildItem $oldPayload -Recurse -File).Count) + '), lite ' + $litePayload + ' (' + (@(Get-ChildItem $litePayload -Recurse -File).Count) + ')')
+Rec ('payload new ' + $newPayload + ' files ' + (@(Get-ChildItem $newPayload -Recurse -File).Count))
+Rec ('payload old ' + $oldPayload + ' files ' + (@(Get-ChildItem $oldPayload -Recurse -File).Count))
+Rec ('payload lite ' + $litePayload + ' files ' + (@(Get-ChildItem $litePayload -Recurse -File).Count))
+
+# ---------- T1 upgrade ----------
+Beat 'T1: Infinity, run once, then the same Infinity package on top'
+Clean-Machine
+Install-Edition $setupNew 'infinity' | Out-Null
+$w1 = Launch-App
+if ($w1) { About-Text $w1 | Out-Null; Kill-App } else { Beat '  HARNESS: the app did not launch after the first install' }
+$s1 = State 't1-before'
+$keys1 = @(Settings-Keys (Settings-File 'infinity'))
+$t1exit = Install-Edition $setupNew 'infinity'
+$s1b = State 't1-after'
+$keys1b = @(Settings-Keys (Settings-File 'infinity'))
+$kept = 0; $changed = @(); $vanished = @()
+foreach ($k in $keys1) {
+  $name = ($k -split '=')[0]
+  if ($keys1b -contains $k) { $kept++ } elseif (@($keys1b | Where-Object { ($_ -split '=')[0] -eq $name }).Count -gt 0) { $changed += $name } else { $vanished += $name }
+}
+$left1 = @(Leftovers $newPayload $localData)
+Beat ('  T1 settings: ' + $keys1.Count + ' keys before, ' + $kept + ' identical, changed [' + ($changed -join ', ') + '], vanished [' + ($vanished -join ', ') + ']')
+Rec ('T1 settings kept ' + $kept + ' of ' + $keys1.Count + ' changed ' + ($changed -join ',') + ' vanished ' + ($vanished -join ','))
+Beat ('  T1 leftovers against the same package: ' + $left1.Count)
+if ($left1.Count -gt 0) { foreach ($l in @($left1 | Select-Object -First 20)) { Beat ('    leftover: ' + $l) } }
+Rec ('T1 leftovers ' + $left1.Count + ' :: ' + (($left1 | Select-Object -First 40) -join ' | '))
+Verdict 'T1 the upgrade proceeded' ($t1exit -eq 0) ('exit ' + $t1exit)
+Verdict 'T1 installed-edition.txt still names infinity' ($s1b.Edition -match '(?i)infinity') ('[' + $s1b.Edition + ']')
+Verdict 'T1 the settings kept every key with the same value' ($kept -eq $keys1.Count -and $keys1.Count -gt 0) ($kept.ToString() + ' of ' + $keys1.Count + ' identical; changed [' + ($changed -join ', ') + ']; vanished [' + ($vanished -join ', ') + ']')
+Verdict 'T1 no file in the install folder is outside the package' ($left1.Count -eq 0) ($left1.Count.ToString() + ' file(s) not in the package tree; install ' + $s1b.Files + ' files, payload ' + (@(Get-ChildItem $newPayload -Recurse -File).Count))
+$w1b = Launch-App
+if ($w1b) {
+  $about1 = About-Text $w1b
+  Verdict 'T1 the app launches after the upgrade' $true ('window [' + $w1b.Current.Name + ']')
+  Kill-App
+} else { Verdict 'T1 the app launches after the upgrade' $false 'no window within 180 s' }
+
+# ---------- T2 downgrade ----------
+Beat 'T2: the newest Infinity first, then the older package on top'
+Clean-Machine
+Install-Edition $setupNew 'infinity' | Out-Null
+$w2 = Launch-App
+if ($w2) { About-Text $w2 | Out-Null; Kill-App }
+$s2 = State 't2-before'
+$keys2 = @(Settings-Keys (Settings-File 'infinity'))
+$t2exit = Install-Edition $setupOld 'infinity'
+$s2b = State 't2-after'
+$keys2b = @(Settings-Keys (Settings-File 'infinity'))
+$kept2 = 0; $changed2 = @(); $vanished2 = @()
+foreach ($k in $keys2) {
+  $name = ($k -split '=')[0]
+  if ($keys2b -contains $k) { $kept2++ } elseif (@($keys2b | Where-Object { ($_ -split '=')[0] -eq $name }).Count -gt 0) { $changed2 += $name } else { $vanished2 += $name }
+}
+Beat ('  T2 settings: ' + $keys2.Count + ' keys before, ' + $kept2 + ' identical, changed [' + ($changed2 -join ', ') + '], vanished [' + ($vanished2 -join ', ') + ']')
+Rec ('T2 settings kept ' + $kept2 + ' of ' + $keys2.Count + ' changed ' + ($changed2 -join ',') + ' vanished ' + ($vanished2 -join ','))
+Verdict 'T2 the older package installed over the newer one' ($t2exit -eq 0) ('exit ' + $t2exit)
+Verdict 'T2 installed-edition.txt after the downgrade' ([bool]$s2b.Edition) ('[' + $s2b.Edition + '] before [' + $s2.Edition + ']')
+$w2b = Launch-App
+if ($w2b) {
+  $about2 = About-Text $w2b
+  Verdict 'T2 the app starts after the downgrade' $true ('window [' + $w2b.Current.Name + ']')
+  Kill-App
+} else { Verdict 'T2 the app starts after the downgrade' $false 'no window within 180 s' }
+
+# ---------- T3 Infinity -> Lite ----------
+Beat 'T3: Lite over an Infinity install'
+Clean-Machine
+Install-Edition $setupNew 'infinity' | Out-Null
+$s3 = State 't3-before'
+$t3exit = Install-Edition $setupLite 'lite'
+$s3b = State 't3-after'
+$left3 = @(Leftovers $litePayload $localData)
+Beat ('  T3 leftovers against the Lite package: ' + $left3.Count)
+foreach ($l in @($left3 | Select-Object -First 30)) { Beat ('    leftover: ' + $l) }
+Rec ('T3 leftovers ' + $left3.Count + ' :: ' + (($left3 | Select-Object -First 60) -join ' | '))
+$mediaDir = Join-Path $localData 'lib'
+$mediaJars = @()
+if (Test-Path $mediaDir) { $mediaJars = @(Get-ChildItem $mediaDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)javafx-media' }) }
+Beat ('  T3 javafx-media files in lib: ' + $mediaJars.Count)
+Rec ('T3 javafx-media ' + $mediaJars.Count + ' :: ' + (($mediaJars | ForEach-Object { $_.Name }) -join ' | '))
+Verdict 'T3 the Lite install proceeded over Infinity' ($t3exit -eq 0) ('exit ' + $t3exit)
+Verdict 'T3 installed-edition.txt names lite' ($s3b.Edition -match '(?i)lite') ('[' + $s3b.Edition + ']')
+Verdict 'T3 no Infinity file is left in the install folder' ($left3.Count -eq 0) ($left3.Count.ToString() + ' file(s) not in the Lite package; install ' + $s3b.Files + ' files, Lite payload ' + (@(Get-ChildItem $litePayload -Recurse -File).Count))
+Verdict 'T3 javafx-media is gone from lib' ($mediaJars.Count -eq 0) ($mediaJars.Count.ToString() + ' javafx-media file(s) in ' + $mediaDir)
+Verdict 'T3 the shortcut points into the install folder' (@($s3b.Shortcuts | Where-Object { $_.Target -match '(?i)ryxo' }).Count -gt 0) (($s3b.Shortcuts | ForEach-Object { $_.Path + ' -> ' + $_.Target }) -join ' ; ')
+Verdict 'T3 exactly one Run entry exists' ($s3b.Run.Count -eq 1) ($s3b.Run.Count.ToString() + ' run entr(ies): ' + ($s3b.Run -join ' ; '))
+Verdict 'T3 the uninstall entry names lite' (@($s3b.Uninstall | Where-Object { $_.Name -match '(?i)lite' }).Count -gt 0) (($s3b.Uninstall | ForEach-Object { $_.Name + ' ' + $_.Version }) -join ' ; ')
+$w3 = Launch-App
+if ($w3) { $about3 = About-Text $w3; Verdict 'T3 the app launches after the switch' $true ('window [' + $w3.Current.Name + ']'); Kill-App } else { Verdict 'T3 the app launches after the switch' $false 'no window within 180 s' }
+
+# ---------- T4 Lite -> Infinity ----------
+Beat 'T4: Infinity over a Lite install'
+Clean-Machine
+Install-Edition $setupLite 'lite' | Out-Null
+$s4 = State 't4-before'
+$t4exit = Install-Edition $setupNew 'infinity'
+$s4b = State 't4-after'
+$left4 = @(Leftovers $newPayload $localData)
+Beat ('  T4 leftovers against the Infinity package: ' + $left4.Count)
+foreach ($l in @($left4 | Select-Object -First 20)) { Beat ('    leftover: ' + $l) }
+Rec ('T4 leftovers ' + $left4.Count + ' :: ' + (($left4 | Select-Object -First 40) -join ' | '))
+$mediaJars4 = @()
+if (Test-Path $mediaDir) { $mediaJars4 = @(Get-ChildItem $mediaDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)javafx-media' }) }
+Beat ('  T4 javafx-media files in lib: ' + $mediaJars4.Count)
+Rec ('T4 javafx-media ' + $mediaJars4.Count)
+Verdict 'T4 the Infinity install proceeded over Lite' ($t4exit -eq 0) ('exit ' + $t4exit)
+Verdict 'T4 installed-edition.txt names infinity' ($s4b.Edition -match '(?i)infinity') ('[' + $s4b.Edition + ']')
+Verdict 'T4 javafx-media is present in lib' ($mediaJars4.Count -gt 0) ($mediaJars4.Count.ToString() + ' javafx-media file(s)')
+Verdict 'T4 exactly one Run entry exists' ($s4b.Run.Count -eq 1) ($s4b.Run.Count.ToString() + ' run entr(ies): ' + ($s4b.Run -join ' ; '))
+Verdict 'T4 the uninstall entry names infinity' (@($s4b.Uninstall | Where-Object { $_.Name -match '(?i)infinity' }).Count -gt 0) (($s4b.Uninstall | ForEach-Object { $_.Name + ' ' + $_.Version }) -join ' ; ')
+$w4 = Launch-App
+if ($w4) {
+  $about4 = About-Text $w4
+  Verdict 'T4 the app launches and its About page names infinity' ($about4 -match '(?i)infinity') ($about4.Substring(0, [Math]::Min(300, $about4.Length)))
+  Kill-App
+} else { Verdict 'T4 the app launches and its About page names infinity' $false 'no window within 180 s' }
+
+# ---------- T5 uninstall after a switch ----------
+Beat 'T5: /uninstall /quiet after the Lite-to-Infinity switch'
+$keysBefore5 = @(Settings-Keys (Settings-File 'infinity'))
+if (Test-Path $setupLog) { Remove-Item $setupLog -Force -ErrorAction SilentlyContinue }
+$t5 = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setupNew.FullName + '" /uninstall /quiet')) -WorkingDirectory $setupNew.DirectoryName -Wait -PassThru -WindowStyle Hidden
+Beat ('  Setup.cmd /uninstall /quiet exit ' + $t5.ExitCode)
+Rec ('uninstall exit ' + $t5.ExitCode)
+if (Test-Path $setupLog) { foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)remov|delet|uninstall' } | Select-Object -First 20)) { Beat ('    setup: ' + $l); Rec ('uninstall log: ' + $l) } }
+Start-Sleep -Seconds 5
+$s5 = State 't5-after'
+$keys5 = @(Settings-Keys (Settings-File 'infinity'))
+Verdict 'T5 the uninstall exited zero' ($t5.ExitCode -eq 0) ('exit ' + $t5.ExitCode)
+Verdict 'T5 the install folder is gone' (-not (Test-Path $localData)) ($localData + ' exists: ' + (Test-Path $localData))
+Verdict 'T5 the settings survive in APPDATA' (Test-Path (Settings-File 'infinity')) ((Settings-File 'infinity') + ' exists: ' + (Test-Path (Settings-File 'infinity')) + '; ' + $keys5.Count + ' key(s) before, ' + $keysBefore5.Count)
+Verdict 'T5 the shortcut is gone' ($s5.Shortcuts.Count -eq 0) ($s5.Shortcuts.Count.ToString() + ' shortcut(s): ' + (($s5.Shortcuts | ForEach-Object { $_.Path }) -join ' ; '))
+Verdict 'T5 the Run entry is gone' ($s5.Run.Count -eq 0) ($s5.Run.Count.ToString() + ' run entr(ies): ' + ($s5.Run -join ' ; '))
+Verdict 'T5 the uninstall entry is gone' ($s5.Uninstall.Count -eq 0) ($s5.Uninstall.Count.ToString() + ' uninstall entr(ies): ' + (($s5.Uninstall | ForEach-Object { $_.Name }) -join ' ; '))
+
+Rec ('verdicts: ' + ($Verdicts -join '; '))
+Beat 'done'
+foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(java|llama|Ryxo)' })) { try { $pp.Kill() } catch { } }
