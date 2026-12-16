@@ -1191,6 +1191,8 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
   $pipedCode = $null
   $pipedDone = $false
   $pipedThree = @()
+  $wantText = @()
+  $hit = 0
   $pipedTail = @()
   if ($interactive) {
     # THE PERSON'S PATH, DRIVEN THROUGH A PIPE AND READ OFF A FILE.
@@ -1276,21 +1278,40 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
     if ($sawSentence) {
       Say ('  STAGE ' + $tag + ': found it - the failure sentence is in the file ' + [math]::Round(($pipedSentenceAt - $t0).TotalSeconds,1) + ' s after start')
       $all = @(Get-Content $outFile -ErrorAction SilentlyContinue)
-      # the expected sentences, compared as text: a loose keyword match is how a wrong sentence passes a test
+      # THE WHOLE FAILURE OUTPUT, UNFILTERED. This path prints two blocks - the promote refusal, then :fail_promote -
+      # and a filtered capture can only report the lines I already thought of, which is exactly where a wrong sentence
+      # passes in silence. Twenty lines either side of the first failure line, into the artifact.
+      $failStart = -1
+      $k = 0
+      foreach ($l in $all) { if ($l -match '(?i)could not be updated') { $failStart = $k; break }; $k++ }
+      if ($failStart -lt 0) { $k = 0; foreach ($l in $all) { if ($l -match '(?i)step 5/8 failed') { $failStart = $k; break }; $k++ } }
+      if ($failStart -ge 0) {
+        $from = [math]::Max(0, $failStart - 20)
+        $to = [math]::Min($all.Count - 1, $failStart + 20)
+        Say ('  ' + $tag + ': the failure output, unfiltered, lines ' + ($from + 1) + ' to ' + ($to + 1) + ' of ' + $all.Count + ':')
+        $n = 0
+        foreach ($l in $all[$from..$to]) { $n++; Say ('    run[' + ($from + $n) + ']: ' + $l); Rec ($tag + ' run[' + ($from + $n) + ']: ' + $l) }
+      } else {
+        Say ('  ' + $tag + ': no failure line was found in the run''s own output, though the poll saw one')
+      }
+      # the expected message for 113, line for line. The count is compared, not assumed: a message that grows or
+      # shrinks is a mismatch, not an absorption.
       $wantText = @(
+        'RYXO could not be updated: the folder is in use by a program running from it.',
+        ('Folder: ' + $setup.DirectoryName),
         'Close RYXO and anything it started, then run this Setup again.',
+        'Nothing was installed, and the copy you already have keeps working. (exit code 10)',
+        'Close Ryxo if it is open. If it is already closed, restart the computer, then run this installer again.',
         'step 5/8 failed: the files could not be moved into place.',
         'The previous installation was put back, so the copy you already have keeps working.'
       )
-      $want = @('(?i)close ryxo', '(?i)step 5/8 failed', '(?i)put back')
-      $three = New-Object System.Collections.ArrayList
-      foreach ($wnt in $want) {
-        foreach ($l in $all) { if ($l -match $wnt) { [void]$three.Add($l); break } }
+      $hit = 0
+      foreach ($l in $all) {
+        if ($hit -ge $wantText.Count) { break }
+        $t = ([string]$l).Trim()
+        if ($t -eq $wantText[$hit]) { $hit++ }
+        elseif ($t -eq $wantText[0]) { $hit = 1 }
       }
-      $pipedThree = @($three)
-      Say ('  ' + $tag + ': the three lines, verbatim and in order:')
-      $i = 0
-      foreach ($l in $pipedThree) { $i++; Say ('    line ' + $i + ': ' + $l); Rec ($tag + ' line ' + $i + ': ' + $l) }
       if ($menuBlock.Count -gt 0) {
         Say ('  ' + $tag + ': the mode menu block, verbatim, with the sizes on its three lines:')
         foreach ($l in $menuBlock) { Say ('    menu: ' + $l); Rec ($tag + ' menu: ' + $l) }
@@ -1318,16 +1339,10 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
       foreach ($l in $pipedTail) { Rec ($tag + ' tail: ' + $l) }
     }
     if ($pathOk) {
-      $orderOk = ($pipedThree.Count -ge 3)
-      $mismatch = ''
-      $i = 0
-      while ($orderOk -and $i -lt 3) {
-        $got = ([string]$pipedThree[$i]).Trim()
-        if ($got -ne $wantText[$i]) { $orderOk = $false; $mismatch = ('line ' + ($i + 1) + ' expected [' + $wantText[$i] + '] and the run printed [' + $got + ']') }
-        $i++
-      }
-      if ($orderOk) { $mismatch = 'all three lines are the expected text, in order' }
-      Verdict ($tag + ' the three lines are the expected sentences, in this order') $orderOk ('lines captured: ' + $pipedThree.Count + '; ' + $mismatch)
+      $okText = ($hit -eq $wantText.Count)
+      if ($okText) { $badLine = ('all ' + $wantText.Count + ' expected lines matched, in order') }
+      else { $badLine = ('matched ' + $hit + ' of ' + $wantText.Count + ' expected lines in order; the first one not matched is [' + $wantText[$hit] + ']') }
+      Verdict ($tag + ' the failure path prints its ' + $wantText.Count + ' expected lines, in order, as text') $okText ($badLine + '; the run printed ' + $all.Count + ' line(s) in total')
       $holdSecs = 0
       if ($pipedSentenceAt -and $pipedExitAt) { $holdSecs = [math]::Round(($pipedExitAt - $pipedSentenceAt).TotalSeconds,1) }
       Unmeasured ($tag + ' the person''s run holds after the sentence instead of closing') ('this run wrote three keys into the pipe (1, Enter, y) and a pause reads whatever is waiting there, so "still running after the sentence: ' + $pipedAlive + '; sentence to exit: ' + $holdSecs + ' s" cannot be told apart from a pause released by a key already written. The hold is measured by the probe below, whose stdin is closed.')
