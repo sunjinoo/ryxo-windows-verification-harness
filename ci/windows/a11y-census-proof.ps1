@@ -211,6 +211,20 @@ $pages = @(
   @{ Name = 'Settings';     Id = 'settings';     Labels = @('Settings', 'Einstellungen', 'الإعدادات', 'Configuración', 'Paramètres', '设置'); Position = -1 }
 )
 $pageIds = @(List-Page-Ids)
+# THE RAIL ITSELF, BEFORE ANY CLICK. If a page cannot be opened, the question is what the left side of the window
+# actually exposed - its names, bounds and types - and printing it here answers that in the same run instead of costing
+# another one. Every control on the left third of the window, in vertical order.
+try {
+  $els = @(Get-Els)
+  $railish = @($els | Where-Object { $_.X -lt 420 } | Sort-Object Y)
+  Beat ('  the left side of the window, before any click: ' + $railish.Count + ' control(s)')
+  $n = 0
+  foreach ($e in $railish) {
+    if ($n -ge 40) { break }
+    $n++
+    Beat ('    left[' + $n + ']: type ' + $e.Type + ' name [' + $e.Name + '] at ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H)
+  }
+} catch { Beat ('  the left side of the window could not be read: ' + $_.Exception.Message) }
 $measured = @()
 foreach ($pg in $pages) {
   Beat ('A2: ' + $pg.Name)
