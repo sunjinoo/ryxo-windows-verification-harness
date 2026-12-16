@@ -62,18 +62,22 @@ function App-Window {
     $r = $null; try { $r = $w.Current.BoundingRectangle } catch { }
     $area = 0
     if ($r) { $area = (SafeInt $r.Width) * (SafeInt $r.Height) }
-    $cands += [pscustomobject]@{ Win = $w; Title = $n; Area = $area; W = 0; H = 0 }
+    # area alone is not a discriminator: a desktop layer covers exactly the same rectangle as the window.
+    # The app's own window is titled "Ryxo - <something> Edition"; a layer or a dock is titled "RYXO Desktop ...".
+    $score = 0
+    if ($n -match '(?i)^ryxo\s*-\s*.+edition') { $score = 2 } elseif ($n -notmatch '(?i)^ryxo\s+desktop') { $score = 1 }
+    $cands += [pscustomobject]@{ Win = $w; Title = $n; Area = $area; Score = $score }
   }
   foreach ($c in $cands) {
     # every candidate gets its element count, so a run where the picker chose wrong is obviously wrong in the log
     # instead of quietly plausible: the interface has hundreds of elements, a dock has tens
     $n = -1
     try { $n = $c.Win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition).Count } catch { }
-    Beat ('  a Ryxo window is up: [' + $c.Title + '] area ' + $c.Area + ', elements ' + $n)
+    Beat ('  a Ryxo window is up: [' + $c.Title + '] area ' + $c.Area + ', elements ' + $n + ', title score ' + $c.Score)
   }
   if ($cands.Count -eq 0) { return $null }
-  $best = @($cands | Sort-Object Area -Descending)[0]
-  Beat ('  the window chosen to measure: [' + $best.Title + '] area ' + $best.Area)
+  $best = @($cands | Sort-Object Score, Area -Descending)[0]
+  Beat ('  the window chosen to measure: [' + $best.Title + '] area ' + $best.Area + ' score ' + $best.Score)
   return $best.Win
 }
 
