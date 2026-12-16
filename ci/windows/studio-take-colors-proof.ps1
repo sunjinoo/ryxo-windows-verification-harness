@@ -98,6 +98,35 @@ function Dump-Els([string]$tag) {
   }
 }
 
+function Combos-Live {
+  $out = @()
+  if (-not $script:win) { return @() }
+  try { $all = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) } catch { return @() }
+  foreach ($e in $all) {
+    $isCombo = $false
+    try { if ($e.Current.ControlType.ProgrammaticName -match 'ComboBox') { $isCombo = $true } } catch { }
+    if ($isCombo) { $out += $e }
+  }
+  return $out
+}
+function Combo-Value($e) {
+  # the seven dropdowns expose no Name at all, so the only way to know what is selected is the value pattern
+  try {
+    $vp = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    return [string]$vp.Current.Value
+  } catch { return '<the value pattern is not available>' }
+}
+function Beat-Combo-Values([string]$tag) {
+  $cs = @(Combos-Live)
+  Beat ('  ' + $tag + ': ' + $cs.Count + ' ComboBox element(s) and their own values:')
+  $i = 0
+  foreach ($c in $cs) {
+    $i++
+    $v = Combo-Value $c
+    $ai = ''; try { $ai = $c.Current.AutomationId } catch { }
+    Beat ('    combo ' + $i + ' AutoId=' + $ai + ' value=[' + $v + ']')
+  }
+}
 function Click-El($el) {
   $cx = SafeInt ($el.X + $el.W / 2); $cy = SafeInt ($el.Y + $el.H / 2)
   Beat ('    clicking [' + $el.Name + '] at ' + $cx + ',' + $cy)
@@ -200,6 +229,7 @@ $els = @(Get-Els)
 $combos = @($els | Where-Object { $_.Type -match 'ComboBox' })
 Beat ('  ComboBox elements: ' + $combos.Count)
 foreach ($c in $combos) { Beat ('    combo [' + $c.Name + '] AutoId=' + $c.AutoId + ' at ' + $c.X + ',' + $c.Y + ' ' + $c.W + 'x' + $c.H) }
+Beat-Combo-Values 'before opening the source dropdown'
 $src = $null
 if ($combos.Count -gt 0) { $src = $combos[0] }
 if (-not $src) { Beat '  no ComboBox was exposed, so there is no source dropdown to open'; Beat 'DONE'; return }
@@ -217,6 +247,7 @@ if (-not $want) { Beat '  no item mentions a part (teil), so the first item is u
 Beat ('  picking [' + $want.Name.Trim() + ']')
 Click-El $want
 Start-Sleep -Seconds 4
+Beat-Combo-Values 'after the pick - the source value must have changed or the pick did not take'
 Settings-Language | Out-Null
 
 Beat 'S5: the composition line before the click'
