@@ -1416,6 +1416,29 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
         Unmeasured ($tag + ' the person''s run holds the failure open with no key available') 'the probe never reached the failure sentence, so the hold was not measured'
         try { $q.Kill() } catch { }
       }
+    if ($pathOk) {
+      # THE HOLD, IN PIXELS. A pause cannot be exercised through a pipe - it returns at once when its stdin is not a
+      # console - and the window cannot be enumerated in this runner's session. So this probe does neither: it starts
+      # the installer in its own console, drives it blind with SendKeys, and takes two full-desktop pictures twenty
+      # seconds apart with no key pressed in between. The pictures are the evidence; the process state is only a note.
+      Say ('  STAGE ' + $tag + ': picture probe - the installer in its own console, driven blind, two screenshots 20 s apart')
+      $pc = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c "' + $setup.FullName + '"') -WorkingDirectory $setup.DirectoryName -PassThru -WindowStyle Normal
+      Start-Sleep -Seconds 5
+      try { [System.Windows.Forms.SendKeys]::SendWait('1{ENTER}') } catch { Say ('  the 1 could not be sent: ' + $_.Exception.Message) }
+      Start-Sleep -Seconds 4
+      try { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') } catch { }
+      Start-Sleep -Seconds 4
+      try { [System.Windows.Forms.SendKeys]::SendWait('y{ENTER}') } catch { }
+      Start-Sleep -Seconds 12
+      Shot-Full ($tag + '-hold-1')
+      Say ('  STAGE ' + $tag + ': picture probe: first screenshot taken; now 20 s with no key pressed')
+      Start-Sleep -Seconds 20
+      Shot-Full ($tag + '-hold-2')
+      $stillThere = (-not $pc.HasExited)
+      Say ('  STAGE ' + $tag + ': picture probe: process still running at the second screenshot: ' + $stillThere)
+      Verdict ($tag + ' the console the installer opened is still running 20 s after the message with no key pressed') $stillThere ('process alive at the second screenshot: ' + $stillThere + '. The evidence is the two pictures in this artifact - ' + $tag + '-hold-1.png and ' + $tag + '-hold-2.png - not the process state.')
+      try { $pc.Kill() } catch { }
+    }
     } else {
       $note = 'INSTRUMENT NOTE - transition ' + $Transition + ' (' + $tag + ')'
  + "`r`n" +
