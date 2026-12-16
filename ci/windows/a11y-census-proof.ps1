@@ -1,0 +1,166 @@
+<#
+Is nineteen interactive controls with no accessible name a Theme Studio quirk or the house style?
+
+The studio panel gave: Button 48/0 unnamed, ComboBox 7/7, Edit 3/3, CheckBox 16/0, Slider 9/9, MenuItem 1/0. This runs
+the same census on the Dashboard, the Theme Engine, the Desktop page and the Settings page, printing the same table
+by kind for each, so the answer is a shape rather than a single panel.
+
+Nothing here asserts a pass. Each page is opened by its rail button, the tree is read, and the counts are printed. The
+rail labels are matched in the language the app came up in, and the label actually used is printed, so a page that
+failed to open is visible as a page with the same counts as the one before it.
+#>
+param(
+  [string]$Root = '',
+  [string]$Edition = 'infinity',
+  [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots')
+)
+$ErrorActionPreference = 'Continue'
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$Hb = Join-Path $OutDir ('heartbeat-a11y-' + $Edition + '.txt')
+function Beat([string]$m) {
+  $line = '[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m
+  Add-Content -Path $Hb -Value $line
+  Write-Host $line
+}
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$win32 = @'
+using System;
+using System.Runtime.InteropServices;
+public static class W32 {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, IntPtr e);
+  public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(120); mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(80); mouse_event(0x0004, 0, 0, 0, IntPtr.Zero); }
+}
+'@
+try { Add-Type -TypeDefinition $win32 -ErrorAction Stop } catch { }
+function SafeInt($v) {
+  $d = 0.0
+  try { $d = [double]$v } catch { return 0 }
+  if ([double]::IsNaN($d) -or [double]::IsInfinity($d)) { return 0 }
+  if ($d -gt 100000) { return 100000 }
+  if ($d -lt -100000) { return -100000 }
+  return [int]$d
+}
+$script:appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
+$script:appData = Join-Path $env:APPDATA 'Ryxo'
+$script:win = $null
+
+function App-Window {
+  $root = [System.Windows.Automation.AutomationElement]::RootElement
+  $cands = @()
+  foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+    $n = ''; try { $n = $w.Current.Name } catch { }
+    if ($n -notmatch '(?i)ryxo') { continue }
+    $r = $null; try { $r = $w.Current.BoundingRectangle } catch { }
+    $area = 0
+    if ($r) { $area = (SafeInt $r.Width) * (SafeInt $r.Height) }
+    $score = 0
+    if ($n -match '(?i)^ryxo\s*-\s*.+edition') { $score = 2 } elseif ($n -notmatch '(?i)^ryxo\s+desktop') { $score = 1 }
+    $cands += [pscustomobject]@{ Win = $w; Title = $n; Area = $area; Score = $score }
+  }
+  if ($cands.Count -eq 0) { return $null }
+  $best = @($cands | Sort-Object Score, Area -Descending)[0]
+  Beat ('  window chosen: [' + $best.Title + '] area ' + $best.Area + ' score ' + $best.Score)
+  return $best.Win
+}
+function Get-Els {
+  if (-not $script:win) { return @() }
+  $out = @()
+  try { $all = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) } catch { return @() }
+  foreach ($e in $all) {
+    $nm = ''; $ct = ''; $ai = ''
+    try { $nm = [string]$e.Current.Name } catch { }
+    try { $ct = [string]$e.Current.ControlType.ProgrammaticName } catch { }
+    try { $ai = [string]$e.Current.AutomationId } catch { }
+    $r = $null; try { $r = $e.Current.BoundingRectangle } catch { }
+    $x = 0; $y = 0; $w = 0; $h = 0
+    if ($r) { $x = SafeInt $r.X; $y = SafeInt $r.Y; $w = SafeInt $r.Width; $h = SafeInt $r.Height }
+    $out = $out + [pscustomobject]@{ Name = $nm; Type = $ct; AutoId = $ai; X = $x; Y = $y; W = $w; H = $h }
+  }
+  return $out
+}
+function Census([string]$page) {
+  $els = @(Get-Els)
+  $kinds = @('Button', 'ComboBox', 'Edit', 'CheckBox', 'RadioButton', 'Slider', 'TabItem', 'ListItem', 'MenuItem', 'Hyperlink', 'Table', 'TreeItem')
+  Beat ('  ' + $page + ': interactive controls by kind, total and how many have no accessible name:')
+  $tot = 0; $unn = 0
+  foreach ($k in $kinds) {
+    $all = @($els | Where-Object { $_.Type -match $k })
+    if ($all.Count -eq 0) { continue }
+    $empty = @($all | Where-Object { -not $_.Name -or $_.Name.Trim() -eq '' })
+    $tot += $all.Count; $unn += $empty.Count
+    Beat ('    ' + $k + ': ' + $all.Count + ' total, ' + $empty.Count + ' with no name')
+  }
+  Beat ('  ' + $page + ': ' + $tot + ' interactive control(s) in total, ' + $unn + ' of them with no name')
+}
+function Shot([string]$tag) {
+  try {
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object System.Drawing.Bitmap([int]$b.Width, [int]$b.Height)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size)
+    $f = Join-Path $OutDir ('a11y-' + ($tag -replace '[^A-Za-z0-9_-]', '_') + '.png')
+    $bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
+    Beat ('  screen captured: ' + $f)
+  } catch { Beat ('  the screen could not be captured: ' + $_.Exception.Message) }
+}
+function Open-Page([string[]]$labels) {
+  $els = @(Get-Els)
+  foreach ($e in $els) {
+    if (-not $e.Name) { continue }
+    foreach ($l in $labels) {
+      if ($e.Name.Trim() -eq $l -and $e.W -gt 20) {
+        Beat ('  opening [' + $l + '] at ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H)
+        try { [W32]::Click((SafeInt ($e.X + $e.W / 2)), (SafeInt ($e.Y + $e.H / 2))) } catch { }
+        Start-Sleep -Seconds 7
+        return $l
+      }
+    }
+  }
+  Beat ('  none of these rail labels was found: ' + ($labels -join ', '))
+  return ''
+}
+
+Beat ('A0: installing ' + $Edition)
+$setup = Join-Path $Root 'Setup.cmd'
+if (-not (Test-Path $setup)) { Beat '  no Setup.cmd at the package root'; Beat 'DONE'; return }
+$io = Join-Path $OutDir 'a11y-install-out.txt'; $ie = Join-Path $OutDir 'a11y-install-err.txt'
+$p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $setup + '" /install ' + $Edition + ' /quiet')) -RedirectStandardOutput $io -RedirectStandardError $ie -PassThru -Wait
+Beat ('  the install exited with code ' + $p.ExitCode)
+
+Beat 'A1: start the app'
+Start-Process -FilePath (Join-Path $script:appDir 'Ryxo.cmd') -WorkingDirectory $script:appDir | Out-Null
+$t = 0
+while ($t -lt 90 -and -not $script:win) {
+  Start-Sleep -Seconds 4; $t += 4
+  $script:win = App-Window
+}
+if (-not $script:win) { Beat '  no Ryxo window appeared'; Beat 'DONE'; return }
+Start-Sleep -Seconds 10
+$lang = ''
+$sf = Join-Path $script:appData ('settings-' + $Edition + '.json')
+if (Test-Path $sf) { try { $lang = [string]((Get-Content $sf -Raw | ConvertFrom-Json).ui.language) } catch { } }
+Beat ('  the settings file says ui.language = [' + $lang + '], so the rail labels are read in that language')
+
+Census 'the page the app opened on'
+Shot 'start'
+
+$pages = @(
+  @{ Name = 'Dashboard';    Labels = @('Dashboard', 'Übersicht', 'لوحة النظام', 'Panel', 'Tableau de bord', 'Painel', '仪表板') },
+  @{ Name = 'Theme Engine'; Labels = @('Theme Engine', 'Design-Engine', 'محرك الثيمات', 'Motor de temas', 'Moteur de thème', '主题引擎') },
+  @{ Name = 'Desktop';      Labels = @('Desktop', 'Schreibtisch', 'سطح المكتب', 'Escritorio', 'Bureau', '桌面') },
+  @{ Name = 'Settings';     Labels = @('Settings', 'Einstellungen', 'الإعدادات', 'Configuración', 'Paramètres', '设置') }
+)
+foreach ($pg in $pages) {
+  Beat ('A2: ' + $pg.Name)
+  $used = Open-Page $pg.Labels
+  if (-not $used) { Beat ('  ' + $pg.Name + ' was not opened, so it is not measured'); continue }
+  Census ($pg.Name + ' (opened by [' + $used + '])')
+  Shot $pg.Name
+}
+
+foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '(?i)^(java|javaw)$' })) { try { $pp.Kill() } catch { } }
+Beat 'DONE'
