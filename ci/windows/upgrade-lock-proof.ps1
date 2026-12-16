@@ -71,8 +71,12 @@ if (-not (Test-Path (Join-Path $appDir 'Ryxo.cmd'))) { Beat 'UPGRADE LOCK: no in
 $holder = Join-Path $appDir 'lib\hold-open.exe'
 Copy-Item (Join-Path $env:SystemRoot 'System32\ping.exe') $holder -Force
 $files1 = Count-Files $appDir
-Beat ('  a holder is running from inside the root: ' + $holder)
-$locker = Start-Process -FilePath $holder -ArgumentList @('-n', [string]($LockSeconds + 60), '127.0.0.1') -PassThru -WindowStyle Hidden
+Beat ('  a holder is running from inside the root, with the root as its working directory: ' + $holder)
+# The working directory is the part that matters. A running image inside the folder does NOT stop it being renamed -
+# measured: the move-aside succeeded and only the later delete of the old tree failed - but a process whose working
+# directory is inside it does, which is what the installer's own comment about the launcher says. The holder is
+# started from inside the root with the root as its working directory, which is how the app's helper was running.
+$locker = Start-Process -FilePath $holder -ArgumentList @('-n', [string]($LockSeconds + 60), '127.0.0.1') -WorkingDirectory $appDir -PassThru -WindowStyle Hidden
 Start-Sleep -Seconds 4
 $locked = -not $locker.HasExited
 Beat ('  the lock is held: ' + $locked + ' (pid ' + $locker.Id + ')')
