@@ -81,3 +81,28 @@ thing before believing the count.
 العربية first, then English, Español, Français, Deutsch, Português (Brasil), 简体中文. That is deliberate and coherent,
 not a defect: Arabic is pinned first and the rest sort by their English names. Anyone adding a language should know
 this before assuming the order is alphabetical by native name, which would put Deutsch second.
+
+## A verdict computed from an unassigned variable invents a number
+
+T10 on 117 printed:
+
+  FAIL t10 the installer exited with code 6: exit  after -63933031135.4 s
+
+The exit code and the timestamp were never assigned on that path, so the comparison ran against an empty string and the
+elapsed time was a null subtracted from a date - about two thousand years of it. The other five instrument faults today
+were green about the wrong thing; this one was red about nothing, which is worse in one way: a FAIL looks like a
+measurement and will be argued with. The fix is to wait for the process once and record its real exit code and time
+before any verdict, and to assert three things rather than one: the code is the expected number, the timestamp is inside
+the run's own window, and the code was read after the wait rather than after the output file stopped growing.
+
+## The installer's own %TEMP%\ryxo-setup.log is the record of what the menu's read did
+
+menuconsole now copies it into the artifact. On 117 lite it read:
+
+  mode sizes: the measuring tool exited [1]
+  mode sizes: the tool said [Exception in thread "main" java.nio.file.InvalidPathException: Illegal char <"> index 14: D:\a\_temp\pkg" ]
+  mode sizes: [C:\Users\RUNNER~1\AppData\Local\Temp\ryxo-modes.txt] is [0] bytes
+  mode sizes: findstr matched [0] minimal line(s) and [0] complete line(s)]
+
+A path with one stray quote ended the measuring tool, so the file the menu reads was empty and no size could appear.
+Four diagnostics settled in one run what screenshots could not settle in three builds.
