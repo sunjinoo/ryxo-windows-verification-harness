@@ -251,33 +251,38 @@ Click-El $studio
 Start-Sleep -Seconds 8
 Dump-Els 'S3 after opening the Theme Studio'
 
-Beat 'S4: every ComboBox on the page, and the items the source one offers'
-$els = @(Get-Els)
-$combos = @($els | Where-Object { $_.Type -match 'ComboBox' })
-Beat ('  ComboBox elements: ' + $combos.Count)
-foreach ($c in $combos) { Beat ('    combo [' + $c.Name + '] AutoId=' + $c.AutoId + ' at ' + $c.X + ',' + $c.Y + ' ' + $c.W + 'x' + $c.H) }
-Beat-Combo-Values 'before opening the source dropdown'
-$src = $null
-if ($combos.Count -gt 0) { $src = $combos[0] }
-if (-not $src) { Beat '  no ComboBox was exposed, so there is no source dropdown to open'; Beat 'DONE'; return }
-Click-El $src
+Beat 'S4: find the source selector by its own value, not by its position'
+Beat-Combo-Values 'before anything is touched'
+$srcIdx = -1
+$cs = @(Combos-Live)
+$i = 0
+foreach ($c in $cs) {
+  $i++
+  $v = Combo-Value $c
+  # the source selector is the one whose value is the prompt about taking a part from a theme
+  if ($v -match '(?i)teil|part|parte|partie|部件') { $srcIdx = $i; Beat ('  the source selector is combo ' + $i + ' (value [' + $v + '])') }
+}
+if ($srcIdx -lt 1) { Beat '  no ComboBox carries the take-a-part prompt, so the source selector cannot be identified'; Beat 'DONE'; return }
+$srcEl = $cs[$srcIdx - 1]
+$box = $null
+foreach ($e in @(Get-Els)) { if ($e.AutoId -eq $srcEl.Current.AutomationId) { $box = $e; break } }
+if (-not $box) { Beat '  the source selector has no geometry, so it cannot be clicked'; Beat 'DONE'; return }
+Click-El $box
 Start-Sleep -Seconds 3
-$els2 = @(Get-Els)
-$items = @($els2 | Where-Object { $_.Type -match 'ListItem|MenuItem' -and $_.Name -and $_.Name.Trim() -ne '' })
-Beat ('  the open dropdown exposes ' + $items.Count + ' entr(ies), every label in full:')
-foreach ($i in $items) { Beat ('    item [' + $i.Name.Trim() + '] at ' + $i.X + ',' + $i.Y + ' ' + $i.W + 'x' + $i.H) }
-if ($items.Count -eq 0) { Beat '  the dropdown opened but exposed no items - that is the first thing to report'; Beat 'DONE'; return }
-
-$want = $null
-foreach ($i in $items) { if ($i.Name -match '(?i)teil') { $want = $i; break } }
-if (-not $want) { Beat '  no item mentions a part (teil), so the first item is used and the pick is reported as a guess'; $want = $items[0] }
-Beat ('  picking [' + $want.Name.Trim() + ']')
+$items = @((Get-Els) | Where-Object { $_.Type -match 'ListItem|MenuItem' -and $_.W -gt 0 -and $_.H -gt 0 -and $_.Name -and $_.Name.Trim() -ne '' })
+Beat ('  the open source dropdown offers ' + $items.Count + ' visible entr(ies):')
+foreach ($it in $items) { Beat ('    item [' + $it.Name.Trim() + '] at ' + $it.X + ',' + $it.Y + ' ' + $it.W + 'x' + $it.H) }
+if ($items.Count -eq 0) { Beat '  the source dropdown opened and exposed no visible items - that is the finding'; Beat 'DONE'; return }
+$want = $items[0]
+foreach ($it in $items) { if ($it.Name -match '(?i)neon|glass|black') { $want = $it; break } }
+Beat ('  picking [' + $want.Name.Trim() + '] in the source selector')
 Click-El $want
 Start-Sleep -Seconds 4
-Beat-Combo-Values 'after the pick - the source value must have changed or the pick did not take'
-Crop-Shot 'source-after-pick' $src.X $src.Y $src.W $src.H
+Beat-Combo-Values 'after the pick'
+$nowSrc = Combo-Value $cs[$srcIdx - 1]
+Beat ('  the source selector now reads [' + $nowSrc + ']; the pick took: ' + (-not ($nowSrc -match '(?i)teil|part|parte|partie|部件')))
+Crop-Shot 'source-after-pick' $box.X $box.Y $box.W $box.H
 Empty-Name-Census 'the studio panel'
-Settings-Language | Out-Null
 
 Beat 'S5: the composition line before the click'
 $els = @(Get-Els)
