@@ -75,3 +75,9 @@ So the app's list is correct and the enumeration over-reads: a tree walk from th
 items. Read that line as "the tree exposes N strings near the dropdown" until the reader is narrowed to the popup's own
 bounds or the ComboBox's item list. The same rule as everywhere else today: when a count looks wrong, photograph the
 thing before believing the count.
+
+## The language dropdown's order is alphabetical by ENGLISH name after Arabic
+
+العربية first, then English, Español, Français, Deutsch, Português (Brasil), 简体中文. That is deliberate and coherent,
+not a defect: Arabic is pinned first and the rest sort by their English names. Anyone adding a language should know
+this before assuming the order is alphabetical by native name, which would put Deutsch second.

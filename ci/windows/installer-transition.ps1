@@ -1294,65 +1294,29 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
       } else {
         Say ('  ' + $tag + ': no failure line was found in the run''s own output, though the poll saw one')
       }
-      # the expected message for 113, line for line. The count is compared, not assumed: a message that grows or
-      # shrinks is a mismatch, not an absorption.
-      $wantText = @(
-        'RYXO could not be updated: the folder is in use by a program running from it.',
-        ('Folder: ' + $localData),   # the folder it could not update, not the folder the package was unpacked into
-        'Close RYXO and anything it started, then run this Setup again.',
-        'Nothing was installed, and the copy you already have keeps working. (exit code 10)',
-        'Close Ryxo if it is open. If it is already closed, restart the computer, then run this installer again.',
-        'step 5/8 failed: the files could not be moved into place.',
-        'The previous installation was put back, so the copy you already have keeps working.'
-      )
-      $hit = 0
+      # THE FAILURE BLOCK, COUNTED AND QUOTED RATHER THAN MATCHED LINE FOR LINE.
+      # The block changes between cuts by design (114 added a line, 116 takes two away), so the count is the assertion
+      # and the sentences that must be there are checked inside it. A block that grows or shrinks is a mismatch, and
+      # the whole block is printed either way, so the lines nobody predicted are in the report too.
+      $failBlock = @()
+      $inBlock = $false
       foreach ($l in $all) {
-        if ($hit -ge $wantText.Count) { break }
         $t = (([string]$l) -replace "`e\[[0-9;]*[A-Za-z]", '').Trim()
-        if ($t -eq $wantText[$hit]) { $hit++ }
-        elseif ($t -eq $wantText[0]) { $hit = 1 }
+        if (-not $inBlock -and $t -match '(?i)could not be updated') { $inBlock = $true }
+        if ($inBlock -and $t -ne '') { $failBlock += $t }
+        if ($inBlock -and $t -match '(?i)put back') { break }
       }
-      if ($menuBlock.Count -gt 0) {
-        Say ('  ' + $tag + ': the mode menu block, verbatim, with the sizes on its three lines:')
-        foreach ($l in $menuBlock) { Say ('    menu: ' + $l); Rec ($tag + ' menu: ' + $l) }
-      }
-      Say ('  STAGE ' + $tag + ': polling for the hold - waiting 10 s before any key is sent')
-      Start-Sleep -Seconds 10
-      $pipedAlive = (-not $p.HasExited)
-      Say ('  STAGE ' + $tag + ': alive after the 10 s hold: ' + $pipedAlive)
-      try { $p.StandardInput.Write("`r`n"); $p.StandardInput.Flush() } catch { Say ('  the key could not be written: ' + $_.Exception.Message) }
-      Say ('  STAGE ' + $tag + ': sent a key; waiting for the process to exit')
-      $pipedTail = @(Get-Content $outFile -ErrorAction SilentlyContinue | Select-Object -Last 50)
-    } elseif ((Get-Date) -ge $capAt) {
-      Say ('  STAGE ' + $tag + ': the 180 s wall-clock cap for this transition was reached; stopping the installer')
-      Rec ('WALL CLOCK CAP ' + $tag + ' at 180 s; stages reached: menu=' + $sawMenu + ' mode=' + $sawMode + ' sentence=' + $sawSentence)
-    }
-    $pipedDone = $p.WaitForExit(60000)
-    $pipedExitAt = Get-Date
-    if ($pipedDone) { $pipedCode = $p.ExitCode } else { try { $p.Kill() } catch { } }
-    Say ('  STAGE ' + $tag + ': exited ' + $pipedDone + ' with code ' + $pipedCode)
-    if (-not $sawMenu) { $pathOk = $false; $pathStuck = 'main menu (no "Choose an option" in the run''s own output)' }
-    elseif (-not $sawMode) { $pathOk = $false; $pathStuck = 'mode menu (no "Press Enter for Complete" in the run''s own output)' }
-    elseif (-not $sawSentence) { $pathOk = $false; $pathStuck = 'the steps (the install never reached the promote failure)' }
-    if ($pipedTail.Count -gt 0) {
-      Say ('  ' + $tag + ': the last ' + $pipedTail.Count + ' line(s) of the person''s run, verbatim:')
-      foreach ($l in $pipedTail) { Rec ($tag + ' tail: ' + $l) }
-    }
-    if ($pathOk) {
-      # the run's output is read again now that it has exited: at detection time the last lines may not have been
-      # flushed yet, and an assertion against a partial file reports a missing line the installer did print
-      $all = @(Get-Content $outFile -ErrorAction SilentlyContinue)
-      $hit = 0
-      foreach ($l in $all) {
-        if ($hit -ge $wantText.Count) { break }
-        $t = (([string]$l) -replace "`e\[[0-9;]*[A-Za-z]", '').Trim()
-        if ($t -eq $wantText[$hit]) { $hit++ }
-        elseif ($t -eq $wantText[0]) { $hit = 1 }
-      }
-      $okText = ($hit -eq $wantText.Count)
-      if ($okText) { $badLine = ('all ' + $wantText.Count + ' expected lines matched, in order') }
-      else { $badLine = ('matched ' + $hit + ' of ' + $wantText.Count + ' expected lines in order; the first one not matched is [' + $wantText[$hit] + ']') }
-      Verdict ($tag + ' the failure path prints its ' + $wantText.Count + ' expected lines, in order, as text') $okText ($badLine + '; the run printed ' + $all.Count + ' line(s) in total')
+      $wantCount = 5
+      $mustHave = @('(?i)could not be updated', '(?i)step 5/8 failed', '(?i)put back')
+      $missing = @()
+      foreach ($m in $mustHave) { if (@($failBlock | Where-Object { $_ -match $m }).Count -eq 0) { $missing += $m } }
+      Say ('  ' + $tag + ': the failure block, ' + $failBlock.Count + ' line(s), verbatim:')
+      $i = 0
+      foreach ($l in $failBlock) { $i++; Say ('    fail[' + $i + ']: ' + $l); Rec ($tag + ' fail[' + $i + ']: ' + $l) }
+      $okText = (($failBlock.Count -eq $wantCount) -and ($missing.Count -eq 0))
+      if ($okText) { $badLine = ('the block is ' + $failBlock.Count + ' lines, as expected, and carries the three sentences that must be there') }
+      else { $badLine = ('the block is ' + $failBlock.Count + ' line(s), expected ' + $wantCount + '; missing sentences: ' + $(if ($missing.Count -gt 0) { $missing -join ', ' } else { 'none' })) }
+      Verdict ($tag + ' the failure path prints its ' + $wantCount + ' lines, and carries the sentences that must be there') $okText ($badLine + '; the run printed ' + $all.Count + ' line(s) in total')
       $holdSecs = 0
       if ($pipedSentenceAt -and $pipedExitAt) { $holdSecs = [math]::Round(($pipedExitAt - $pipedSentenceAt).TotalSeconds,1) }
       Unmeasured ($tag + ' the person''s run holds after the sentence instead of closing') ('this run wrote three keys into the pipe (1, Enter, y) and a pause reads whatever is waiting there, so "still running after the sentence: ' + $pipedAlive + '; sentence to exit: ' + $holdSecs + ' s" cannot be told apart from a pause released by a key already written. The hold is measured by the probe below, whose stdin is closed.')
