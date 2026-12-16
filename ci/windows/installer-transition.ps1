@@ -892,6 +892,37 @@ if ($Transition -eq 2) { $setupOld = Get-Package $OldUrl $OldSha 'desk-old'; if 
 if ($Transition -in @(3,4,5)) { $setupLite = Get-Package $LiteUrl $LiteSha 'desk-lite'; if ($setupLite) { $litePayload = Payload-Dir (Split-Path $setupLite.FullName -Parent); Say ('payload lite: ' + $litePayload + ' (' + (@(Get-ChildItem $litePayload -Recurse -File).Count) + ' files)') } }
 if (-not $setupNew) { Say 'HARNESS FAULT: the new package did not arrive'; Rec 'HARNESS FAULT: no new package'; exit 1 }
 
+function Tree-Report([string]$label, [string]$payloadRoot) {
+  # a clean install leaves 945 files and a second install of the same package leaves 1889, so this names the shape:
+  # top-level directories with counts, the root files, every extra path written to a file that gets uploaded, and
+  # any directory that itself looks like a package root (Setup.cmd / Ryxo.cmd / installed-edition.txt inside it).
+  $dirs = @(Get-ChildItem $localData -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name + '=' + (@(Get-ChildItem $_.FullName -Recurse -File -ErrorAction SilentlyContinue).Count) })
+  Say ('  ' + $label + ' top-level dirs: ' + ($dirs -join ' ; '))
+  Rec ($label + ' top-level dirs :: ' + ($dirs -join ' | '))
+  $rootFiles = @(Get-ChildItem $localData -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+  Say ('  ' + $label + ' root files: ' + $rootFiles.Count + ' [' + (($rootFiles | Sort-Object | Select-Object -First 60) -join ', ') + ']')
+  $extra = @(Leftovers $payloadRoot $localData)
+  $outFile = Join-Path $OutDir ('extras-' + $label + '.txt')
+  ($extra | Sort-Object) | Set-Content -Path $outFile -Encoding UTF8
+  Say ('  ' + $label + ' extra paths written to ' + $outFile + ': ' + $extra.Count)
+  foreach ($d in @(Get-ChildItem $localData -Directory -Recurse -Depth 2 -ErrorAction SilentlyContinue)) {
+    $inner = @(Get-ChildItem $d.FullName -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)^(setup\.cmd|ryxo\.cmd|installed-edition\.txt)$' })
+    if ($inner.Count -gt 0) { Say ('    a second package root looks like it sits at: ' + $d.FullName + ' [' + (($inner | ForEach-Object { $_.Name }) -join ', ') + ']') }
+  }
+}
+function Launcher-Read {
+  # what the app's own entry point resolves against, read from the installed files, plus any java already running
+  foreach ($n in @('Ryxo.cmd','bin\ryxo.bat','bin\launch-hidden.vbs')) {
+    $p = Join-Path $localData $n
+    if (Test-Path $p) {
+      $txt = ((@(Get-Content $p -ErrorAction SilentlyContinue)) -join ' / ')
+      Say ('  launcher ' + $n + ': ' + $txt.Substring(0, [Math]::Min(700, $txt.Length)))
+      Rec ('launcher ' + $n + ' :: ' + $txt)
+    } else { Say ('  launcher ' + $n + ': not present') }
+  }
+  foreach ($j in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '(?i)^(java|javaw)$' })) { Say ('  java running: pid ' + $j.Id + ' path ' + $j.Path) }
+  foreach ($c in @(Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" -ErrorAction SilentlyContinue)) { Say ('  java command line: ' + $c.CommandLine) }
+}
 switch ($Transition) {
   1 {
     Say 'transition 1 upgrade: start'
@@ -909,6 +940,8 @@ switch ($Transition) {
     Say ('  leftovers against the same package: ' + $left.Count)
     foreach ($l in @($left | Select-Object -First 20)) { Say ('    leftover: ' + $l) }
     Rec ('leftovers ' + $left.Count + ' :: ' + (($left | Select-Object -First 40) -join ' | '))
+    Tree-Report 't1-after' $newPayload
+    Launcher-Read
     Verdict 'T1 the upgrade exited zero' ($i2.Code -eq 0 -and -not $i2.TimedOut) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s')
     Verdict 'T1 installed-edition.txt still names infinity' ($sAfter.Edition -match '(?i)infinity') ('[' + $sAfter.Edition + ']')
     Verdict 'T1 every settings key survived with the same value' ($diff.Kept -eq $diff.Before -and $diff.Before -gt 0) ($diff.Kept.ToString() + ' of ' + $diff.Before + '; changed [' + ($diff.Changed -join ', ') + ']; vanished [' + ($diff.Vanished -join ', ') + ']')
@@ -932,6 +965,8 @@ switch ($Transition) {
     Say ('  leftovers against the older package: ' + $left.Count)
     foreach ($l in @($left | Select-Object -First 20)) { Say ('    leftover: ' + $l) }
     Rec ('leftovers ' + $left.Count + ' :: ' + (($left | Select-Object -First 40) -join ' | '))
+    Tree-Report 't2-after' $oldPayload
+    Launcher-Read
     Verdict 'T2 the older package installed over the newer one' ($i2.Code -eq 0 -and -not $i2.TimedOut) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s')
     Verdict 'T2 installed-edition.txt after the downgrade' ([bool]$sAfter.Edition) ('[' + $sAfter.Edition + '] before [' + $sBefore.Edition + ']')
     $w2 = Launch-App
