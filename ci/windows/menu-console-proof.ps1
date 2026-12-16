@@ -54,4 +54,35 @@ if ((Test-Path $java) -and (Test-Path $jar)) {
   foreach ($l in @(Get-Content $me -ErrorAction SilentlyContinue)) { Say ('  tool err: ' + $l) }
 }
 try { $p.Kill() } catch { }
+
+# OPTION 3: "Check what this folder carries and what is installed". It very likely reads the sizes the way the menu
+# does, so its output splits the fault in two: sizes here mean the read works and only the menu's echo is wrong; no
+# sizes here mean the read itself is broken. Piped so everything it prints is kept, and driven 1 (Install) -> 0 (Back)
+# -> 3 (Check) to reach it from the main menu.
+$chkOut = Join-Path $OutDir 'menu-option3-out.txt'
+$chkErr = Join-Path $OutDir 'menu-option3-err.txt'
+$psi = New-Object System.Diagnostics.ProcessStartInfo
+$psi.FileName = $env:ComSpec
+$psi.Arguments = '/c ""' + $setup.FullName + '" > "' + $chkOut + '" 2> "' + $chkErr + '""'
+$psi.WorkingDirectory = $setup.DirectoryName
+$psi.UseShellExecute = $false
+$psi.RedirectStandardInput = $true
+$psi.CreateNoWindow = $true
+$q = New-Object System.Diagnostics.Process
+$q.StartInfo = $psi
+[void]$q.Start()
+Say 'option 3: started the installer piped; typing 1 at the main menu, 0 to go back, then 3 for Check'
+Start-Sleep -Seconds 6
+try { $q.StandardInput.Write("1`r`n"); $q.StandardInput.Flush() } catch { Say ('  the 1 could not be written: ' + $_.Exception.Message) }
+Start-Sleep -Seconds 3
+try { $q.StandardInput.Write("0`r`n"); $q.StandardInput.Flush() } catch { }
+Start-Sleep -Seconds 3
+try { $q.StandardInput.Write("3`r`n"); $q.StandardInput.Flush() } catch { }
+$chkDone = $q.WaitForExit(90000)
+Say ('option 3: finished: ' + $chkDone + '; exit code ' + $(if ($chkDone) { $q.ExitCode } else { 'none' }))
+$chkLines = @(Get-Content $chkOut -ErrorAction SilentlyContinue)
+Say ('option 3: everything it printed, ' + $chkLines.Count + ' line(s):')
+foreach ($l in $chkLines) { Say ('  option3: ' + $l) }
+foreach ($l in @(Get-Content $chkErr -ErrorAction SilentlyContinue | Select-Object -First 5)) { Say ('  option3 err: ' + $l) }
+if (-not $chkDone) { try { $q.Kill() } catch { } }
 Say 'done'
