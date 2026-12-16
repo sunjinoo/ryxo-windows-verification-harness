@@ -942,6 +942,84 @@ function Root-Snapshot([string]$label) {
     } else { Say ('  SNAP ' + $label + ' ' + (Split-Path $sib -Leaf) + ': absent') }
   }
 }
+function Uninstall-Diagnose([string]$setupPath, [int]$budgetSec) {
+  # T5: Setup.cmd /uninstall /quiet removed the folder, the uninstall entry, the Run entry and the shortcut, and
+  # then never returned; its own switch list names /from-copy, so a parent may be waiting on a child that already
+  # exited or on a copy of itself it cannot delete. This watches the process tree while it runs, prints the setup
+  # log's last line as the log grows, looks for a temp copy of Setup, and when the budget is spent tries letting
+  # the children go first to see whether Setup then exits on its own.
+  $sw = Get-Date
+  $p = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c "' + $setupPath + '" /uninstall /quiet') -WorkingDirectory (Split-Path $setupPath -Parent) -PassThru
+  Say ('  uninstall: started cmd pid ' + $p.Id + ' at ' + (Get-Date).ToString('HH:mm:ss'))
+  $seen = @{}
+  $lastLog = 0
+  $exitedBy = ''
+  while ($true) {
+    Start-Sleep -Seconds 5
+    $elapsed = [int]((Get-Date) - $sw).TotalSeconds
+    $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+    $tree = @($all | Where-Object { $_.ProcessId -eq $p.Id -or $_.ParentProcessId -eq $p.Id })
+    $frontier = @($tree | ForEach-Object { $_.ProcessId })
+    for ($d = 0; $d -lt 3; $d++) {
+      $more = @($all | Where-Object { $frontier -contains $_.ParentProcessId -and $frontier -notcontains $_.ProcessId })
+      if ($more.Count -eq 0) { break }
+      $tree = @($tree) + $more
+      $frontier = @($frontier) + @($more | ForEach-Object { $_.ProcessId })
+    }
+    foreach ($t in $tree) {
+      if (-not $seen.ContainsKey([string]$t.ProcessId)) {
+        $seen[[string]$t.ProcessId] = $true
+        Say ('    tree @' + $elapsed + 's: pid ' + $t.ProcessId + ' parent ' + $t.ParentProcessId + ' ' + $t.Name + ' :: ' + $t.CommandLine)
+        Rec ('uninstall tree pid ' + $t.ProcessId + ' parent ' + $t.ParentProcessId + ' ' + $t.Name + ' :: ' + $t.CommandLine)
+      }
+    }
+    if (Test-Path $setupLog) {
+      $lines = @(Get-Content $setupLog -ErrorAction SilentlyContinue)
+      if ($lines.Count -ne $lastLog) {
+        $lastLog = $lines.Count
+        if ($lastLog -gt 0) { Say ('    setup log last line @' + $elapsed + 's: ' + $lines[$lastLog - 1]) }
+      }
+    }
+    if ($p.HasExited) { $exitedBy = 'on its own'; Say ('  uninstall: cmd pid ' + $p.Id + ' exited on its own after ' + $elapsed + ' s with code ' + $p.ExitCode); break }
+    if ($elapsed -ge $budgetSec) { Say ('  uninstall: still running at ' + $elapsed + ' s, the budget is spent'); break }
+  }
+  $copies = @()
+  foreach ($pat in @('ryxo*', 'setup*')) {
+    $copies += @(Get-ChildItem (Join-Path $env:TEMP $pat) -ErrorAction SilentlyContinue)
+  }
+  foreach ($c in @($copies | Select-Object -Unique)) {
+    $kind = 'file'
+    if ($c.PSIsContainer) { $kind = 'dir' }
+    $n = 0
+    if ($c.PSIsContainer) { $n = @(Get-ChildItem $c.FullName -Recurse -File -ErrorAction SilentlyContinue).Count }
+    Say ('  temp copy: ' + $c.FullName + ' (' + $kind + ', ' + $n + ' file(s))')
+    Rec ('temp copy ' + $c.FullName + ' ' + $kind + ' files ' + $n)
+  }
+  if (-not $p.HasExited) {
+    $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+    $kids = @($all | Where-Object { $_.ParentProcessId -eq $p.Id })
+    Say ('  uninstall: children still alive at the budget: ' + $kids.Count + ' [' + (($kids | ForEach-Object { $_.ProcessId.ToString() + ':' + $_.Name }) -join ', ') + ']')
+    foreach ($k in $kids) {
+      Say ('  uninstall: stopping the child pid ' + $k.ProcessId + ' (' + $k.Name + ') first, then waiting 60 s for Setup to go by itself')
+      Stop-Process -Id $k.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+    $t2 = 0
+    while ($t2 -lt 60 -and -not $p.HasExited) { Start-Sleep -Seconds 5; $t2 += 5 }
+    if ($p.HasExited) { $exitedBy = 'after its children were stopped'; Say ('  uninstall: cmd pid ' + $p.Id + ' exited ' + $t2 + ' s after its children were stopped, code ' + $p.ExitCode) }
+    else {
+      Say '  uninstall: still alive 60 s after its children were stopped; killing it'
+      Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+      Start-Sleep -Seconds 3
+      $exitedBy = 'killed'
+    }
+  }
+  $secs = [int]((Get-Date) - $sw).TotalSeconds
+  $code = -1
+  try { $code = $p.ExitCode } catch { $code = -1 }
+  Rec ('uninstall outcome: ' + $exitedBy + ', ' + $secs + ' s, code ' + $code)
+  Say ('  uninstall outcome: ' + $exitedBy + ', ' + $secs + ' s, code ' + $code)
+  return [pscustomobject]@{ Code = $code; Seconds = $secs; TimedOut = ($exitedBy -eq 'killed'); Ended = $exitedBy }
+}
 switch ($Transition) {
   1 {
     Say 'transition 1 upgrade: start'
@@ -1054,14 +1132,16 @@ switch ($Transition) {
     $keysBefore = @(Settings-Keys (Settings-File 'infinity'))
     Say '  now /uninstall /quiet'
     if (Test-Path $setupLog) { Remove-Item $setupLog -Force -ErrorAction SilentlyContinue }
-    $u = Run-Bounded 'cmd.exe' ('/c "' + $setupNew.FullName + '" /uninstall /quiet') $setupNew.DirectoryName 900 'Setup.cmd /uninstall /quiet'
+    $u = Uninstall-Diagnose $setupNew.FullName 900
     if (Test-Path $setupLog) { foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)remov|delet|uninstall' } | Select-Object -First 20)) { Say ('    setup: ' + $l); Rec ('uninstall log: ' + $l) } }
     Start-Sleep -Seconds 5
     $sAfter = State 't5-after'
     $keysAfter = @(Settings-Keys (Settings-File 'infinity'))
-    Verdict 'T5 the uninstall exited zero' ($u.Code -eq 0 -and -not $u.TimedOut) ('exit ' + $u.Code + ' in ' + $u.Seconds + ' s')
+    Verdict 'T5 the uninstall exited zero' ($u.Code -eq 0 -and -not $u.TimedOut) ('exit ' + $u.Code + ' in ' + $u.Seconds + ' s; ended ' + $u.Ended)
     Verdict 'T5 the install folder is gone' (-not (Test-Path $localData)) ($localData + ' still exists: ' + (Test-Path $localData))
-    Verdict 'T5 the settings survive in APPDATA' ((Test-Path (Settings-File 'infinity')) -and $keysAfter.Count -gt 0) ((Settings-File 'infinity') + ' exists; ' + $keysAfter.Count + ' key(s) after, ' + $keysBefore.Count + ' before')
+    $sfPath = Settings-File 'infinity'
+    $sfExists = Test-Path $sfPath
+    Verdict 'T5 the settings survive in APPDATA' ($sfExists -and $keysAfter.Count -gt 0) ($sfPath + ' exists=' + $sfExists + '; ' + $keysAfter.Count + ' key(s) after, ' + $keysBefore.Count + ' before')
     Verdict 'T5 the shortcut is gone' ($sAfter.Shortcuts.Count -eq 0) ($sAfter.Shortcuts.Count.ToString() + ': ' + (($sAfter.Shortcuts | ForEach-Object { $_.Path }) -join ' ; '))
     Verdict 'T5 the Run entry is gone' ($sAfter.Run.Count -eq 0) ($sAfter.Run.Count.ToString() + ': ' + ($sAfter.Run -join ' ; '))
     Verdict 'T5 the uninstall entry is gone' ($sAfter.Uninstall.Count -eq 0) ($sAfter.Uninstall.Count.ToString() + ': ' + (($sAfter.Uninstall | ForEach-Object { $_.Name }) -join ' ; '))
