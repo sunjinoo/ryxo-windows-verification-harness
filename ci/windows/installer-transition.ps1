@@ -665,7 +665,29 @@ function Shortcut-List {
   }
   return $found
 }
-function Settings-File([string]$edition) { return (Join-Path $appData ('settings-' + $edition + '.json')) }
+$script:settingsFound = $null
+function Discover-Settings {
+  $c = @()
+  foreach ($base in @($appData, $localData)) {
+    if (-not (Test-Path $base)) { continue }
+    $c += @(Get-ChildItem $base -Recurse -File -Filter 'settings*.json' -ErrorAction SilentlyContinue)
+    $c += @(Get-ChildItem $base -Recurse -File -Filter '*settings*.json' -ErrorAction SilentlyContinue)
+  }
+  return @($c | Sort-Object FullName -Unique)
+}
+function Settings-File([string]$edition) {
+  if (-not $script:settingsFound) {
+    $c = @(Discover-Settings)
+    if ($c.Count -gt 0) {
+      $pref = @($c | Where-Object { $_.Name -match ('(?i)' + $edition) })
+      $script:settingsFound = $(if ($pref.Count -gt 0) { $pref[0].FullName } else { $c[0].FullName })
+      P ('  the settings file this app writes: ' + $script:settingsFound)
+      R ('settings file found: ' + $script:settingsFound)
+    }
+  }
+  if ($script:settingsFound) { return $script:settingsFound }
+  return (Join-Path $appData ('settings-' + $edition + '.json'))
+}
 function Settings-Keys([string]$path) {
   if (-not (Test-Path $path)) { return @() }
   try { $j = Get-Content $path -Raw | ConvertFrom-Json } catch { return @() }
@@ -686,6 +708,9 @@ function State([string]$label) {
   foreach ($x in $u) { P ('    uninstall: ' + $x.Name + ' | version ' + $x.Version + ' | location ' + $x.Location); R ('state ' + $label + ' uninstall: ' + $x.Name + ' | ' + $x.Version + ' | ' + $x.Location) }
   foreach ($x in $r) { P ('    run: ' + $x); R ('state ' + $label + ' run: ' + $x) }
   foreach ($x in $s) { P ('    shortcut: ' + $x.Path + ' -> ' + $x.Target); R ('state ' + $label + ' shortcut: ' + $x.Path + ' -> ' + $x.Target) }
+  $cand = @(Discover-Settings)
+  P ('    settings files found under APPDATA and the install folder: ' + $cand.Count)
+  foreach ($c in $cand) { P ('      ' + $c.FullName + ' ' + $c.Length + ' bytes'); R ('state ' + $label + ' settings file: ' + $c.FullName + ' ' + $c.Length) }
   foreach ($ed2 in @('infinity','lite','max')) {
     $sf = Settings-File $ed2
     if (Test-Path $sf) {
@@ -758,8 +783,11 @@ function Install-Edition($setup, [string]$edition) {
   return $res
 }
 function Launch-App {
-  $exe = @(Get-ChildItem $localData -Recurse -File -Filter '*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)^ryxo' } | Select-Object -First 1)
-  if ($exe.Count -eq 0) { $exe = @(Get-ChildItem $localData -Recurse -File -Filter '*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1) }
+  # the same run launched llama-cli.exe out of the bundled engine and then waited 180 s for a window
+  $all = @(Get-ChildItem $localData -Recurse -File -Filter '*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '(?i)\\(engine|runtime|jre|jdk|bin\\runtime)\\' -and $_.Name -notmatch '(?i)^(llama|java|javaw|ffmpeg|whisper)' })
+  $exe = @($all | Where-Object { $_.Name -match '(?i)^ryxo' } | Sort-Object { $_.FullName.Length } | Select-Object -First 1)
+  if ($exe.Count -eq 0) { $exe = @($all | Sort-Object { $_.FullName.Length } | Select-Object -First 1) }
+  if ($exe.Count -gt 0) { P ('  the executable chosen to launch: ' + $exe[0].FullName) }
   if ($exe.Count -eq 0) { P '  no exe in the install folder'; return $null }
   P ('  launching ' + $exe[0].FullName)
   Start-Process -FilePath $exe[0].FullName -WorkingDirectory $exe[0].DirectoryName | Out-Null
@@ -799,9 +827,15 @@ function Leftovers([string]$payloadRoot, [string]$installRoot) {
   return $extra
 }
 function Payload-Dir([string]$root) {
-  $jars = @(Get-ChildItem $root -Recurse -File -Filter 'ryxo*.jar' -ErrorAction SilentlyContinue | Select-Object -First 1)
-  if ($jars.Count -gt 0) { return $jars[0].DirectoryName }
-  return $root
+  # run 49752787384 took the jar's own folder as the payload, counted 13 files there, and then called all
+  # 945 installed files leftovers. The payload is the unpacked directory that mirrors the install tree, so
+  # this takes the one holding the most files, at most three levels down.
+  $best = $root; $bestCount = @(Get-ChildItem $root -Recurse -File -ErrorAction SilentlyContinue).Count
+  foreach ($d in @(Get-ChildItem $root -Recurse -Directory -Depth 3 -ErrorAction SilentlyContinue)) {
+    $c = @(Get-ChildItem $d.FullName -Recurse -File -ErrorAction SilentlyContinue).Count
+    if ($c -gt $bestCount) { $best = $d.FullName; $bestCount = $c }
+  }
+  return $best
 }
 function Settings-Diff([string]$before, [string]$after) {
   $kb = @(Settings-Keys $before); $ka = @(Settings-Keys $after)
