@@ -31,3 +31,34 @@ prints UNMEASURED instead of FAIL for the window and exit-code assertions.
 The quiet install in the same job printed 976 non-empty stdout lines (copy listing, [4/8] checksum, [5/8] moving,
 [6/8] Start menu entry, [7/8] registry entries). That is the channel that hid the :fail_promote sentences on 112,
 and it is captured in every artifact from 452e94b onward.
+
+## The console the installer opens is titled "Administrator: ..." - which is why two scrapers found nothing
+
+Two harnesses (6da5e4b and f8141fb) polled for a console window whose title matched `ryxo|setup|cmd` and never saw one.
+The pictures from run 49820869705 show why: the installer runs elevated, and an elevated console's title is
+`Administrator: C:\Windows\s...`, not the name of the batch file and not `cmd`. The scraper was matching a title that
+never existed. It is not that consoles cannot be enumerated on this runner; it is that this one does not carry the name
+we looked for.
+
+Two consequences for anyone reading this later:
+- Do not identify the installer's console by title. The installer asks for elevation, so the title carries
+  `Administrator:` and the command line, and the command line is truncated by the window width.
+- The failure message a person sees appears in an elevated console. That is correct behaviour, and it is worth knowing
+  when describing the path to a user.
+
+## A pause cannot be exercised through a pipe, and pictures are how it is proven
+
+- `pause` prints "Press any key to continue . . ." and returns at once when its stdin is not a console. A pipe that is
+  open and empty, a closed pipe, and a pipe with a key all end the same way, so no pipe-based probe can distinguish a
+  hold from a release. Written as UNMEASURED, never as FAIL.
+- The proof that the window holds is a pair of full-desktop screenshots twenty seconds apart with no key sent between
+  them: the same console, the same message, nothing changed but the clock (run 49820869705, shot-t10-hold-1.png and
+  shot-t10-hold-2.png).
+- A scripted launch DOES produce a visible console on this runner: `Start-Process cmd.exe -ArgumentList '/c "<setup>"'
+  -WindowStyle Normal`, driven blind with SendKeys. Only enumeration cannot see it.
+
+## ANSI colour in the installer's output
+
+The installer wraps its lines in colour codes, so a captured line never equals its expected text until the escapes are
+stripped: `(([string]$l) -replace "\`e\[[0-9;]*[A-Za-z]", '').Trim()`. A comparison that fails on every line at once
+("matched 0 of 7") is almost always the encoding, not the content.
