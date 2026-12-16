@@ -141,3 +141,24 @@ as "read the source, not the capture" and "photograph the thing before believing
 
 langnotice now uses a key that cannot be a language ("zz-ZZ"), so the fallback path is taken on any build. The record of
 117 keeps the earlier result: the fallback was not exercised there.
+
+## OPEN QUESTION: Settings and Desktop measure identically
+
+On 119 the census reported Settings and Desktop with the same numbers - 81 interactive controls, 18 unnamed - and on 112
+the Settings row duplicated Desktop's. Same signature, two builds apart. Not chased and not resolved. If Settings is
+reporting Desktop's tree, then the Desktop number is not Desktop's either, and both rows should be treated as one
+unverified measurement until a run prints each page's own heading before its counts.
+
+## A census reports coverage with its numbers, always
+
+On 119 the census measured 4 of the build's 25 pages and said so in two lines: which pages it measured, and which it did
+not reach, by name. A census that measured four pages and let a reader believe it covered twenty-five would be the same
+fault as the dropdown count that read sixteen entries off a tree when seven were on screen. Every count goes out with
+its coverage.
+
+## What 119 measured, and the gap it named
+
+Every Button named: 36 on the opening page, 505 on Theme Engine, 0 unnamed on any page measured. Every ComboBox, Edit
+and Slider unnamed: 14 of 14, 3 of 3, 3 of 3 on Theme Engine, 18 unnamed of 81 on Desktop and again on Settings. That
+shape - a whole control type perfect and three types wholly unnamed - is a code gap, not a platform quirk: the naming
+work covered buttons and did not reach the others. The honest sentence is "every button, no combo box, edit or slider".
