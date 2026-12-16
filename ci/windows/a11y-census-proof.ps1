@@ -368,7 +368,19 @@ if ($pageIds.Count -gt 0) {
     $before = Read-Heading
     $clicked = Click-Rail-By-Name $lab
     $after = Read-Heading
-    if (-not $clicked) { Beat ('  rail[' + $mi + '] label [' + $lab + ']: no clickable item at that position'); $mi++; continue }
+    if (-not $clicked) { Beat ('  rail[' + $mi + '] label [' + $lab + ']: no item with that name on the rail'); $mi++; continue }
+    if ($after -eq $before) {
+      # A CLICK THAT CHANGED NOTHING IS NOT A MISMATCH. It is a click that did not land, and recording it as a finding
+      # is how a stale position manufactured sixteen of them. One retry, then it is reported as not measured.
+      Beat ('  rail[' + $mi + '] label [' + $lab + ']: the heading did not change after the click [' + $before + ']; retrying once')
+      $clicked = Click-Rail-By-Name $lab
+      $after = Read-Heading
+      if ($after -eq $before) {
+        Beat ('  rail[' + $mi + '] label [' + $lab + ']: still [' + $after + '] - NOT MEASURED, the click did not change the page')
+        $mi++
+        continue
+      }
+    }
     $match = ($after -eq $lab) -or ($after -match [regex]::Escape($lab)) -or ($lab -match [regex]::Escape($after))
     if (-not $match) { $mapMismatch++ }
     Beat ('  rail[' + $mi + '] label [' + $lab + '] opens heading [' + $after + '] - ' + $(if ($match) { 'corresponds' } else { 'MISMATCH' }))
