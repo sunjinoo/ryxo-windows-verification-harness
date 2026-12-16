@@ -224,17 +224,31 @@ $els = @(Get-Els)
 $before = @($els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' -and $_.Type -match 'Text' })
 foreach ($t in $before) { if ($t.Name -match '(?i)teil|übernommen|uebernommen|keine') { Beat ('    line before: [' + $t.Name.Trim() + ']') } }
 
-Beat 'S6: click the take-the-colours button as a person clicks it'
+Beat 'S6: find the take-the-colours control, whatever control type the app exposes it as'
 $els = @(Get-Els)
+$hits = @($els | Where-Object { $_.Name -and $_.Name -match '(?i)bernimm|bernehmen|farben' })
+Beat ('  elements whose name mentions take, apply or colours: ' + $hits.Count)
+foreach ($h in $hits) { Beat ('    candidate ' + ($h.Type -replace 'ControlType\.', '') + ' [' + $h.Name.Trim() + '] ' + $h.X + ',' + $h.Y + ' ' + $h.W + 'x' + $h.H) }
 $btn = $null
-foreach ($e in $els) { if ($e.Name -and $e.Name -match '(?i)bernimm|farben') { $btn = $e; break } }
+foreach ($h in $hits) { if ($h.Name -match '(?i)^(übernimm|uebernimm)' -and $h.W -gt 0) { $btn = $h; break } }
 if (-not $btn) {
-  Beat '  no button matching Übernimm or Farben was found; every button on the page:'
-  foreach ($e in @($els | Where-Object { $_.Type -match 'Button' -and $_.Name } | Select-Object -First 40)) { Beat ('    button [' + $e.Name + '] ' + $e.X + ',' + $e.Y + ' ' + $e.W + 'x' + $e.H) }
+  Beat '  no element starts with Übernimm, so the panel is scrolled and searched again - the control may be below the fold'
+  for ($k = 1; $k -le 6; $k++) {
+    try { [W32]::SetCursorPos(600, 500); [W32]::mouse_event(0x0800, 0, 0, -360, [IntPtr]::Zero) } catch { }
+    Start-Sleep -Seconds 2
+  }
+  $els = @(Get-Els)
+  $hits = @($els | Where-Object { $_.Name -and $_.Name -match '(?i)bernimm|bernehmen|farben' })
+  Beat ('  after scrolling, elements whose name mentions take, apply or colours: ' + $hits.Count)
+  foreach ($h in $hits) { Beat ('    candidate ' + ($h.Type -replace 'ControlType\.', '') + ' [' + $h.Name.Trim() + '] ' + $h.X + ',' + $h.Y + ' ' + $h.W + 'x' + $h.H) }
+  foreach ($h in $hits) { if ($h.Name -match '(?i)^(übernimm|uebernimm)' -and $h.W -gt 0) { $btn = $h; break } }
+}
+if (-not $btn) {
+  Beat '  the take control was not found on the page even after scrolling, so nothing is clicked and the candidate list above is the finding'
   Beat 'DONE'
   return
 }
-Beat ('  the button is reachable: [' + $btn.Name + '] at ' + $btn.X + ',' + $btn.Y + ' ' + $btn.W + 'x' + $btn.H + ' - clickable: ' + ($btn.W -gt 0 -and $btn.H -gt 0))
+Beat ('  the control: ' + ($btn.Type -replace 'ControlType\.', '') + ' [' + $btn.Name + '] at ' + $btn.X + ',' + $btn.Y + ' ' + $btn.W + 'x' + $btn.H)
 Click-El $btn
 Start-Sleep -Seconds 6
 
