@@ -569,6 +569,28 @@ foreach ($a in $arrows) {
   Beat ('  arrow Name verbatim [' + $nm + '] matches: ' + $which)
 }
 Beat ('  the Name property is what a screen reader announces first, so Arabic here closes the question and increment here means the role is winning and the fix did not take')
+# if the arrow names are still not Arabic after the passes, the question is whether they are built once at
+# startup: restart the app and read them again, then sample a dozen other names to see whether the arrows are
+# the only stale ones
+$arrNow = @((Get-Elements) | Where-Object { $_.Type -match 'Button' -and (($_.H -le 4) -or ($_.W -le 20)) })
+$arNow = @($arrNow | Where-Object { $_.Name -match '[\u0600-\u06FF]' })
+Beat ('  after the passes, arrow names in Arabic: ' + $arNow.Count + ' of ' + $arrNow.Count)
+if ($arNow.Count -eq 0) {
+  Beat '  none is Arabic yet, so the app is restarted and read again - that tells a repaint lag from a name built at startup'
+  foreach ($pp in (App-Pids)) { & taskkill /f /pid $pp 2>&1 | Out-Null }
+  Start-Sleep -Seconds 6
+  $aw2 = Start-App 'after a restart, to read the arrow names in Arabic'
+  if ($aw2 -ne '') {
+    Start-Sleep -Seconds 10
+    $arrAfter = @((Get-Elements) | Where-Object { $_.Type -match 'Button' -and (($_.H -le 4) -or ($_.W -le 20)) })
+    foreach ($a in $arrAfter) { Beat ('    after restart: arrow Name=[' + $a.Name + '] AutoId=' + $a.AutoId + ' ' + $a.W + 'x' + $a.H) }
+    $arAfter = @($arrAfter | Where-Object { $_.Name -match '[\u0600-\u06FF]' })
+    Beat ('  after the restart, arrow names in Arabic: ' + $arAfter.Count + ' of ' + $arrAfter.Count)
+    Beat '  a dozen other accessible names after the restart, to see whether anything else is stale:'
+    $sample = @((Get-Elements) | Where-Object { $_.Name -and $_.Name.Trim() -ne '' } | Select-Object -First 12)
+    foreach ($e in $sample) { Beat ('    name [' + $e.Name.Trim() + '] type ' + $e.Type) }
+  }
+}
 Beat 'L6b: the Arabic pages the report needs - the skin cards and the Monitors paragraph'
 $arLabels = @{}
 $arLabels['skins'] = -join ([char[]]@(0x0627,0x0644,0x0633,0x0643,0x064A,0x0646,0x0627,0x062A))

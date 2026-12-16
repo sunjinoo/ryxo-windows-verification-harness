@@ -787,7 +787,26 @@ function Get-Package([string]$url, [string]$sha, [string]$name) {
 function Install-Edition($setup, [string]$edition) {
   if (Test-Path $setupLog) { Remove-Item $setupLog -Force -ErrorAction SilentlyContinue }
   Say ('install ' + $edition + ': starting ' + $setup.FullName)
-  $res = Run-Bounded 'cmd.exe' ('/c "' + $setup.FullName + '" /install ' + $edition + ' /quiet') $setup.DirectoryName 1200 ('Setup.cmd /install ' + $edition + ' /quiet')
+  # the program prints to two places: the log file and the console. :fail_promote writes its two user-facing
+  # sentences with echo, so a harness that reads only the log cannot see what a person is told. Capture both.
+  $outF = Join-Path $OutDir ('install-' + $edition + '-out.txt')
+  $errF = Join-Path $OutDir ('install-' + $edition + '-err.txt')
+  $t0 = Get-Date
+  $proc = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c "' + $setup.FullName + '" /install ' + $edition + ' /quiet') -WorkingDirectory $setup.DirectoryName -PassThru -WindowStyle Hidden -RedirectStandardOutput $outF -RedirectStandardError $errF
+  $finished = $proc.WaitForExit(1200000)
+  $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
+  $code = -1
+  if ($finished) { $code = $proc.ExitCode } else { Say ('  Setup.cmd /install ' + $edition + ' /quiet DID NOT FINISH within 1200 s; killing pid ' + $proc.Id); try { $proc.Kill() } catch { } }
+  Say ('  Setup.cmd /install ' + $edition + ' /quiet exit ' + $code + ' in ' + $secs + ' s')
+  Rec ('install ' + $edition + ' exit ' + $code + ' seconds ' + $secs)
+  $res = [pscustomobject]@{ Code = $code; Seconds = $secs; TimedOut = (-not $finished) }
+  foreach ($pair in @(@($outF,'stdout'), @($errF,'stderr'))) {
+    if (Test-Path $pair[0]) {
+      $cl = @(Get-Content $pair[0] -ErrorAction SilentlyContinue | Where-Object { $_.Trim() -ne '' })
+      Say ('  install ' + $edition + ': ' + $pair[1] + ' has ' + $cl.Count + ' non-empty line(s)')
+      foreach ($l in @($cl | Select-Object -Last 25)) { Say ('    ' + $pair[1] + ': ' + $l); Rec ('install ' + $edition + ' ' + $pair[1] + ': ' + $l) }
+    }
+  }
   if (Test-Path $setupLog) {
     $lines = @(Get-Content $setupLog -ErrorAction SilentlyContinue)
     Say ('install ' + $edition + ': %TEMP%\ryxo-setup.log has ' + $lines.Count + ' lines')
