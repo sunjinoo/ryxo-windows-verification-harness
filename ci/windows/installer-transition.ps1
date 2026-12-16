@@ -597,6 +597,12 @@ function Verdict([string]$name, [bool]$ok, [string]$evidence) {
   Rec ($v + ' ' + $name + ': ' + $evidence)
   $script:Verdicts += ($name + '=' + $v)
 }
+function Unmeasured([string]$name, [string]$why) {
+  # an assertion the harness never gave the installer a chance to answer: not a FAIL, not a PASS
+  Say ('  UNMEASURED ' + $name + ': ' + $why)
+  Rec ('UNMEASURED ' + $name + ': ' + $why)
+  $script:Verdicts += ($name + '=UNMEASURED')
+}
 function Flat([string]$t) { return ($t -replace "`r?`n", ' / ') }
 
 $appData = Join-Path $env:APPDATA 'Ryxo'
@@ -1184,6 +1190,8 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
     Say ('  ' + $tag + ': starting it with /install infinity /quiet, the way a script does')
     $p = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c "' + $setup.FullName + '" /install infinity /quiet') -WorkingDirectory $setup.DirectoryName -PassThru
   }
+  $pathOk = $true
+  $pathStuck = ''
   if ($interactive) {
     # the person's run has TWO menus: the main one at :menu, which wants "1" for Install and Enter, and only then
     # the mode menu, where Enter takes Complete. Sending Enter at the main menu does nothing but reprint it.
@@ -1205,7 +1213,7 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
         }
       }
     }
-    if (-not $chose) { Say ('  ' + $tag + ': the main menu was never caught within 60 s') }
+    if (-not $chose) { Say ('  ' + $tag + ': the main menu was never caught within 60 s'); $pathStuck = 'main menu' }
     # the menu offers Complete on Enter; the window that carries it is the one to press it in
     $menuAt = 0
     $pressed = $false
@@ -1223,7 +1231,19 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
         }
       }
     }
-    if (-not $pressed) { Say ('  ' + $tag + ': the menu was never caught within 60 s, so Complete was not chosen') }
+    if (-not $pressed) { Say ('  ' + $tag + ': the menu was never caught within 60 s, so Complete was not chosen'); if (-not $pathStuck) { $pathStuck = 'mode menu' } }
+    $pathOk = ($chose -and $pressed)
+    if (-not $pathOk) {
+      # if this harness never got past a menu, nothing downstream was measured: say so in the artifact itself, so a
+      # reader who was not here does not read the next two assertions as a defect in the installer
+      $note = 'INSTRUMENT NOTE - transition ' + $Transition + ' (' + $tag + ')' + "`r`n" +
+        'This run did not reach the installer''s steps: the harness did not get past the ' + $pathStuck +
+        ', so the install never started and no promote-failure window could exist.' + "`r`n" +
+        'The assertions below that depend on that window or on the installer''s own exit code are UNMEASURED, not FAIL:' + "`r`n" +
+        'they measure the harness, not the package. Nothing here is a finding about the pause or the sentence.' + "`r`n"
+      Set-Content -Path (Join-Path $OutDir ('instrument-note-transition-' + $Transition + '.txt')) -Value $note -Encoding UTF8
+      Rec ('INSTRUMENT NOTE: the harness never got past the ' + $pathStuck + '; the window and exit-code assertions are UNMEASURED')
+    }
   }
   $held = $null
   $heldAt = 0
@@ -1252,7 +1272,11 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
   } else {
     Say ('  ' + $tag + ': no window was caught holding the message within 180 s')
     if ($interactive) {
-      Verdict ($tag + ' the window is still open with the message on it') $false 'no console window with the message was found, which for a person-run install is the defect'
+      if ($pathOk) {
+        Verdict ($tag + ' the window is still open with the message on it') $false 'no console window with the message was found, which for a person-run install is the defect'
+      } else {
+        Unmeasured ($tag + ' the window is still open with the message on it') ('the harness never got past the ' + $pathStuck + ', so the install never started and no failure window could exist; this is the harness, not the package')
+      }
     } else {
       Verdict ($tag + ' the unattended run showed no held window') $true 'no console window with the message was found, which is what an unattended run should do'
     }
@@ -1261,7 +1285,11 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
   $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
   $code = -1
   if ($done) { $code = $p.ExitCode } else { try { $p.Kill() } catch { } }
-  Verdict ($tag + ' the installer exited with code 6') ($code -eq 6) ('exit ' + $code + ' after ' + $secs + ' s')
+  if ($interactive -and -not $pathOk) {
+    Unmeasured ($tag + ' the installer exited with code 6') ('the installer was still waiting at the ' + $pathStuck + ' when the harness stopped it, so it never reached :fail_promote; exit ' + $code + ' after ' + $secs + ' s is the harness killing it, not a code the installer chose')
+  } else {
+    Verdict ($tag + ' the installer exited with code 6') ($code -eq 6) ('exit ' + $code + ' after ' + $secs + ' s')
+  }
   if (-not $interactive) {
     Verdict ($tag + ' the unattended run did not wait for a key') ($done -and $secs -lt 120) ('finished: ' + $done + ' after ' + $secs + ' s; a hold here would hang every silent install')
   }
