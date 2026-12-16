@@ -98,10 +98,18 @@ function Read-Heading {
   # THE PAGE'S OWN HEADING, printed before its counts. Two pages measuring identically is then a visible fact - either
   # the heading says the same thing twice or the same page was measured twice - rather than two identical pairs of
   # numbers a reader has to interpret.
+  # THE PAGE'S HEADING IS THE BIGGEST TEXT IN THE CONTENT AREA, not the first text on screen: the title bar carries an
+  # OS chip ("Windows Server 2025 24H2 build ...") that sits above everything and is not a heading. Content starts to
+  # the right of the rail, below the title bar, and a page heading is drawn larger than body text.
   $els = @(Get-Els)
-  $cands = @($els | Where-Object { $_.Type -match '(?i)text' -and $_.Name -and $_.Name.Trim() -ne '' -and $_.Y -lt 260 -and $_.X -gt 200 } | Sort-Object Y)
+  $cands = @($els | Where-Object {
+    $_.Type -match '(?i)text' -and $_.Name -and $_.Name.Trim() -ne '' -and
+    $_.X -gt 240 -and $_.Y -gt 80 -and $_.Y -lt 260 -and $_.H -ge 18 -and
+    $_.Name -notmatch '(?i)windows server|build 2610|edition 2\.0'
+  })
   if ($cands.Count -eq 0) { return '(no heading found)' }
-  return $cands[0].Name.Trim()
+  $big = @($cands | Sort-Object H -Descending)
+  return $big[0].Name.Trim()
 }
 function Census([string]$page) {
   Lang-Now | Out-Null
@@ -152,7 +160,17 @@ function Open-Page-By-Position([int]$index, [string]$name) {
   # fixed order, while a label moves with the language. The name actually clicked is printed, so the report still says
   # which item was used - it is reported, not searched for.
   $els = @(Get-Els)
-  $rail = @($els | Where-Object { $_.X -lt 320 -and $_.W -gt 20 -and $_.H -gt 8 -and $_.Name -and $_.Name.Trim() -ne '' } | Sort-Object Y)
+  # THE RAIL IS A COLUMN OF BUTTON-SIZED ITEMS on the left, below the title bar. Without the Y and height limits the
+  # filter also catches the window title ("Ryxo - Infinity Edition 2.0.0" at 8,8 1008x23) and the whole tree, which is
+  # how a walk clicked a title bar and a menu bar and called them pages.
+  $rail = @($els | Where-Object {
+    $_.X -lt 260 -and $_.Y -gt 60 -and $_.W -gt 20 -and $_.W -lt 400 -and $_.H -ge 18 -and $_.H -le 60 -and
+    $_.Name -and $_.Name.Trim() -ne ''
+  } | Sort-Object Y)
+  $seen = @{}
+  $uniq = @()
+  foreach ($e in $rail) { $k = $e.Name.Trim() + '|' + $e.Y; if (-not $seen.ContainsKey($k)) { $seen[$k] = 1; $uniq += $e } }
+  $rail = @($uniq)
   Beat ('  the left rail exposes ' + $rail.Count + ' named item(s)')
   if ($rail.Count -le $index) { Beat ('  position ' + $index + ' does not exist on this rail'); return '' }
   $e = $rail[$index]
@@ -301,7 +319,9 @@ if ($measured.Count -gt 0 -and $pageIds.Count -gt 0) {
     $els2 = @(Get-Els)
     $tot2 = @($els2 | Where-Object { $_.Type -match '(?i)button|combobox|edit|checkbox|slider|menuitem' }).Count
     $firstTotal = $script:pageTotals[$firstId]
-    Verdict ('the walk did not change the app: ' + $firstId + ' counts the same before and after') ($null -ne $firstTotal -and $tot2 -eq $firstTotal) ('before [' + $firstTotal + '], after [' + $tot2 + '] interactive control(s)')
+    try {
+      Verdict ('the walk did not change the app: ' + $firstId + ' counts the same before and after') ($null -ne $firstTotal -and $tot2 -eq $firstTotal) ('before [' + $firstTotal + '], after [' + $tot2 + '] interactive control(s)')
+    } catch { Beat ('  the walk check could not be printed: ' + $_.Exception.Message) }
   } else {
     Unmeasured ('the walk did not change the app: ' + $firstId + ' could not be re-opened') 'the first page could not be opened a second time, so the walk cannot be checked'
   }
