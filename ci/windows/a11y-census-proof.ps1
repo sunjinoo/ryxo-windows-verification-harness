@@ -328,8 +328,35 @@ if ($pageIds.Count -gt 0) {
   Beat ('  the rail in its own order, ' + $railEls.Count + ' item(s):')
   $ri = 0
   foreach ($e in $railEls) { Beat ('    rail[' + $ri + ']: [' + $e.Name.Trim() + '] at y=' + $e.Y); $ri++ }
-  $rest = @($pageIds | Where-Object { $measured -notcontains $_ })
-  Beat ('  widening: ' + $rest.Count + ' more page(s) to try by rail position')
+  # THE RAIL MAP: FOR EVERY ITEM, THE LABEL IT CARRIES AND THE HEADING IT OPENS. One line each, in the rail's own
+  # order, and a count of the lines where the two do not correspond. A label that opens a page with a different name is
+  # a finding about the app - the Settings item opens a page headed "Desktop customisation" - and this turns one
+  # discovery into a property of the whole rail. Items whose label reads like an action are not clicked.
+  Beat ('A2c: the rail map - label carried, heading opened, one line per item')
+  $mapMismatch = 0
+  $mapSkipped = 0
+  $mi = 0
+  foreach ($e in $railEls) {
+    $lab = $e.Name.Trim()
+    if ($lab -match '^(?i)main$|^(?i)system$') { continue }
+    if ($lab -match '(?i)^ryxo|desktop customisation$') { continue }
+    if ($lab -match '(?i)start|launch|apply|install|uninstall|quit|exit|reset|restore|clean|backup|kill|stop') {
+      Beat ('  rail[' + $mi + '] label [' + $lab + '] was NOT CLICKED: it reads like an action rather than a page')
+      $mapSkipped++
+      $mi++
+      continue
+    }
+    $before = Read-Heading
+    $clicked = Open-Page-By-Position $mi $lab
+    $after = Read-Heading
+    if (-not $clicked) { Beat ('  rail[' + $mi + '] label [' + $lab + ']: no clickable item at that position'); $mi++; continue }
+    $match = ($after -eq $lab) -or ($after -match [regex]::Escape($lab)) -or ($lab -match [regex]::Escape($after))
+    if (-not $match) { $mapMismatch++ }
+    Beat ('  rail[' + $mi + '] label [' + $lab + '] opens heading [' + $after + '] - ' + $(if ($match) { 'corresponds' } else { 'MISMATCH' }))
+    $mi++
+  }
+  Beat ('  the rail map: ' + $mapMismatch + ' line(s) where the label and the heading do not correspond; ' + $mapSkipped + ' item(s) not clicked because they read like actions')
+
   $prevHeading = ''
   foreach ($id in $rest) {
     $pos = [array]::IndexOf($pageIds, $id)
