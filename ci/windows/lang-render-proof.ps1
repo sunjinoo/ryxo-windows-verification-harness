@@ -152,7 +152,10 @@ function Shot([string]$tag) {
     $bmp = New-Object System.Drawing.Bitmap([int]$b.Width, [int]$b.Height)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size)
-    $f = Join-Path $OutDir ('render-' + $tag + '.png')
+    # Windows filenames are case-insensitive: pt-br and pt-BR wrote the same file and the artifact kept only the
+    # last one. Every tag is sanitised so two languages can never collide on disk.
+    $safe = ($tag -replace '[^A-Za-z0-9_-]', '_')
+    $f = Join-Path $OutDir ('render-' + $safe + '.png')
     $bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
     Beat ('  screen captured: ' + $f)
   } catch { Beat ('  the screen could not be captured: ' + $_.Exception.Message) }
