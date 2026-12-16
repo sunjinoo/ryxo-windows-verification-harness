@@ -915,10 +915,14 @@ $answeredAfter = @(Ai-Link-Lines '(?i)ask .* answered by ').Count
 Beat ('  the AI log: pair accepted lines before state 4 ' + $before + ', after ' + $after + '; answered lines ' + $answeredBefore + ' -> ' + $answeredAfter)
 Beat ('  a pair line appearing here is the Desktop asking again on its own, because nothing pressed Connect a second time')
 
-# State 5: the pressed path. Disconnect makes Connect appear, and Connect pairs for real.
-Beat 'STATE 5: press Disconnect, then Connect, and read the AI accept it'
+# State 5: the pressed path. Disconnect makes Connect appear, and Connect re-enables this desktop's use of the
+# link: the next ask is answered by RYXO AI. Connect never pairs with the AI app, so no pair line is expected here.
+Beat 'STATE 5: press Disconnect, then Connect, and read the next ask answered by RYXO AI'
 $pairsBefore5 = @(Ai-Link-Lines '(?i)paired with RYXO Desktop').Count
 $pairsAfter5 = $pairsBefore5
+$answeredBefore5 = @(Ai-Link-Lines '(?i)ask .* answered by ').Count
+$answeredAfter5 = $answeredBefore5
+$s5Ai = 0
 $refusedBefore5 = @(Ai-Link-Lines '(?i)pair refused').Count
 $refusedAfter5 = $refusedBefore5
 $disc = Find-Button-Scrolling 'Disconnect'
@@ -935,17 +939,21 @@ else {
   else {
     Beat ('  pressing Connect at ' + ($con.X + [int]($con.W / 2)) + ',' + ($con.Y + [int]($con.H / 2)))
     $null = Press-Button 'Connect'
-    Start-Sleep -Seconds 10
     Dump-Tree 'state5-after-connect' 0
     $null = Dump-Names 'the assistant page after the pressed Connect'
     Shot 'state5-after-connect-pressed.png'
+    # Connect flips this desktop's own link setting and touches nothing in the AI app, so the pressed path is
+    # measured the way the linked path is: by the ask the desktop is allowed to make again.
+    $null = Ask-Once 'What is this desktop for?' 'state5'
+    $s5Ai = $script:lastAskAi
+    $answeredAfter5 = @(Ai-Link-Lines '(?i)ask .* answered by ').Count
     $pairsAfter5 = @(Ai-Link-Lines '(?i)paired with RYXO Desktop').Count
     $refusedAfter5 = @(Ai-Link-Lines '(?i)pair refused').Count
-    Beat ('  the AI log: pair accepted lines ' + $pairsBefore5 + ' -> ' + $pairsAfter5 + ', refused lines ' + $refusedBefore5 + ' -> ' + $refusedAfter5)
+    Beat ('  the AI log: answered lines ' + $answeredBefore5 + ' -> ' + $answeredAfter5 + ', pair lines ' + $pairsBefore5 + ' -> ' + $pairsAfter5 + ', refused lines ' + $refusedBefore5 + ' -> ' + $refusedAfter5)
     foreach ($l in (@(Ai-Link-Lines '(?i)paired with RYXO Desktop') | Select-Object -Last 2)) { Beat ('    AI: ' + $l) }
     foreach ($l in (@(Ai-Link-Lines '(?i)pair refused') | Select-Object -Last 2)) { Beat ('    AI: ' + $l) }
     Show-Ai-Log 'state5' 20
-    $s5 = ($pairsAfter5 -gt $pairsBefore5) -and ($refusedAfter5 -eq $refusedBefore5)
+    $s5 = ($answeredAfter5 -gt $answeredBefore5) -and ($s5Ai -ge 1) -and ($refusedAfter5 -eq $refusedBefore5)
   }
 }
 
@@ -985,7 +993,7 @@ Beat ('  state 1 pair accepted by the AI:            ' + $s1 + ' (pair lines ' +
 Beat ('  state 2 the AI answered from its engine:    ' + $s2 + ' (answered lines ' + $answered.Count + ', new RYXO AI bubbles on that ask ' + $s2Ai + ')')
 Beat ('  state 3 step-down with no error box:        ' + $s3 + ' (new built-in bubbles on that ask ' + $s3Builtin + ', error boxes ' + $boxes.Count + ')')
 Beat ('  state 4 reconnected with no second Connect: ' + $s4 + ' (answered lines ' + $answeredBefore + ' -> ' + $answeredAfter + ', new RYXO AI bubbles on that ask ' + $s4Ai + ')')
-Beat ('  state 5 pressed Disconnect then Connect:     ' + $s5 + ' (pair lines ' + $pairsBefore5 + ' -> ' + $pairsAfter5 + ', refusals ' + $refusedBefore5 + ' -> ' + $refusedAfter5 + ')')
+Beat ('  state 5 pressed Disconnect then Connect:     ' + $s5 + ' (answered lines ' + $answeredBefore5 + ' -> ' + $answeredAfter5 + ', new RYXO AI bubbles on that ask ' + $s5Ai + ', refusals ' + $refusedBefore5 + ' -> ' + $refusedAfter5 + ')')
 Beat ('  state 6 step-down then return, nothing pressed: ' + $s6 + ' (built-in bubbles on that ask ' + $s3Builtin + ', answered lines ' + $answeredBefore6 + ' -> ' + $answeredAfter6 + ')')
 Beat '  the linked path is states 1-4; the pressed path is states 5-6'
 Shot 'pair-final.png'
