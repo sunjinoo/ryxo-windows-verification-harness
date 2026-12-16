@@ -182,6 +182,32 @@ jobs:
           "plain:  [$root] $(@(Get-ChildItem $root -Recurse -File).Count) files"
           "arabic: [$ar] $(@(Get-ChildItem $ar -Recurse -File).Count) files"
           if (-not (Test-Path (Join-Path $root 'Ryxo.cmd'))) { throw 'the zip has no Ryxo.cmd at its root' }
+          # The package's own identity, from the BUILD.txt the cutters write into every package from build 112 on. Read
+          # by key, never by line order, and a missing file is "unknown" rather than a pass: a package cut before the
+          # file existed says so in the evidence instead of quietly looking identified.
+          . ./ci/windows/build-txt.ps1
+          $bt = Read-BuildTxt (Join-Path $root 'BUILD.txt')
+          Format-BuildTxt $bt
+          # The parser is proven against a known file before any package carries one, so the contract is tested rather
+          # than assumed on the first package that has it.
+          $probe = Join-Path $env:RUNNER_TEMP 'build-txt-selftest.txt'
+          Set-Content -Path $probe -Value @(
+            'commit=0123456789abcdef0123456789abcdef01234567 dirty',
+            'built=2026-12-16T09:52:27Z',
+            'version=2.0.0-infinity.112',
+            'edition=infinity')
+          $t = Read-BuildTxt $probe
+          if ($t.commit -ne '0123456789abcdef0123456789abcdef01234567') { throw 'the BUILD.txt parser did not read the commit' }
+          if (-not $t.dirty) { throw 'the BUILD.txt parser did not read the dirty suffix' }
+          if ($t.built -ne '2026-12-16T09:52:27Z') { throw 'the BUILD.txt parser did not read built' }
+          if ($t.version -ne '2.0.0-infinity.112') { throw 'the BUILD.txt parser did not read version' }
+          if ($t.edition -ne 'infinity') { throw 'the BUILD.txt parser did not read edition' }
+          $clean = Join-Path $env:RUNNER_TEMP 'build-txt-selftest-clean.txt'
+          Set-Content -Path $clean -Value @('edition=lite', 'version=2.0.0-lite.9', 'built=2026-12-16T09:00:00Z', 'commit=89abcdef0123456789abcdef0123456789abcdef')
+          $c = Read-BuildTxt $clean
+          if ($c.dirty) { throw 'the BUILD.txt parser invented a dirty flag on a clean line' }
+          if ($c.commit -ne '89abcdef0123456789abcdef0123456789abcdef') { throw 'the BUILD.txt parser read the commit wrong when the lines were reordered' }
+          'the BUILD.txt parser self-test passed: four keys by name, either order, dirty understood'
 
       - name: Download the RYXO AI package and check its hash
         # The RYXO AI package comes from ai/ai-package.txt, one line of "url|sha256", not from an input: a
