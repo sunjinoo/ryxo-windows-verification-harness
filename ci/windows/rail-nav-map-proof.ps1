@@ -223,8 +223,22 @@ function Census-Page([string]$page) {
     $empty = @($all | Where-Object { -not $_.Name -or $_.Name.Trim() -eq '' })
     $tot += $all.Count; $unn += $empty.Count
     Beat ('    ' + $k + ': ' + $all.Count + ' total, ' + $empty.Count + ' with no name')
+    if ($empty.Count -gt 0) {
+      # ONE REAL CONTROL, NAMED, so a fix author has something to chase rather than a percentage: its type, its
+      # automation id, where it sits, and the nearest text label to its left on the same row.
+      $c = $empty[0]
+      $label = @($els | Where-Object { $_.Type -match '(?i)text' -and $_.Name -and $_.Name.Trim() -ne '' -and [math]::Abs($_.Y - $c.Y) -le 14 -and $_.X -lt $c.X } | Sort-Object X -Descending)
+      $lab = '(no label found on its row)'
+      if ($label.Count -gt 0) { $lab = $label[0].Name.Trim() }
+      Beat ('      first unnamed ' + $k + ': automation id [' + $c.AutoId + '] at ' + $c.X + ',' + $c.Y + ' ' + $c.W + 'x' + $c.H + '; nearest label to its left on that row: [' + $lab + ']')
+    }
   }
   Beat ('  ' + $page + ': ' + $tot + ' interactive control(s) in total, ' + $unn + ' of them with no name')
+  if ($unn -gt 0) {
+    $allEmpty = @($els | Where-Object { $_.Type -match '(?i)button|combobox|edit|checkbox|radiobutton|slider|tabitem|listitem|menuitem|hyperlink|table|treeitem' -and (-not $_.Name -or $_.Name.Trim() -eq '') })
+    Beat ('  ' + $page + ': all ' + $allEmpty.Count + ' unnamed control(s), one per line')
+    foreach ($c in $allEmpty) { Beat ('    unnamed: ' + $c.Type + ' automation id [' + $c.AutoId + '] at ' + $c.X + ',' + $c.Y + ' ' + $c.W + 'x' + $c.H + ' offscreen ' + $c.Off) }
+  }
   return $h
 }
 Beat ('N0: this machine, the package, the edition asked for: ' + $Edition)

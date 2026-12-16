@@ -177,3 +177,23 @@ WinAccessible.GetPropertyValue (their text attribute is the value, so the name c
 other role - sliders included - is named from the accessible text. Yet the census counted 3 of 3 sliders unnamed on
 Theme Engine. Either those controls are a different class than the fix assumes, or the counting is matching something
 that is not a JavaFX Slider. Look at the per-kind table on the next build rather than assuming either.
+
+## The navigation stop on the Automation page: WITHDRAWN (2026-12-16)
+
+The seven rail items from Clipboard Center onward that would not open, and the claim that a person who opens Automation
+cannot leave it, are withdrawn. Run 49880793773 on 121 infinity read the app's own RAILGEOM: navButtons=24,
+contentHeight=1070, viewportHeight=623, navInViewport=20. The window was 1024x720. Every item that would not open had a
+click point between y=718 and y=1102 - outside a 720-tall window, on the desktop. With Automation open the rail exposed
+all 24 items, every one enabled=True, five top-level windows (taskbar, the app, the runner's terminal, the dock, Progman)
+and no dialog; Dashboard clicked by name at a proven point inside the rail produced [Under pressure]. The stop was the
+reader, not the app.
+
+The lesson: a click point must be proven inside the window and over the rail column before the mouse goes down, and a
+rail item scrolled out of the viewport still reads perfectly by name. rail-nav-map-proof.ps1 does both.
+
+## The Settings / Desktop duplicate: under test (2026-12-16)
+
+On 120, Settings by its label landed on [Desktop customisation]; on 121 it lands on [Settings] with 58 controls. The
+120 reading is suspected of being the same fold/offset artefact as the seven above. The test that settles it: Desktop by
+name with a proven point, read its heading and counts; then Settings by name with a proven point, read its heading and
+counts. Two different pages withdraw the duplicate; the same page keeps it.
