@@ -887,8 +887,8 @@ Rec ('transition ' + $Transition + ' start')
 
 $setupNew = $null; $setupOld = $null; $setupLite = $null
 $newPayload = ''; $oldPayload = ''; $litePayload = ''
-if ($Transition -in @(1,2,3,4,5,6,7)) { $setupNew = Get-Package $NewUrl $NewSha 'desk-new'; if ($setupNew) { $newPayload = Payload-Dir (Split-Path $setupNew.FullName -Parent); Say ('payload new: ' + $newPayload + ' (' + (@(Get-ChildItem $newPayload -Recurse -File).Count) + ' files)') } }
-if ($Transition -eq 2) { $setupOld = Get-Package $OldUrl $OldSha 'desk-old'; if ($setupOld) { $oldPayload = Payload-Dir (Split-Path $setupOld.FullName -Parent); Say ('payload old: ' + $oldPayload + ' (' + (@(Get-ChildItem $oldPayload -Recurse -File).Count) + ' files)') } }
+if ($Transition -in @(1,2,3,4,5,6,7,8,9)) { $setupNew = Get-Package $NewUrl $NewSha 'desk-new'; if ($setupNew) { $newPayload = Payload-Dir (Split-Path $setupNew.FullName -Parent); Say ('payload new: ' + $newPayload + ' (' + (@(Get-ChildItem $newPayload -Recurse -File).Count) + ' files)') } }
+if ($Transition -in @(2,8,9)) { $setupOld = Get-Package $OldUrl $OldSha 'desk-old'; if ($setupOld) { $oldPayload = Payload-Dir (Split-Path $setupOld.FullName -Parent); Say ('payload old: ' + $oldPayload + ' (' + (@(Get-ChildItem $oldPayload -Recurse -File).Count) + ' files)') } }
 if ($Transition -in @(3,4,5)) { $setupLite = Get-Package $LiteUrl $LiteSha 'desk-lite'; if ($setupLite) { $litePayload = Payload-Dir (Split-Path $setupLite.FullName -Parent); Say ('payload lite: ' + $litePayload + ' (' + (@(Get-ChildItem $litePayload -Recurse -File).Count) + ' files)') } }
 if (-not $setupNew) { Say 'HARNESS FAULT: the new package did not arrive'; Rec 'HARNESS FAULT: no new package'; exit 1 }
 
@@ -1061,6 +1061,56 @@ function Root-List([string]$label) {
     Say ('  ' + $label + ' listing written to ' + $f + ': ' + (@(Get-Content $f -ErrorAction SilentlyContinue).Count) + ' path(s)')
   } else { Say ('  ' + $label + ': the install folder does not exist') }
   return $f
+}
+function Lock-Case([string]$tag, $setup, [string]$how) {
+  # One lock case, in full: install clean, hold something inside the root, install the same package again,
+  # and print the root listing either side plus the diff. $how is 'handle' (an exclusive handle from this
+  # script) or 'helper' (lib\PresentMon.exe started from the install folder and left running).
+  Say ('  ' + $tag + ': installing ' + (Split-Path $setup.FullName -Leaf) + ' clean, then holding a ' + $how + ' inside the root')
+  $i1 = Install-Edition $setup 'infinity'
+  $before = State ($tag + '-before')
+  Root-Snapshot ($tag + '-pre')
+  $listA = Root-List ($tag + '-before')
+  $fh = $null; $proc = $null
+  if ($how -eq 'handle') {
+    $lockFile = Join-Path $localData 'README.txt'
+    if (-not (Test-Path $lockFile)) { $lockFile = @(Get-ChildItem $localData -File -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }
+    Say ('  holding an exclusive handle on ' + $lockFile)
+    try { $fh = [System.IO.File]::Open($lockFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None); Say ('  the handle is open: ' + ($fh -ne $null)) } catch { Say ('  the handle could not be opened: ' + $_.Exception.Message) }
+    Verdict ($tag + ' the exclusive handle really is held') ($null -ne $fh) ('file ' + $lockFile)
+  } else {
+    $pm = Join-Path $localData 'lib\PresentMon.exe'
+    if (Test-Path $pm) {
+      $proc = Start-Process -FilePath $pm -WorkingDirectory (Split-Path $pm -Parent) -PassThru
+      Start-Sleep -Seconds 5
+      $alive = -not $proc.HasExited
+      Say ('  started ' + $pm + ' pid ' + $proc.Id + '; still running: ' + $alive)
+      Verdict ($tag + ' the helper really is running and holding the folder') $alive ('pid ' + $proc.Id + ' alive: ' + $alive)
+    } else { Say ('  ' + $pm + ' is not in this package'); Say ('  NOT TESTED ' + $tag + ' the helper lock: this package ships no lib\PresentMon.exe') }
+  }
+  $i2 = Install-Edition $setup 'infinity'
+  if ($fh) { $fh.Dispose(); Say '  the handle is released' }
+  $stillRunning = $false
+  if ($proc) { try { $stillRunning = -not $proc.HasExited } catch { } ; Say ('  the helper after the install: still running: ' + $stillRunning) }
+  Start-Sleep -Seconds 3
+  Root-Snapshot ($tag + '-post')
+  # the pre-fix cases install the older package, so the payload to compare against is that one, not the new one
+  $pl = $newPayload
+  if ($tag -match '(?i)^t(8|9)') { $pl = $oldPayload }
+  Tree-Report ($tag + '-post') $pl
+  $listB = Root-List ($tag + '-after')
+  Snapshot-Diff $listA $listB
+  Shot-Full ($tag + '-after')
+  $after = State ($tag + '-after')
+  Say ('  ' + $tag + ': the setup log, last 40 lines, verbatim:')
+  foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Select-Object -Last 40)) { Say ('    setup: ' + $l); Rec ($tag + ' setup tail: ' + $l) }
+  Say ('  ' + $tag + ': the setup log lines naming a refusal, a lock, a retry or an exit code:')
+  foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)refus|exit code|in use|lock|close|retry|promote|Installed|10' } | Select-Object -First 25)) { Say ('    setup: ' + $l); Rec ($tag + ' setup hit: ' + $l) }
+  Verdict ($tag + ' the install refused with exit code 10') ($i2.Code -eq 10) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s; three retries then a refusal with exit code 10 is the designed ending after the fix, and a nested tree is the designed ending before it')
+  Verdict ($tag + ' one tree is left, not two') (($after.Files -eq $before.Files) -and ($after.Files -lt 1900)) ($after.Files.ToString() + ' file(s) after, ' + $before.Files + ' before; 945 is one tree, 1889 means a second tree was nested')
+  Verdict ($tag + ' the edition marker still names the edition that was there') ($after.Edition -match '(?i)infinity') ('[' + $after.Edition + ']')
+  if ($proc) { try { $proc.Kill() } catch { } }
+  Say ('  ' + $tag + ': done')
 }
 switch ($Transition) {
   1 {
@@ -1235,71 +1285,11 @@ switch ($Transition) {
     Verdict 'T5 the uninstall entry is gone' ($sAfter.Uninstall.Count -eq 0) ($sAfter.Uninstall.Count.ToString() + ': ' + (($sAfter.Uninstall | ForEach-Object { $_.Name }) -join ' ; '))
   }
 
-  6 {
-    Say 'transition 6 a controlled lock inside the install root, then an install on top: start'
-    Clean-Machine
-    $i1 = Install-Edition $setupNew 'infinity'
-    $sBefore = State 't6-before'
-    Root-Snapshot 't6-pre2'
-    $l6a = Root-List 't6-before'
-    $lockFile = Join-Path $localData 'README.txt'
-    if (-not (Test-Path $lockFile)) { $lockFile = @(Get-ChildItem $localData -File -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }
-    Say ('  holding an exclusive handle on ' + $lockFile)
-    $fh = $null
-    try { $fh = [System.IO.File]::Open($lockFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None); Say ('  the handle is open: ' + ($fh -ne $null)) } catch { Say ('  the handle could not be opened: ' + $_.Exception.Message) }
-    Say '  installing the same package while that handle is open'
-    $i2 = Install-Edition $setupNew 'infinity'
-    if ($fh) { $fh.Dispose(); Say '  the handle is released' }
-    Start-Sleep -Seconds 3
-    Root-Snapshot 't6-post2'
-    Tree-Report 't6-post2' $newPayload
-    $l6b = Root-List 't6-after'
-    Snapshot-Diff $l6a $l6b
-    Shot-Full 't6-after'
-    $sAfter = State 't6-after'
-    foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)refus|exit code|in use|lock|close|error|promote|Installed' } | Select-Object -First 20)) { Say ('    setup: ' + $l); Rec ('t6 setup: ' + $l) }
-    Verdict 'T6 the install with a locked file refuses with exit code 10' ($i2.Code -eq 10) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s; the designed ending is three retries, then the refusal with exit code 10')
-    Say '  the setup log, last 40 lines, verbatim:'
-    foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Select-Object -Last 40)) { Say ('    setup: ' + $l); Rec ('t6 setup tail: ' + $l) }
-    Verdict 'T6 one tree is left, not two' (($sAfter.Files -eq $sBefore.Files) -and ($sAfter.Files -lt 1900)) ($sAfter.Files.ToString() + ' file(s) after, ' + $sBefore.Files + ' before; 945 expected for one tree, 1889 means a second tree was nested')
-    Verdict 'T6 the edition marker still names the edition that was there' ($sAfter.Edition -match '(?i)infinity') ('[' + $sAfter.Edition + ']')
-  }
-  7 {
-    Say 'transition 7 a real helper holding a file in the install root (lib\PresentMon.exe), then an install on top: start'
-    Clean-Machine
-    $i1 = Install-Edition $setupNew 'infinity'
-    $sBefore = State 't7-before'
-    Root-Snapshot 't7-pre2'
-    $l7a = Root-List 't7-before'
-    $pm = Join-Path $localData 'lib\PresentMon.exe'
-    $pmProc = $null
-    if (Test-Path $pm) {
-      $pmProc = Start-Process -FilePath $pm -WorkingDirectory (Split-Path $pm -Parent) -PassThru
-      Start-Sleep -Seconds 5
-      $alive = -not $pmProc.HasExited
-      Say ('  started ' + $pm + ' pid ' + $pmProc.Id + '; still running: ' + $alive)
-      Verdict 'T7 the helper really is running and holding the folder' $alive ('pid ' + $pmProc.Id + ' alive: ' + $alive)
-    } else { Say ('  ' + $pm + ' is not in this package, so this case cannot run'); Say '  NOT TESTED T7 the helper lock' }
-    Say '  installing the same package while that helper runs'
-    $i2 = Install-Edition $setupNew 'infinity'
-    $still = $false
-    if ($pmProc) { try { $still = -not $pmProc.HasExited } catch { $still = $false } }
-    Say ('  the helper after the install: still running: ' + $still)
-    Start-Sleep -Seconds 3
-    Root-Snapshot 't7-post2'
-    Tree-Report 't7-post2' $newPayload
-    $l7b = Root-List 't7-after'
-    Snapshot-Diff $l7a $l7b
-    Shot-Full 't7-after'
-    $sAfter = State 't7-after'
-    foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)refus|exit code|in use|lock|close|error|promote|Installed' } | Select-Object -First 20)) { Say ('    setup: ' + $l); Rec ('t7 setup: ' + $l) }
-    Verdict 'T7 the install with a running helper refuses with exit code 10' ($i2.Code -eq 10) ('exit ' + $i2.Code + ' in ' + $i2.Seconds + ' s; refusing is the designed ending now, so this is not a red result')
-    Say '  the setup log, last 40 lines, verbatim:'
-    foreach ($l in @(Get-Content $setupLog -ErrorAction SilentlyContinue | Select-Object -Last 40)) { Say ('    setup: ' + $l); Rec ('t7 setup tail: ' + $l) }
-    Verdict 'T7 one tree is left, not two' (($sAfter.Files -eq $sBefore.Files) -and ($sAfter.Files -lt 1900)) ($sAfter.Files.ToString() + ' file(s) after, ' + $sBefore.Files + ' before; 945 expected for one tree, 1889 means a second tree was nested')
-    Verdict 'T7 the edition marker still names the edition that was there' ($sAfter.Edition -match '(?i)infinity') ('[' + $sAfter.Edition + ']')
-    if ($pmProc) { try { $pmProc.Kill() } catch { } }
-  }
+  6 { Say 'transition 6: an exclusive handle held inside the root, on the package under test'; Clean-Machine; Lock-Case 't6' $setupNew 'handle' }
+  7 { Say 'transition 7: a real PresentMon helper held inside the root, on the package under test'; Clean-Machine; Lock-Case 't7' $setupNew 'helper' }
+  8 { Say 'transition 8: an exclusive handle held inside the root, on the pre-fix package'; Clean-Machine; Lock-Case 't8' $setupOld 'handle' }
+  9 { Say 'transition 9: a real PresentMon helper held inside the root, on the pre-fix package'; Clean-Machine; Lock-Case 't9' $setupOld 'helper' }
+
   default { Say ('HARNESS FAULT: transition ' + $Transition + ' is not one of 1 to 5'); Rec ('HARNESS FAULT: bad transition ' + $Transition); exit 1 }
 }
 
