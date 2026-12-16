@@ -1185,6 +1185,27 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
     $p = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c "' + $setup.FullName + '" /install infinity /quiet') -WorkingDirectory $setup.DirectoryName -PassThru
   }
   if ($interactive) {
+    # the person's run has TWO menus: the main one at :menu, which wants "1" for Install and Enter, and only then
+    # the mode menu, where Enter takes Complete. Sending Enter at the main menu does nothing but reprint it.
+    $mainAt = 0
+    $chose = $false
+    while ($mainAt -lt 60 -and -not $chose) {
+      Start-Sleep -Seconds 2; $mainAt += 2
+      if ($p.HasExited) { break }
+      foreach ($w in @(Top-Windows)) {
+        if ($w.Class -notmatch '(?i)console') { continue }
+        $lines = @(Read-Window-Text $w.Win)
+        if (@($lines | Where-Object { $_ -match '(?i)choose an option' }).Count -gt 0) {
+          Say ('  ' + $tag + ': the main menu is up at ' + $mainAt + ' s; typing 1 for Install')
+          try { $w.Win.SetFocus() } catch { }
+          Start-Sleep -Milliseconds 400
+          try { [System.Windows.Forms.SendKeys]::SendWait('1{ENTER}') } catch { }
+          $chose = $true
+          break
+        }
+      }
+    }
+    if (-not $chose) { Say ('  ' + $tag + ': the main menu was never caught within 60 s') }
     # the menu offers Complete on Enter; the window that carries it is the one to press it in
     $menuAt = 0
     $pressed = $false
