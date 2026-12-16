@@ -1376,8 +1376,7 @@ function Promote-Fail-Case([string]$tag, $setup, [bool]$interactive) {
         Unmeasured ($tag + ' the person''s run holds the failure open with no key available') 'the probe never reached the failure sentence, so the hold was not measured'
         try { $q.Kill() } catch { }
       }
-    }
-    if ($false) {
+    } else {
       $note = 'INSTRUMENT NOTE - transition ' + $Transition + ' (' + $tag + ')'
  + "`r`n" +
         'This run did not reach the installer''s steps: ' + $pathStuck + '.' + "`r`n" +
