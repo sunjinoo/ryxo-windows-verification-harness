@@ -539,6 +539,15 @@ Dump-Page 'the Settings page in Arabic' 'arabic' | Out-Null
 
 
 Beat 'L6a: the hidden scroll arrows, and the name a screen reader would read first'
+# the names did not follow the switch to Arabic within six seconds on 112: read them three times, twenty
+# seconds apart, and print every reading, so a repaint lag and a name built once at startup look different
+for ($pass = 1; $pass -le 3; $pass++) {
+  Beat ('  pass ' + $pass + ' at ' + (Get-Date).ToString('HH:mm:ss'))
+  $elsP = @(Get-Elements)
+  $arrP = @($elsP | Where-Object { $_.Type -match 'Button' -and (($_.H -le 4) -or ($_.W -le 20)) })
+  foreach ($a in $arrP) { Beat ('    arrow: Name=[' + $a.Name + '] AutoId=' + $a.AutoId + ' at ' + $a.X + ',' + $a.Y + ' ' + $a.W + 'x' + $a.H) }
+  if ($pass -lt 3) { Start-Sleep -Seconds 20 }
+}
 $elsA = @(Get-Elements)
 $arrows = @($elsA | Where-Object { $_.Type -match 'Button' -and (($_.H -le 4) -or ($_.W -le 20)) })
 Beat ('  hidden arrow buttons in the tree: ' + $arrows.Count)
