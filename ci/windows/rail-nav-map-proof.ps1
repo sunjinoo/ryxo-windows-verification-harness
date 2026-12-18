@@ -66,6 +66,9 @@ $script:appDir = Join-Path $env:LOCALAPPDATA 'Ryxo'
 $script:appData = Join-Path $env:APPDATA 'Ryxo'
 $script:appLog = Join-Path $script:appData 'logs\ryxo.log'
 $script:win = $null
+# WHICH SIDE THE RAIL IS ON. In Arabic the interface is right to left and the rail mirrors to the right edge, so a
+# reader that only looks left of x=250 finds nothing and reports a walk of zero pages in a language it never read.
+$script:railSide = 'left'
 function Shot([string]$tag) {
   try {
     $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -147,10 +150,12 @@ function Rail-Items {
   # notches trying to scroll itself into view. An item is at least 90 px wide and starts left of x=250.
   # Nothing is bounded above: after the rail scrolls, an item above the viewport must still be found by name so it can
   # be scrolled back into view. The scroll arrows at the foot of the rail are controls, not pages.
+  $wr0 = WinRect
   $col = @($els | Where-Object {
-    $_.X -lt 250 -and $_.W -ge 90 -and $_.W -lt 400 -and $_.H -ge 18 -and $_.H -le 60 -and
+    $_.W -ge 90 -and $_.W -lt 400 -and $_.H -ge 18 -and $_.H -le 60 -and
     $_.Name -and $_.Name.Trim() -ne '' -and $_.Name.Trim() -notmatch '^v\d' -and
-    $_.Name.Trim() -notmatch '(?i)^main$|^(?i)system$|^(?i)^info$' -and $_.Name.Trim() -notmatch '(?i)^scroll (up|down)$'
+    $_.Name.Trim() -notmatch '(?i)^main$|^(?i)system$|^(?i)^info$' -and $_.Name.Trim() -notmatch '(?i)^scroll (up|down)$' -and
+    $(if ($script:railSide -eq 'right') { $wr0 -and $_.X -gt ($wr0.R - 300) } else { $_.X -lt 250 })
   } | Sort-Object Y)
   $seen = @{}; $uniq = @()
   foreach ($e in $col) { $k = $e.Name.Trim() + '|' + $e.Y; if (-not $seen.ContainsKey($k)) { $seen[$k] = 1; $uniq += $e } }
@@ -160,7 +165,11 @@ function In-View([int]$cx, [int]$cy) {
   # A point is clickable only if it is inside the window rectangle and over the rail column, not over the page content.
   $wr = WinRect
   if (-not $wr) { return $false }
-  if ($cx -lt ($wr.L + 5) -or $cx -gt ($wr.L + 255)) { return $false }
+  if ($script:railSide -eq 'right') {
+    if ($cx -lt ($wr.R - 300) -or $cx -gt ($wr.R - 5)) { return $false }
+  } else {
+    if ($cx -lt ($wr.L + 5) -or $cx -gt ($wr.L + 255)) { return $false }
+  }
   if ($cy -lt ($wr.T + 60) -or $cy -gt ($wr.B - 15)) { return $false }
   return $true
 }
@@ -187,6 +196,7 @@ function Rail-Reveal([string]$label) {
   $wr = WinRect
   if (-not $wr) { Beat ('  REVEAL [' + $label + ']: there is no window rectangle to check a point against'); return $null }
   $cxRail = $wr.L + 120
+  if ($script:railSide -eq 'right') { $cxRail = $wr.R - 120 }
   $prev = 0
   if (Test-Path $script:appLog) { $prev = (Get-Item $script:appLog).Length }
   for ($i = 0; $i -le $MaxNotches; $i++) {
@@ -433,6 +443,15 @@ if ($Lang -ne '') {
   if (Test-Path $sfNow) { Copy-Item $sfNow (Join-Path $OutDir 'settings-before.json') -Force; Beat '  the settings file before the switch is saved as settings-before.json' }
   $okLang = Switch-Language $Lang
   Beat ('  the switch reported: ' + $okLang)
+  # WHICH SIDE IS THE RAIL ON NOW: counted on both sides, and the side with more items wins and is printed.
+  $wrS = WinRect
+  $elsS = @(Get-Els)
+  $leftN = @($elsS | Where-Object { $_.X -lt 250 -and $_.W -ge 90 -and $_.W -lt 400 -and $_.H -ge 18 -and $_.H -le 60 -and $_.Name -and $_.Name.Trim() -ne '' }).Count
+  $rightN = 0
+  if ($wrS) { $rightN = @($elsS | Where-Object { $_.X -gt ($wrS.R - 300) -and $_.W -ge 90 -and $_.W -lt 400 -and $_.H -ge 18 -and $_.H -le 60 -and $_.Name -and $_.Name.Trim() -ne '' }).Count }
+  Beat ('  RAIL SIDE: ' + $leftN + ' item-sized named elements on the left, ' + $rightN + ' on the right')
+  if ($rightN -gt $leftN) { $script:railSide = 'right' }
+  Beat ('  RAIL SIDE: the rail is read on the ' + $script:railSide + ' of the window from here on')
   Lang-Now | Out-Null
   Start-Sleep -Seconds 4
   Shot 'after-language-switch'
