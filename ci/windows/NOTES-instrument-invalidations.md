@@ -234,3 +234,25 @@ announces against the caption that sits above it.
 Its second reading, "text to its left on its row", is unreliable on this layout - it caught [Files], [Screens], [my.accent],
 [1.0.0], [SYSTEM], [Integration Manager], i.e. the neighbouring field's value and text from pages that are not on screen.
 Do not use it as evidence; the caption-above reading is the one that matches.
+
+## Arabic right-to-left: what was measured, and what was not (2026-12-18, builds 122-124)
+
+Evidenced on 124 infinity, asset 900726576, sha256 43315f78...:
+- 25 page ids on every build; 24 rail items walked in Arabic on 122, 123 and 124, each opened by its own Arabic name,
+  brought into the rail viewport with the app's own wheel, and clicked only at a point proven inside the window and over
+  the rail column. Coverage on 123: "the build answers 25 page(s); this walk clicked 24 rail item(s) and read 23 distinct
+  heading(s)". The 25th id, hardware, has no rail item - it exists and cannot be reached from the rail.
+- 0 nodes out of a card-sized parent on all 24 pages, on 122 and on 123, by a parent-by-parent walk of the raw tree.
+- AI Assistant in Arabic was a stale paint on 122 (content region mean luminance 16.2, brightest 166.7, 223 distinct
+  colours, unchanged over 25 s, 0 content text nodes against 32 in English). Fixed on 123: heading المساعد الذكي, 121 text
+  nodes of which 61 Arabic, region mean 22.3 brightest 240, healthy after the first switch and again after a round trip.
+- The live switch was run in both directions twice over on 123 (English-Arabic-English-Arabic-English): the Assistant page
+  healthy after every switch, Gaming's three named inputs identical before and after each, at the same rectangles.
+- Desktop's five colour-row captions were Latin on an Arabic page (CLOCK, DOCK, WIDGETS, MEDIA, VISUALIZER at 373,1374 to
+  373,1554) and read الساعة, الرصيف, الودجات, الوسائط, المؤثر البصري on 124 at the same rectangles. The header button that
+  read [Layout] in Latin reads [التخطيط] on 124.
+- The widget picker announces الودجة المراد إضافتها ("Widget to add") on the Widget Studio page in Arabic.
+
+NOT measured, and never to be described as clean: no physical Windows machine, no real GPU, no real sensors, and no Linux
+outside the one host used here. Max and lite were not walked in Arabic: the editions differ in what they package, not in
+the UI code that draws these pages, and right-to-left layout risk is edition-independent.
