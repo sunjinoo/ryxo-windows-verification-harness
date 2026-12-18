@@ -296,6 +296,23 @@ function Page-Reading([string]$tag) {
   Beat ('  NODES [' + $tag + ']: ' + $texts.Count + ' text node(s); ' + $zero.Count + ' at zero size; ' + $outside.Count + ' entirely outside the window; ' + $onscreen.Count + ' on screen')
   foreach ($z in @($zero | Select-Object -First 6)) { Beat ('    zero size: [' + $z.Name + '] at ' + $z.X + ',' + $z.Y + ' ' + $z.W + 'x' + $z.H) }
   foreach ($o in @($outside | Select-Object -First 6)) { Beat ('    outside: [' + $o.Name + '] at ' + $o.X + ',' + $o.Y + ' ' + $o.W + 'x' + $o.H) }
+  # THE CONTENT REGION'S OWN NODES FIRST. The first version printed the first 24 nodes by Y, which on a right-to-left
+  # page are the rail and the header strip, so the page's own content was never in the sample. These are the nodes whose
+  # rectangles lie inside the content region, and they are the ones the question is about.
+  $content = @($onscreen | Where-Object { $_.X -ge $x0 -and ($_.X + $_.W) -le $x1 -and $_.Y -ge $y0 -and ($_.Y + $_.H) -le $y1 } | Sort-Object Y)
+  Beat ('  CONTENT NODES [' + $tag + ']: ' + $content.Count + ' text node(s) lie entirely inside the content region')
+  $darkC = 0; $shownC = 0
+  foreach ($t in $content) {
+    $st2 = Pixel-Stats $t.X $t.Y $t.W $t.H
+    if ($st2.Max -lt 0) { continue }
+    $v2 = 'painted'
+    if ($st2.Max -le ($st2.RingMedian + 6)) { $v2 = 'NOT VISIBLY PAINTED'; $darkC++ }
+    if ($shownC -lt 30) {
+      Beat ('    content node [' + $t.Name + '] at ' + $t.X + ',' + $t.Y + ' ' + $t.W + 'x' + $t.H + ': brightest ' + $st2.Max + ', background ' + $st2.RingMedian + ' - ' + $v2)
+      $shownC++
+    }
+  }
+  Beat ('  PAINT CONTENT [' + $tag + ']: of ' + $content.Count + ' content node(s), ' + $darkC + ' have a brightest pixel within 6 of their background')
   $dark = 0; $shown = 0
   foreach ($t in @($onscreen | Sort-Object Y)) {
     $st = Pixel-Stats $t.X $t.Y $t.W $t.H
