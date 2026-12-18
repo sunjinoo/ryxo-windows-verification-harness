@@ -24,7 +24,8 @@ param(
   [string]$Edition = 'infinity',
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
   [int]$MaxNotches = 14,
-  [string]$Lang = ''
+  [string]$Lang = '',
+  [string]$OnlyPage = ''
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -482,6 +483,12 @@ foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.
 }
 Beat 'N5: the walk - every rail item, each click preceded by proof that the point is in the rail viewport'
 $names = @($items | ForEach-Object { $_.Name.Trim() })
+if ($OnlyPage -ne '') {
+  # ONE PAGE ONLY: the rest of the map is not walked, and the rail list is still printed so the single page can be seen
+  # against the rail it was chosen from.
+  Beat ('  ONLY ONE PAGE IS WALKED: [' + $OnlyPage + '], out of the ' + $names.Count + ' item(s) the rail exposes')
+  $names = @($OnlyPage)
+}
 $rows = @()
 $idx = 0
 foreach ($nm in $names) {
