@@ -46,6 +46,18 @@ public static class W32 {
 }
 '@
 try { Add-Type -TypeDefinition $win32 -ErrorAction Stop } catch { }
+$extra = @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class RX {
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+  public static bool Size(IntPtr h, int x, int y, int cx, int cy) { return SetWindowPos(h, IntPtr.Zero, x, y, cx, cy, 0x0004 | 0x0010); }
+  public static string WinTitle(IntPtr h) { StringBuilder sb = new StringBuilder(1024); GetWindowTextW(h, sb, 1024); return sb.ToString(); }
+}
+'@
+try { Add-Type -TypeDefinition $extra -ErrorAction Stop } catch { }
 function SafeInt($v) {
   $d = 0.0
   try { $d = [double]$v } catch { return 0 }
@@ -295,7 +307,7 @@ function Page-Reading([string]$tag) {
   $onscreen = @($texts | Where-Object { $_.X -ge 0 -and $_.Y -ge 0 -and ($_.X + $_.W) -le $wr.R -and ($_.Y + $_.H) -le $wr.B -and $_.W -gt 1 -and $_.H -gt 1 })
   Beat ('  NODES [' + $tag + ']: ' + $texts.Count + ' text node(s); ' + $zero.Count + ' at zero size; ' + $outside.Count + ' entirely outside the window; ' + $onscreen.Count + ' on screen')
   foreach ($z in @($zero | Select-Object -First 6)) { Beat ('    zero size: [' + $z.Name + '] at ' + $z.X + ',' + $z.Y + ' ' + $z.W + 'x' + $z.H) }
-  foreach ($o in @($outside | Select-Object -First 6)) { Beat ('    outside: [' + $o.Name + '] at ' + $o.X + ',' + $o.Y + ' ' + $o.W + 'x' + $o.H) }
+  foreach ($o in @($outside | Select-Object -First 30)) { Beat ('    outside: [' + $o.Name + '] at ' + $o.X + ',' + $o.Y + ' ' + $o.W + 'x' + $o.H) }
   # THE CONTENT REGION'S OWN NODES FIRST. The first version printed the first 24 nodes by Y, which on a right-to-left
   # page are the rail and the header strip, so the page's own content was never in the sample. These are the nodes whose
   # rectangles lie inside the content region, and they are the ones the question is about.
@@ -376,6 +388,53 @@ Beat 'C5: the AI Assistant page in Arabic - three captures, the content region, 
 $arLabel = Open-By-Index 20 'AI Assistant in Arabic'
 Beat ('  the rail item at index 20 in Arabic is [' + $arLabel + ']; heading [' + (Read-Heading) + ']')
 Page-Reading 'arabic-ai-assistant' | Out-Null
+Beat 'C5b: the window title, as a string and as its exact bytes'
+$titleUia = ''
+try { $titleUia = [string]$script:win.Current.Name } catch { }
+$hw = [IntPtr][long]0
+try { $hw = [IntPtr][long]$script:win.Current.NativeWindowHandle } catch { }
+$titleWin = ''
+if ($hw -ne [IntPtr]::Zero) { try { $titleWin = [RX]::WinTitle($hw) } catch { } }
+Beat ('  UIA title, as a string: [' + $titleUia + '] length ' + $titleUia.Length)
+$hex = ''
+foreach ($ch in $titleUia.ToCharArray()) { $hex += ('{0:X4} ' -f [int]$ch) }
+Beat ('  UIA title, UTF-16 code units: ' + $hex.Trim())
+Beat ('  Win32 GetWindowTextW: [' + $titleWin + '] length ' + $titleWin.Length)
+$hex2 = ''
+foreach ($ch in $titleWin.ToCharArray()) { $hex2 += ('{0:X4} ' -f [int]$ch) }
+Beat ('  Win32 title, UTF-16 code units: ' + $hex2.Trim())
+Beat ('  the two titles are identical: ' + ($titleUia -eq $titleWin))
+Beat 'C5c: the width experiment - the window widened by 100 px on the Arabic AI Assistant page'
+$rw = WinRect
+$wide = ($rw.R - $rw.L) + 100
+Beat ('  the window is ' + ($rw.R - $rw.L) + 'x' + ($rw.B - $rw.T) + ' at ' + $rw.L + ',' + $rw.T + '; setting it to ' + $wide + ' wide')
+$okw = $false
+if ($hw -ne [IntPtr]::Zero) { $okw = [RX]::Size($hw, $rw.L, $rw.T, $wide, ($rw.B - $rw.T)) }
+Beat ('  SetWindowPos returned ' + $okw)
+Start-Sleep -Seconds 6
+$rw2 = WinRect
+Beat ('  the window now: ' + $rw2.L + ',' + $rw2.T + ' ' + ($rw2.R - $rw2.L) + 'x' + ($rw2.B - $rw2.T))
+Shot 'arabic-ai-assistant-widened'
+$x0w = 0; $x1w = ($rw2.R - 300)
+Region $x0w 100 ($x1w - $x0w) 560 'arabic-ai-assistant widened by 100 px'
+Start-Sleep -Seconds 8
+Shot 'arabic-ai-assistant-widened-late'
+Region $x0w 100 ($x1w - $x0w) 560 'arabic-ai-assistant widened, 8 s later'
+$elsW = @(Get-Els)
+$tw2 = @($elsW | Where-Object { $_.Type -match '(?i)text' -and $_.Name -and $_.Name.Trim() -ne '' })
+$inW = @($tw2 | Where-Object { $_.X -ge $x0w -and ($_.X + $_.W) -le $x1w -and $_.Y -ge 100 -and ($_.Y + $_.H) -le 660 })
+$outW = @($tw2 | Where-Object { $_.X + $_.W -le 0 -or $_.Y + $_.H -le 0 -or $_.X -ge $rw2.R -or $_.Y -ge $rw2.B })
+Beat ('  after widening: ' + $tw2.Count + ' text node(s); ' + $inW.Count + ' inside the content region; ' + $outW.Count + ' entirely outside the window')
+foreach ($q in @($inW | Sort-Object Y | Select-Object -First 12)) { Beat ('    inside now: [' + $q.Name + '] at ' + $q.X + ',' + $q.Y + ' ' + $q.W + 'x' + $q.H) }
+Beat ('  the page heading after widening: [' + (Read-Heading) + ']')
+Beat 'C5d: the window is put back to the size it opened at'
+if ($hw -ne [IntPtr]::Zero) {
+  $okb = [RX]::Size($hw, $rw.L, $rw.T, ($rw.R - $rw.L), ($rw.B - $rw.T))
+  Beat ('  SetWindowPos back returned ' + $okb)
+  Start-Sleep -Seconds 4
+  $rw3 = WinRect
+  Beat ('  the window now: ' + $rw3.L + ',' + $rw3.T + ' ' + ($rw3.R - $rw3.L) + 'x' + ($rw3.B - $rw3.T))
+}
 Beat 'C6: one other Arabic page, as the second control'
 $otherLabel = Open-By-Index 22 'Settings in Arabic'
 Beat ('  the rail item at index 22 in Arabic is [' + $otherLabel + ']; heading [' + (Read-Heading) + ']')
