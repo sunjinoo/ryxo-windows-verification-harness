@@ -17,7 +17,9 @@ Nothing here asserts a pass, and nothing is fixed. Every line is a reading.
 param(
   [string]$Root = '',
   [string]$Edition = 'infinity',
-  [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots')
+  [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
+  [string]$Page = '',
+  [string]$PageOther = ''
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -227,6 +229,20 @@ function Rail-Reveal([string]$label) {
   Beat ('  REVEAL [' + $label + ']: could not be brought into view')
   return $null
 }
+function Open-By-Name([string]$label, [string]$tag) {
+  # OPENING BY NAME, NOT BY POSITION: a rail index moved between runs and a focused run then measured Mod Forge while
+  # calling it the AI Assistant page. The label is the app's own, in whatever language the interface is in.
+  $e = Rail-Reveal $label
+  if (-not $e) { Beat ('  OPEN ' + $tag + ': [' + $label + '] is not in the rail'); return '' }
+  $cx = SafeInt ($e.X + $e.W / 2); $cy = SafeInt ($e.Y + $e.H / 2)
+  if (-not (In-View $cx $cy)) { Beat ('  OPEN ' + $tag + ': the point is outside the rail viewport; not clicked'); return '' }
+  [W32]::Click($cx, $cy)
+  Beat ('  OPEN ' + $tag + ': clicked [' + $label + '] at ' + $cx + ',' + $cy)
+  Start-Sleep -Seconds 7
+  $h = Read-Heading
+  Beat ('  OPEN ' + $tag + ': the heading after the click is [' + $h + ']')
+  return $label
+}
 function Open-By-Index([int]$idx, [string]$tag) {
   $items = @(Rail-Items)
   if ($items.Count -le $idx) { Beat ('  OPEN ' + $tag + ': the rail has only ' + $items.Count + ' item(s)'); return '' }
@@ -369,7 +385,8 @@ $script:win = App-Window
 if (Test-Path $sfNow) { Copy-Item $sfNow (Join-Path $OutDir 'settings-before.json') -Force; Beat '  the settings file before any change is saved as settings-before.json' }
 Settings-Line 'at the start' | Out-Null
 Beat 'C3: the same page in English first, as the control'
-$enLabel = Open-By-Index 20 'AI Assistant in English'
+$enLabel = ''
+if ($Page -ne '') { $enLabel = Open-By-Name $Page 'the page in English' } else { $enLabel = Open-By-Index 20 'AI Assistant in English' }
 Beat ('  the rail item at index 20 in English is [' + $enLabel + ']; heading [' + (Read-Heading) + ']')
 Page-Reading 'english-ai-assistant' | Out-Null
 Beat 'C4: switch the interface to Arabic'
@@ -385,7 +402,9 @@ if ($rightN -gt $leftN) { $script:railSide = 'right' }
 Beat ('  RAIL SIDE: the rail is read on the ' + $script:railSide)
 Settings-Line 'with Arabic on' | Out-Null
 Beat 'C5: the AI Assistant page in Arabic - three captures, the content region, and every text node'
-$arLabel = Open-By-Index 20 'AI Assistant in Arabic'
+$arLabel = ''
+if ($Page -ne '') { $arLabel = Open-By-Name $Page 'the page in Arabic' } else { $arLabel = Open-By-Index 20 'AI Assistant in Arabic' }
+Beat ('  C5 identity check before the resize: the heading is [' + (Read-Heading) + ']')
 Beat ('  the rail item at index 20 in Arabic is [' + $arLabel + ']; heading [' + (Read-Heading) + ']')
 Page-Reading 'arabic-ai-assistant' | Out-Null
 Beat 'C5b: the window title, as a string and as its exact bytes'
@@ -435,8 +454,23 @@ if ($hw -ne [IntPtr]::Zero) {
   $rw3 = WinRect
   Beat ('  the window now: ' + $rw3.L + ',' + $rw3.T + ' ' + ($rw3.R - $rw3.L) + 'x' + ($rw3.B - $rw3.T))
 }
+Beat 'C5e: the title bar cropped and enlarged four times, to see what that glyph is'
+try {
+  $bmpT = New-Object System.Drawing.Bitmap(420, 34)
+  $gT = [System.Drawing.Graphics]::FromImage($bmpT)
+  $gT.CopyFromScreen(0, 0, 0, 0, (New-Object System.Drawing.Size(420, 34)))
+  $big = New-Object System.Drawing.Bitmap(1680, 136)
+  $gB = [System.Drawing.Graphics]::FromImage($big)
+  $gB.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+  $gB.DrawImage($bmpT, (New-Object System.Drawing.Rectangle(0, 0, 1680, 136)), (New-Object System.Drawing.Rectangle(0, 0, 420, 34)), [System.Drawing.GraphicsUnit]::Pixel)
+  $fT = Join-Path $OutDir 'titlebar-4x.png'
+  $big.Save($fT, [System.Drawing.Imaging.ImageFormat]::Png)
+  $gT.Dispose(); $gB.Dispose(); $bmpT.Dispose(); $big.Dispose()
+  Beat ('  the title bar saved at 4x: ' + $fT)
+} catch { Beat ('  the title bar could not be cropped: ' + $_.Exception.Message) }
 Beat 'C6: one other Arabic page, as the second control'
-$otherLabel = Open-By-Index 22 'Settings in Arabic'
+$otherLabel = ''
+if ($PageOther -ne '') { $otherLabel = Open-By-Name $PageOther 'the other page in Arabic' } else { $otherLabel = Open-By-Index 22 'Settings in Arabic' }
 Beat ('  the rail item at index 22 in Arabic is [' + $otherLabel + ']; heading [' + (Read-Heading) + ']')
 Page-Reading 'arabic-settings' | Out-Null
 Beat 'C7: the settings file is put back as it was'

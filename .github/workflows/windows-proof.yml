@@ -1745,7 +1745,7 @@ jobs:
         timeout-minutes: 30
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/arabic-contrast-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }}
+          ./ci/windows/arabic-contrast-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Page 'المساعد الذكي' -PageOther 'الإعدادات'
 
       - name: 'Arabic across all 25 pages: the walk in Arabic, every page photographed, and two geometric checks'
         if: ${{ inputs.job == 'arabicpages' }}
