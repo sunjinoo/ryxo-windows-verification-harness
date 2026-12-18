@@ -506,6 +506,13 @@ foreach ($nm in $names) {
     $cardBad = Geometry-Check $nm
     $latinBad = Script-Check $nm
   }
+  # EVERY DROPDOWN'S NAME, ON EVERY PAGE: a picker whose name was a sentence has been given a decided name in all seven
+  # languages, and the only way to know what it announces is to print what the tree says.
+  $combos = @(Get-Els | Where-Object { $_.Type -match '(?i)combobox' })
+  if ($combos.Count -gt 0) {
+    Beat ('  DROPDOWNS [' + $nm + ']: ' + $combos.Count)
+    foreach ($c in @($combos | Sort-Object Y, X)) { Beat ('    dropdown [' + $c.Name + '] at ' + $c.X + ',' + $c.Y + ' ' + $c.W + 'x' + $c.H) }
+  }
   if ($nm -match '(?i)mod forge') {
     # THE FORM ITSELF, field by field: a zero unnamed count is not the same as the right words. Each edit control is
     # printed with the name it announces and with the caption that actually sits above it and to its left, so a field
