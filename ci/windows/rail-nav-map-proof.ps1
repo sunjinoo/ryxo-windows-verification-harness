@@ -284,7 +284,13 @@ function Switch-Language([string]$want) {
   $new = @($after | Where-Object { $_.Name -and $_.Name.Trim() -ne '' -and ($before -notcontains $_.Name) } | Sort-Object Y)
   Beat ('  LANGUAGE: entries the open dropdown exposes: ' + $new.Count)
   foreach ($n in $new) { Beat ('    entry [' + $n.Name + '] at ' + $n.X + ',' + $n.Y + ' ' + $n.W + 'x' + $n.H) }
-  $hit = @($new | Where-Object { $_.Name.Trim() -eq $want -or $_.Name.Trim() -match ('(?i)^' + [regex]::Escape($want)) })
+  # THE ENTRIES ARE NAMED IN THEIR OWN LANGUAGE: العربية, Español, Français, Deutsch, Português (Brasil), 简体中文.
+  # Matching the English word "Arabic" found nothing on 122 and the keyboard fallback then picked Spanish, so a run that
+  # was meant to measure Arabic measured Spanish and said so only in its settings line. The Arabic entry is found by its
+  # own script now, and the wide row is clicked rather than the label inside it.
+  $hit = @($new | Where-Object { $_.Name.Trim() -eq $want })
+  if ($hit.Count -eq 0) { $hit = @($new | Where-Object { (Arabic-Chars $_.Name) -gt 0 -and $_.W -gt 100 } | Sort-Object Y) }
+  if ($hit.Count -eq 0) { $hit = @($new | Where-Object { (Arabic-Chars $_.Name) -gt 0 } | Sort-Object W -Descending) }
   if ($hit.Count -gt 0) {
     $h = $hit[0]
     Beat ('  LANGUAGE: clicking the entry [' + $h.Name + ']')
@@ -299,6 +305,29 @@ function Switch-Language([string]$want) {
   }
   $v = Settings-Line 'after the pick'
   $ar = @(Get-Els | Where-Object { $_.Name -and (Arabic-Chars $_.Name) -gt 0 })
+  if ($ar.Count -eq 0) {
+    # ONE MORE TRY, BY THE SAME ROUTE: the first pick may have landed on the wrong row. Reopen the dropdown, find the row
+    # that is written in Arabic, and click it; if the interface is still not Arabic, the walk stops here rather than
+    # measuring a language nobody asked for.
+    Beat '  LANGUAGE: the interface did not turn Arabic on that pick; opening the dropdown again and clicking the row written in Arabic'
+    $box2 = @(Get-Els | Where-Object { $_.Type -match '(?i)combobox' -and $_.Name -and $_.Name.Trim() -ne '' } | Sort-Object Y)
+    if ($box2.Count -gt 0) {
+      $b2 = $box2[0]
+      $b4 = @(Get-Els | ForEach-Object { $_.Name })
+      [W32]::Click((SafeInt ($b2.X + $b2.W / 2)), (SafeInt ($b2.Y + $b2.H / 2)))
+      Start-Sleep -Seconds 2
+      $af2 = @(Get-Els)
+      $rows = @($af2 | Where-Object { $_.Name -and ($b4 -notcontains $_.Name) -and (Arabic-Chars $_.Name) -gt 0 -and $_.W -gt 100 } | Sort-Object Y)
+      Beat ('  LANGUAGE: rows written in Arabic in the open dropdown: ' + $rows.Count)
+      foreach ($r in $rows) { Beat ('    arabic row: [' + $r.Name + '] at ' + $r.X + ',' + $r.Y + ' ' + $r.W + 'x' + $r.H) }
+      if ($rows.Count -gt 0) {
+        [W32]::Click((SafeInt ($rows[0].X + $rows[0].W / 2)), (SafeInt ($rows[0].Y + $rows[0].H / 2)))
+        Start-Sleep -Seconds 4
+        $v = Settings-Line 'after the second pick'
+        $ar = @(Get-Els | Where-Object { $_.Name -and (Arabic-Chars $_.Name) -gt 0 })
+      }
+    }
+  }
   Beat ('  LANGUAGE: elements whose name now carries Arabic letters: ' + $ar.Count)
   foreach ($a in @($ar | Select-Object -First 12)) { Beat ('    arabic name: [' + $a.Name + '] ' + $a.Type + ' at ' + $a.X + ',' + $a.Y) }
   return ($ar.Count -gt 0)
