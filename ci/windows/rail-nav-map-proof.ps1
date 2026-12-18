@@ -23,7 +23,8 @@ param(
   [string]$Root = '',
   [string]$Edition = 'infinity',
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
-  [int]$MaxNotches = 14
+  [int]$MaxNotches = 14,
+  [string]$Lang = ''
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -241,6 +242,117 @@ function Census-Page([string]$page) {
   }
   return $h
 }
+
+function Arabic-Chars([string]$t) {
+  if (-not $t) { return 0 }
+  $m = [regex]::Matches($t, '[\u0600-\u06FF]')
+  return $m.Count
+}
+function Latin-Chars([string]$t) {
+  if (-not $t) { return 0 }
+  $m = [regex]::Matches($t, '[A-Za-z]')
+  return $m.Count
+}
+function Settings-Line([string]$why) {
+  $sf = Join-Path $script:appData ('settings-' + $Edition + '.json')
+  if (-not (Test-Path $sf)) { Beat ('  ' + $why + ': no settings file at ' + $sf); return '' }
+  $raw = ''
+  try { $raw = [string]((Get-Content $sf -Raw | ConvertFrom-Json).ui.language) } catch { }
+  Beat ('  ' + $why + ': the settings file says ui.language = [' + $raw + ']')
+  return $raw
+}
+function Switch-Language([string]$want) {
+  # The language is changed the way a person changes it: Settings by name, then the language dropdown. The Settings page
+  # is opened by its English label before the switch, so the walk afterwards is the only thing in Arabic.
+  Beat ('  LANGUAGE: opening Settings by name, then picking [' + $want + '] from the dropdown')
+  $e = Rail-Reveal 'Settings'
+  if (-not $e) { Beat '  LANGUAGE: Settings could not be brought into view; the language was not changed'; return $false }
+  $cx = SafeInt ($e.X + $e.W / 2); $cy = SafeInt ($e.Y + $e.H / 2)
+  if (-not (In-View $cx $cy)) { Beat '  LANGUAGE: the Settings point is not in the rail viewport; nothing clicked'; return $false }
+  [W32]::Click($cx, $cy)
+  Start-Sleep -Seconds 7
+  Beat ('  LANGUAGE: Settings heading now [' + (Read-Heading) + ']')
+  $els = @(Get-Els)
+  $box = @($els | Where-Object { $_.Type -match '(?i)combobox' -and $_.Name -and $_.Name.Trim() -ne '' } | Sort-Object Y)
+  if ($box.Count -eq 0) { Beat '  LANGUAGE: no dropdown with a name is on the Settings page; the language was not changed'; return $false }
+  $b = $box[0]
+  Beat ('  LANGUAGE: the dropdown shows [' + $b.Name + '] at ' + $b.X + ',' + $b.Y + ' ' + $b.W + 'x' + $b.H)
+  $before = @(Get-Els | ForEach-Object { $_.Name })
+  [W32]::Click((SafeInt ($b.X + $b.W / 2)), (SafeInt ($b.Y + $b.H / 2)))
+  Start-Sleep -Seconds 2
+  $after = @(Get-Els)
+  $new = @($after | Where-Object { $_.Name -and $_.Name.Trim() -ne '' -and ($before -notcontains $_.Name) } | Sort-Object Y)
+  Beat ('  LANGUAGE: entries the open dropdown exposes: ' + $new.Count)
+  foreach ($n in $new) { Beat ('    entry [' + $n.Name + '] at ' + $n.X + ',' + $n.Y + ' ' + $n.W + 'x' + $n.H) }
+  $hit = @($new | Where-Object { $_.Name.Trim() -eq $want -or $_.Name.Trim() -match ('(?i)^' + [regex]::Escape($want)) })
+  if ($hit.Count -gt 0) {
+    $h = $hit[0]
+    Beat ('  LANGUAGE: clicking the entry [' + $h.Name + ']')
+    [W32]::Click((SafeInt ($h.X + $h.W / 2)), (SafeInt ($h.Y + $h.H / 2)))
+    Start-Sleep -Seconds 4
+  } else {
+    Beat '  LANGUAGE: no entry carries that word; the keyboard is used - one DOWN from English and Enter'
+    [System.Windows.Forms.SendKeys]::SendWait('{DOWN}')
+    Start-Sleep -Milliseconds 400
+    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    Start-Sleep -Seconds 4
+  }
+  $v = Settings-Line 'after the pick'
+  $ar = @(Get-Els | Where-Object { $_.Name -and (Arabic-Chars $_.Name) -gt 0 })
+  Beat ('  LANGUAGE: elements whose name now carries Arabic letters: ' + $ar.Count)
+  foreach ($a in @($ar | Select-Object -First 12)) { Beat ('    arabic name: [' + $a.Name + '] ' + $a.Type + ' at ' + $a.X + ',' + $a.Y) }
+  return ($ar.Count -gt 0)
+}
+function Geometry-Check([string]$page) {
+  # IS EVERY TEXT NODE INSIDE THE BOX IT BELONGS TO? The walk goes parent by parent through the raw tree, compares each
+  # named child's rectangle with its parent's, and reports the ones that stick out. A small parent is a card and a child
+  # that sticks out of a card is the skins and gaming fault; a large parent is a page or a scrolled pane, where a child
+  # outside the rectangle is the ordinary off-viewport case and is reported separately, not as a fault.
+  $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+  $stack = New-Object System.Collections.Stack
+  $stack.Push($script:win)
+  $card = @(); $pageBig = @(); $seen = 0
+  while ($stack.Count -gt 0 -and $seen -lt 6000) {
+    $par = $stack.Pop()
+    $pr = $null; try { $pr = $par.Current.BoundingRectangle } catch { }
+    $pt = ''; try { $pt = [string]$par.Current.ControlType.ProgrammaticName } catch { }
+    $pn = ''; try { $pn = [string]$par.Current.Name } catch { }
+    $ch = $null
+    try { $ch = $walker.GetFirstChild($par) } catch { $ch = $null }
+    while ($ch -ne $null) {
+      $seen++
+      $stack.Push($ch)
+      $cr = $null; try { $cr = $ch.Current.BoundingRectangle } catch { }
+      $cn = ''; try { $cn = [string]$ch.Current.Name } catch { }
+      $ct = ''; try { $ct = [string]$ch.Current.ControlType.ProgrammaticName } catch { }
+      if ($cr -and $pr -and $cn -and $cn.Trim() -ne '' -and $cr.Width -gt 0 -and $cr.Height -gt 0 -and $pr.Width -gt 0 -and $pr.Height -gt 0) {
+        $over = [math]::Max([math]::Max(($pr.X - $cr.X), ($pr.Y - $cr.Y)), [math]::Max((($cr.X + $cr.Width) - ($pr.X + $pr.Width)), (($cr.Y + $cr.Height) - ($pr.Y + $pr.Height))))
+        if ($over -gt 2) {
+          $row = 'page [' + $page + '] [' + $cn + '] ' + ($ct -replace 'ControlType\.', '') + ' rect ' + (SafeInt $cr.X) + ',' + (SafeInt $cr.Y) + ' ' + (SafeInt $cr.Width) + 'x' + (SafeInt $cr.Height) + ' exceeds its parent [' + $pn + '] ' + ($pt -replace 'ControlType\.', '') + ' rect ' + (SafeInt $pr.X) + ',' + (SafeInt $pr.Y) + ' ' + (SafeInt $pr.Width) + 'x' + (SafeInt $pr.Height) + ' by ' + [math]::Round($over, 1) + ' px'
+          if ($pr.Height -lt 220 -and $pr.Width -lt 900) { $card += $row } else { $pageBig += $row }
+        }
+      }
+      try { $ch = $walker.GetNextSibling($ch) } catch { $ch = $null }
+    }
+  }
+  Beat ('  GEOMETRY [' + $page + ']: ' + $seen + ' node(s) walked; ' + $card.Count + ' stick out of a card-sized parent; ' + $pageBig.Count + ' stick out of a page-sized parent (the ordinary off-viewport case)')
+  foreach ($r in @($card | Select-Object -First 10)) { Beat ('    OUT OF ITS CARD: ' + $r) }
+  return $card.Count
+}
+function Script-Check([string]$page) {
+  # LATIN WHERE THE NEIGHBOURS ARE ARABIC: a string with two or more Latin letters and no Arabic letters, on a page whose
+  # interface is Arabic. Brand names and version numbers live there legitimately, so the count is reported and the samples
+  # printed, never judged.
+  $els = @(Get-Els)
+  $texts = @($els | Where-Object { $_.Type -match '(?i)text' -and $_.Name -and $_.Name.Trim() -ne '' })
+  $latin = @($texts | Where-Object { (Latin-Chars $_.Name) -ge 2 -and (Arabic-Chars $_.Name) -eq 0 })
+  $mixed = @($texts | Where-Object { (Latin-Chars $_.Name) -ge 1 -and (Arabic-Chars $_.Name) -ge 1 })
+  $arabic = @($texts | Where-Object { (Arabic-Chars $_.Name) -ge 1 })
+  Beat ('  SCRIPT [' + $page + ']: ' + $texts.Count + ' text node(s); ' + $arabic.Count + ' carry Arabic; ' + $latin.Count + ' are Latin-only with two or more letters; ' + $mixed.Count + ' mix the two')
+  foreach ($t in @($latin | Select-Object -First 8)) { Beat ('    latin-only: [' + $t.Name + '] at ' + $t.X + ',' + $t.Y) }
+  return $latin.Count
+}
+
 Beat ('N0: this machine, the package, the edition asked for: ' + $Edition)
 $k = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 Beat ('  registry ProductName: ' + $k.ProductName + ', DisplayVersion ' + $k.DisplayVersion + ', CurrentBuild ' + $k.CurrentBuild + ', UBR ' + $k.UBR)
@@ -286,6 +398,17 @@ if (Test-Path $script:appLog) {
   foreach ($l in $rg) { Beat ('    app: ' + $l.Line.Trim()) }
 } else { Beat '  the app log is not there, so nothing about the rail can be read from it' }
 
+if ($Lang -ne '') {
+  Beat ('N3b: the interface language is being switched to [' + $Lang + '], the way a person does it')
+  $sfNow = Join-Path $script:appData ('settings-' + $Edition + '.json')
+  if (Test-Path $sfNow) { Copy-Item $sfNow (Join-Path $OutDir 'settings-before.json') -Force; Beat '  the settings file before the switch is saved as settings-before.json' }
+  $okLang = Switch-Language $Lang
+  Beat ('  the switch reported: ' + $okLang)
+  Lang-Now | Out-Null
+  Start-Sleep -Seconds 4
+  Shot 'after-language-switch'
+}
+
 Beat 'N4: the rail as it stands, before any click'
 $items = @(Rail-Items)
 Beat ('  the rail exposes ' + $items.Count + ' item(s)')
@@ -329,6 +452,12 @@ foreach ($nm in $names) {
   Start-Sleep -Seconds 7
   $h = Census-Page $nm
   Shot ('page-' + $idx + '-' + $nm)
+  if ($Lang -ne '') {
+    $arH = Arabic-Chars $h
+    Beat ('  HEADING SCRIPT [' + $nm + ']: the heading carries ' + $arH + ' Arabic letter(s) and ' + (Latin-Chars $h) + ' Latin letter(s), so it is ' + $(if ($arH -gt 0) { 'ARABIC' } else { 'NOT ARABIC' }))
+    $cardBad = Geometry-Check $nm
+    $latinBad = Script-Check $nm
+  }
   if ($nm -match '(?i)mod forge') {
     # THE FORM ITSELF, field by field: a zero unnamed count is not the same as the right words. Each edit control is
     # printed with the name it announces and with the caption that actually sits above it and to its left, so a field
@@ -418,6 +547,16 @@ if (Test-Path $script:appLog) {
   $dst = Join-Path $OutDir 'navmap-app-log.txt'
   Copy-Item $script:appLog $dst -Force
   Beat ('  the whole app log copied to ' + $dst + ' (' + (Get-Item $dst).Length + ' bytes)')
+}
+if ($Lang -ne '') {
+  Beat 'N7b: the settings file is put back as it was, so the app is not left changed'
+  $sfBack = Join-Path $OutDir 'settings-before.json'
+  $sfNow = Join-Path $script:appData ('settings-' + $Edition + '.json')
+  if (Test-Path $sfBack) {
+    Copy-Item $sfBack $sfNow -Force
+    Beat '  the settings file was restored from settings-before.json'
+    Settings-Line 'after the restore' | Out-Null
+  } else { Beat '  there was no saved settings file, so nothing was put back' }
 }
 Beat 'N8: done; the app left running for the screenshots already taken'
 Beat 'done'
