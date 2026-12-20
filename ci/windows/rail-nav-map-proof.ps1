@@ -824,6 +824,7 @@ foreach ($w in $tops) {
 foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -ne '' })) {
   Beat ('    process window: [' + $pp.MainWindowTitle + '] ' + $pp.ProcessName + ' pid ' + $pp.Id)
 }
+$script:earlyRead = $false
 if ($Mode -ne '') {
   if ($Mode -match '^text') { $DumpText = $true }
   if ($Mode -match '^topbar') { $DumpTopBar = $true }
@@ -835,7 +836,6 @@ if ($Mode -ne '') {
 if ($WindowSize -ne '') { Set-WindowSize $WindowSize }
 $script:latinSample = $LatinSample
 $script:foundOpen = $false
-$script:earlyRead = $false
 $script:mixedSample = $MixedSample
 if ($FindAndOpen -ne '') {
   Beat ('N4b: can [' + $FindAndOpen + '] be reached from the interface at all? Searched on each page this run opens, never on whatever page the language switch left behind.')
