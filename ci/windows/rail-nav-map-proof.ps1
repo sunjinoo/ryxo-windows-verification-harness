@@ -559,6 +559,18 @@ function Script-Check([string]$page) {
   foreach ($t in @($uniqL | Select-Object -First $script:latinSample)) { Beat ('    latin-only: [' + $t.Name + '] at ' + $t.X + ',' + $t.Y) }
   # MIXED STRINGS ARE WHERE AN ENGLISH FRAGMENT HIDES INSIDE AN ARABIC SENTENCE - the shape of a cause that says
   # "Only Windows reports this" in English in the middle of an Arabic line. They are printed, not judged.
+  # VISIBLE TEXT OR ACCESSIBLE NAME? A Latin string with an Arabic string at the same rectangle is a name over an
+  # Arabic label; a Latin string with nothing Arabic at its rectangle is what a person sees. Both are printed as pairs,
+  # deduplicated, because twenty rows of one table are one finding and not twenty.
+  $pairs = [ordered]@{}
+  foreach ($t in $latin) {
+    $near = @($texts | Where-Object { $_.Name.Trim() -ne $t.Name.Trim() -and (Arabic-Chars $_.Name) -ge 1 -and [Math]::Abs($_.X - $t.X) -le 8 -and [Math]::Abs($_.Y - $t.Y) -le 8 })
+    $k = $t.Name.Trim() + '  <<>>  ' + $(if ($near.Count -gt 0) { $near[0].Name.Trim() } else { '(no Arabic at this rectangle)' })
+    if (-not $pairs.Contains($k)) { $pairs[$k] = 1 }
+  }
+  Beat ('    CO-LOCATED [' + $page + ']: ' + $pairs.Count + ' distinct latin/arabic pair(s); a pair with an Arabic string means the Latin is a name, a pair with none means it is visible text')
+  $pi = 0
+  foreach ($k in $pairs.Keys) { $pi++; if ($pi -gt 40) { Beat ('    ... ' + ($pairs.Count - 40) + ' more pair(s) not printed'); break }; Beat ('    pair: ' + $k) }
   $seenM = @{}; $uniqM = @()
   foreach ($t in $mixed) { $k = $t.Name.Trim(); if (-not $seenM.ContainsKey($k)) { $seenM[$k] = 1; $uniqM += $t } }
   Beat ('    mixed strings, ' + $uniqM.Count + ' distinct, printing ' + [Math]::Min($uniqM.Count, $script:mixedSample) + ':')
