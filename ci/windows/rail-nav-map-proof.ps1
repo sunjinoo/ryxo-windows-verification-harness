@@ -169,7 +169,13 @@ function Read-Heading {
   if ($script:headingLabel -ne '') {
     $lbl = $script:headingLabel.Trim()
     $els0 = @(Get-Els)
-    $hit = @($els0 | Where-Object { $_.Name -and $_.Name.Trim() -eq $lbl -and $_.Type -match '(?i)text' } | Sort-Object Y)
+    $wrL = WinRect
+    # THE RAIL ITEM CARRIES THE SAME LABEL AS THE PAGE: without this the lookup found the clicked rail button at
+    # 893,1024 and reported it as the page title. The page title is never inside the rail column.
+    $hit = @($els0 | Where-Object {
+      $_.Name -and $_.Name.Trim() -eq $lbl -and $_.Type -match '(?i)text' -and
+      (-not $wrL -or $_.X -lt ($wrL.R - 300))
+    } | Sort-Object Y)
     if ($hit.Count -gt 0) {
       $t = $hit[0]
       Beat ('  HEADING BY LABEL [' + $lbl + ']: a text node named exactly the clicked label at ' + $t.X + ',' + $t.Y + ' ' + $t.W + 'x' + $t.H + ' - that is the page title')
@@ -691,6 +697,7 @@ $idx = 0
 foreach ($nm in $names) {
   $idx++
   Beat ('  --- item ' + $idx + ' of ' + $names.Count + ': [' + $nm + ']')
+  $script:headingLabel = $nm
   $e = Rail-Reveal $nm
   if (-not $e) { $rows += [pscustomobject]@{ Label = $nm; Heading = '(NOT CLICKED: could not be brought into view)'; Tot = 0; Unn = 0 }; continue }
   $cx = SafeInt ($e.X + $e.W / 2); $cy = SafeInt ($e.Y + $e.H / 2)
@@ -704,7 +711,6 @@ foreach ($nm in $names) {
   Start-Sleep -Seconds 7
   $h = Census-Page $nm
   Shot ('page-' + $idx + '-' + $nm)
-  $script:headingLabel = $nm
   if ($DumpControls) { Dump-Controls $nm }
   if ($FindText -ne '') { Find-Text $nm $FindText }
   if ($FindAndOpen -ne '' -and -not $script:foundOpen) {
