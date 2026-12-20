@@ -143,15 +143,75 @@ function Heading-Candidates {
   foreach ($c in @($cands | Select-Object -First 5)) { Beat ('    candidate [' + $c.Name + '] h=' + $c.H + ' at ' + $c.X + ',' + $c.Y + ' ' + $c.W + 'x' + $c.H) }
 }
 function Read-Heading {
+  # THE PAGE TITLE, NOT THE BIGGEST STRING IN THE BOX. On 126 the Dashboard's biggest text in the heading box was the
+  # health card's value [تحت ضغط] and the reader printed it as the page heading; the page's own title sits in the header
+  # band above the cards (y 80..165, seen at 656,108 41 px tall) with the breadcrumb under it. Both readings are printed
+  # and the header-band one is the heading, so a page with an empty header shows up as exactly that instead of as a card
+  # value being reported as a title.
   $els = @(Get-Els)
-  $cands = @($els | Where-Object {
+  $band = @($els | Where-Object {
+    $_.Type -match '(?i)text' -and $_.Name -and $_.Name.Trim() -ne '' -and
+    $_.X -gt 240 -and $_.Y -ge 80 -and $_.Y -le 165 -and $_.H -ge 18 -and
+    $_.Name -notmatch '(?i)windows server|build 2610|edition 2\.0'
+  } | Sort-Object H -Descending)
+  $any = @($els | Where-Object {
     $_.Type -match '(?i)text' -and $_.Name -and $_.Name.Trim() -ne '' -and
     $_.X -gt 240 -and $_.Y -gt 80 -and $_.Y -lt 260 -and $_.H -ge 18 -and
     $_.Name -notmatch '(?i)windows server|build 2610|edition 2\.0'
-  })
-  if ($cands.Count -eq 0) { return '(no heading found)' }
-  $big = @($cands | Sort-Object H -Descending)
-  return $big[0].Name.Trim()
+  } | Sort-Object H -Descending)
+  if ($band.Count -eq 0) {
+    if ($any.Count -eq 0) { return '(no heading found)' }
+    Beat ('  HEADING TWO READINGS: the header band holds no text; the biggest in the box is [' + $any[0].Name.Trim() + '] at ' + $any[0].X + ',' + $any[0].Y + ' and is NOT a page title')
+    return $any[0].Name.Trim()
+  }
+  $hdr = $band[0].Name.Trim()
+  if ($any.Count -gt 0 -and $any[0].Name.Trim() -ne $hdr) {
+    Beat ('  HEADING TWO READINGS: header band [' + $hdr + '] at ' + $band[0].X + ',' + $band[0].Y + '; biggest in the box [' + $any[0].Name.Trim() + '] at ' + $any[0].X + ',' + $any[0].Y + ' - the header band is the page title')
+  }
+  return $hdr
+}
+function Probe-Outside-Page([string]$page) {
+  # WHAT SITS LEFT OF THE PAGE. On 126 Arabic the Dashboard's health card showed a line clipped at the card's left
+  # border and the dump placed that string at x=-350, outside the window. "0 nodes out of a card" was true and the page
+  # was still wrong, so this asks the narrower question directly: which text nodes start outside the window, what do
+  # they say, what is their parent and is that parent a card.
+  $wr = WinRect
+  if (-not $wr) { Beat '  OUTSIDE: no window rectangle to compare against'; return }
+  try { $all = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) } catch { Beat '  OUTSIDE: the element tree could not be read'; return }
+  $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+  $left = @(); $right = @()
+  foreach ($e in $all) {
+    $nm = ''; $r = $null
+    try { $nm = [string]$e.Current.Name } catch { }
+    if (-not $nm -or $nm.Trim() -eq '') { continue }
+    try { $r = $e.Current.BoundingRectangle } catch { }
+    if (-not $r) { continue }
+    $x = SafeInt $r.X; $w = SafeInt $r.Width
+    if ($w -le 0) { continue }
+    $ct = ''; $ai = ''
+    try { $ct = [string]$e.Current.ControlType.ProgrammaticName } catch { }
+    try { $ai = [string]$e.Current.AutomationId } catch { }
+    $row = [pscustomobject]@{ E = $e; Name = $nm; Type = $ct; AutoId = $ai; X = $x; Y = (SafeInt $r.Y); W = $w; H = (SafeInt $r.Height) }
+    if ($x -lt ($wr.L - 2)) { $left += $row } elseif (($x + $w) -gt ($wr.R + 2)) { $right += $row }
+  }
+  Beat ('  OUTSIDE [' + $page + ']: ' + $left.Count + ' named node(s) start left of the window and ' + $right.Count + ' run past its right edge; window ' + $wr.L + ',' + $wr.T + ' ' + ($wr.R - $wr.L) + 'x' + ($wr.B - $wr.T))
+  foreach ($n in @($left | Select-Object -First 12)) {
+    $pdesc = 'no parent read'
+    try {
+      $p = $walker.GetParent($n.E)
+      if ($p) {
+        $pn = ''; $pt = ''; $pr = $null
+        try { $pn = [string]$p.Current.Name } catch { }
+        try { $pt = [string]$p.Current.ControlType.ProgrammaticName } catch { }
+        try { $pr = $p.Current.BoundingRectangle } catch { }
+        $px = 0; $py = 0; $pw = 0; $ph = 0
+        if ($pr) { $px = SafeInt $pr.X; $py = SafeInt $pr.Y; $pw = SafeInt $pr.Width; $ph = SafeInt $pr.Height }
+        $pdesc = $pt + ' [' + $pn + '] at ' + $px + ',' + $py + ' ' + $pw + 'x' + $ph
+      }
+    } catch { }
+    Beat ('    left-of-window: [' + $n.Name + '] ' + $n.Type + ' autoid [' + $n.AutoId + '] at ' + $n.X + ',' + $n.Y + ' ' + $n.W + 'x' + $n.H + '; parent: ' + $pdesc)
+  }
+  foreach ($n in @($right | Select-Object -First 6)) { Beat ('    past-right-edge: [' + $n.Name + '] at ' + $n.X + ',' + $n.Y + ' ' + $n.W + 'x' + $n.H) }
 }
 function Rail-Items {
   # The rail is a column on the left, below the title bar. Section headers (MAIN/SYSTEM/INFO) and the version chip are
@@ -396,6 +456,7 @@ function Geometry-Check([string]$page) {
     }
   }
   Beat ('  GEOMETRY [' + $page + ']: ' + $seen + ' node(s) walked; ' + $card.Count + ' stick out of a card-sized parent; ' + $pageBig.Count + ' stick out of a page-sized parent (the ordinary off-viewport case)')
+  Probe-Outside-Page $page
   foreach ($r in @($card | Select-Object -First 10)) { Beat ('    OUT OF ITS CARD: ' + $r) }
   return $card.Count
 }
