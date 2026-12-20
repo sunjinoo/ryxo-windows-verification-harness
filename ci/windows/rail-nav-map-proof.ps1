@@ -162,6 +162,21 @@ function Heading-Candidates {
   foreach ($c in @($cands | Select-Object -First 5)) { Beat ('    candidate [' + $c.Name + '] h=' + $c.H + ' at ' + $c.X + ',' + $c.Y + ' ' + $c.W + 'x' + $c.H) }
 }
 function Read-Heading {
+  # THE PAGE'S TITLE IS ITS OWN NAME. Two bands and a brand filter were tried and both kept grabbing a chip from the top
+  # bar ([Ryxo], then [Stealth Black]), because the top bar holds the theme chip, the motion pill and the OS build in the
+  # same rows as the title. So the title is looked up by the label that was clicked: a text node whose name is that label,
+  # topmost first. When there is none, the older readings are printed as fallbacks and named as fallbacks.
+  if ($script:headingLabel -ne '') {
+    $lbl = $script:headingLabel.Trim()
+    $els0 = @(Get-Els)
+    $hit = @($els0 | Where-Object { $_.Name -and $_.Name.Trim() -eq $lbl -and $_.Type -match '(?i)text' } | Sort-Object Y)
+    if ($hit.Count -gt 0) {
+      $t = $hit[0]
+      Beat ('  HEADING BY LABEL [' + $lbl + ']: a text node named exactly the clicked label at ' + $t.X + ',' + $t.Y + ' ' + $t.W + 'x' + $t.H + ' - that is the page title')
+      return $t.Name.Trim()
+    }
+    Beat ('  HEADING BY LABEL [' + $lbl + ']: no text node carries the clicked label; falling back, and the fallback is NOT the page title')
+  }
   # THE PAGE TITLE, NOT THE BIGGEST STRING IN THE BOX. On 126 the Dashboard's biggest text in the heading box was the
   # health card's value [تحت ضغط] and the reader printed it as the page heading; the page's own title sits in the header
   # band above the cards (y 80..165, seen at 656,108 41 px tall) with the breadcrumb under it. Both readings are printed
@@ -677,6 +692,7 @@ foreach ($nm in $names) {
   Start-Sleep -Seconds 7
   $h = Census-Page $nm
   Shot ('page-' + $idx + '-' + $nm)
+  $script:headingLabel = $nm
   if ($DumpControls) { Dump-Controls $nm }
   if ($FindText -ne '') { Find-Text $nm $FindText }
   if ($FindAndOpen -ne '' -and -not $script:foundOpen) {
