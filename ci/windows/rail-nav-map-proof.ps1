@@ -52,7 +52,13 @@ param(
   # EVERY NAMED TEXT NODE ON THE PAGE, AS x,y|name, SORTED. Two editions walked with this and diffed give the strings
   # that differ between editions at the same place on the same page in the same language - which no per-edition census
   # can see, because each edition is internally consistent.
-  [switch]$DumpText
+  [switch]$DumpText,
+  # THE WINDOW SIZE FOR THIS READ: 'WxH' or 'max'. A card that cannot be scrolled to at 1024x720 may be plainly visible at
+  # the size the app opens at, and that difference decides whether a finding is a layout limitation or unreachable content.
+  [string]$WindowSize = '',
+  # ONE INPUT FOR THE READ MODE, because the workflow allows 25 inputs in total and they are all spent: 'text',
+  # 'topbar', 'controls', or 'text@1420x900' to also resize the window before reading.
+  [string]$Mode = ''
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -70,6 +76,8 @@ $win32 = @'
 using System;
 using System.Runtime.InteropServices;
 public static class W32 {
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, IntPtr e);
   public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(90); mouse_event(0x0004, 0, 0, 0, IntPtr.Zero); }
@@ -376,6 +384,25 @@ function Find-Text([string]$page, [string]$pattern) {
       Beat ('    IN THE WINDOW AT CAPTURE: [' + $h.Name + '] at ' + $h.X + ',' + $h.Y + ' is inside the window already')
     }
   }
+}
+function Set-WindowSize([string]$spec) {
+  if ($spec -eq '' -or -not $script:win) { return }
+  $h = [IntPtr]$script:win.Current.NativeWindowHandle
+  if ($spec -eq 'max') {
+    [W32]::ShowWindow($h, 3) | Out-Null
+    Start-Sleep -Seconds 2
+    $r = WinRect
+    Beat ('  WINDOW: maximized to ' + ($r.R - $r.L) + 'x' + ($r.B - $r.T) + ' at ' + $r.L + ',' + $r.T)
+    return
+  }
+  $parts = $spec -split 'x'
+  if ($parts.Count -ne 2) { Beat ('  WINDOW: could not read a size from [' + $spec + ']'); return }
+  $w = [int]$parts[0]; $hh = [int]$parts[1]
+  # SWP_NOMOVE is not used: the window is put at 0,0 so its rectangle and the screen coordinates agree.
+  [W32]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, $w, $hh, 0x0040) | Out-Null
+  Start-Sleep -Seconds 2
+  $r = WinRect
+  Beat ('  WINDOW: asked for ' + $w + 'x' + $hh + ', the window rectangle now reads ' + ($r.R - $r.L) + 'x' + ($r.B - $r.T) + ' at ' + $r.L + ',' + $r.T)
 }
 function Dump-Text([string]$page) {
   $els = @(Get-Els)
@@ -779,6 +806,14 @@ foreach ($w in $tops) {
 foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -ne '' })) {
   Beat ('    process window: [' + $pp.MainWindowTitle + '] ' + $pp.ProcessName + ' pid ' + $pp.Id)
 }
+if ($Mode -ne '') {
+  if ($Mode -match '^text') { $DumpText = $true }
+  if ($Mode -match '^topbar') { $DumpTopBar = $true }
+  if ($Mode -match '^controls') { $DumpControls = $true }
+  if ($Mode -match '@([0-9]+x[0-9]+|max)') { $WindowSize = $matches[1] }
+  Beat ('  MODE: [' + $Mode + '] -> texts ' + $DumpText + ', topbar ' + $DumpTopBar + ', controls ' + $DumpControls + ', window size [' + $WindowSize + ']')
+}
+if ($WindowSize -ne '') { Set-WindowSize $WindowSize }
 $script:latinSample = $LatinSample
 $script:foundOpen = $false
 $script:mixedSample = $MixedSample
