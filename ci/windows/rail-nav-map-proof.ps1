@@ -390,6 +390,9 @@ function Script-Check([string]$page) {
   $arabic = @($texts | Where-Object { (Arabic-Chars $_.Name) -ge 1 })
   Beat ('  SCRIPT [' + $page + ']: ' + $texts.Count + ' text node(s); ' + $arabic.Count + ' carry Arabic; ' + $latin.Count + ' are Latin-only with two or more letters; ' + $mixed.Count + ' mix the two')
   foreach ($t in @($latin | Select-Object -First 8)) { Beat ('    latin-only: [' + $t.Name + '] at ' + $t.X + ',' + $t.Y) }
+  # MIXED STRINGS ARE WHERE AN ENGLISH FRAGMENT HIDES INSIDE AN ARABIC SENTENCE - the shape of a cause that says
+  # "Only Windows reports this" in English in the middle of an Arabic line. They are printed, not judged.
+  foreach ($t in @($mixed | Select-Object -First 10)) { Beat ('    mixed: [' + $t.Name + '] at ' + $t.X + ',' + $t.Y) }
   return $latin.Count
 }
 
