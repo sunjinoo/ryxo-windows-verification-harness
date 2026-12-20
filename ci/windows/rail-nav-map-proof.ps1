@@ -313,6 +313,31 @@ function Find-Text([string]$page, [string]$pattern) {
   foreach ($h in @($hits | Select-Object -First 20)) {
     Beat ('    found: [' + $h.Name + '] ' + $h.Type + ' at ' + $h.X + ',' + $h.Y + ' ' + $h.W + 'x' + $h.H)
   }
+  # A STRING BELOW THE WINDOW IS NOT VISIBLE UNTIL SOMETHING SCROLLS IT THERE. The page is wheeled with the app's own
+  # scroll until the first match sits inside the window, then the capture is taken, so visible-versus-offscreen is
+  # decided by a picture of the string and not by its coordinate.
+  $wr = WinRect
+  if ($hits.Count -gt 0 -and $wr) {
+    $h = $hits[0]
+    if ($h.Y -gt ($wr.B - 20) -or $h.Y -lt ($wr.T + 40)) {
+      $cx = SafeInt (($wr.L + $wr.R) / 2); $cy = SafeInt (($wr.T + $wr.B) / 2)
+      $notch = 0
+      for ($i = 1; $i -le 14; $i++) {
+        $dir = -1
+        if ($h.Y -lt ($wr.T + 40)) { $dir = 1 }
+        [W32]::Wheel($cx, $cy, $dir)
+        Start-Sleep -Milliseconds 700
+        $notch = $i
+        $again = @(Get-Els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' -and $_.Name -match $pattern })
+        if ($again.Count -gt 0) { $h = $again[0] }
+        if ($h.Y -ge ($wr.T + 40) -and $h.Y -le ($wr.B - 20)) { break }
+      }
+      Beat ('    SCROLLED [' + $h.Name + ']: now at ' + $h.X + ',' + $h.Y + ' after ' + $notch + ' notch(es); window bottom ' + $wr.B)
+      Shot ('find-' + $page)
+    } else {
+      Beat ('    IN THE WINDOW AT CAPTURE: [' + $h.Name + '] at ' + $h.X + ',' + $h.Y + ' is inside the window already')
+    }
+  }
 }
 function Dump-Controls([string]$page) {
   $els = @(Get-Els)
@@ -576,7 +601,7 @@ function Script-Check([string]$page) {
   }
   Beat ('    CO-LOCATED [' + $page + ']: ' + $pairs.Count + ' distinct latin/arabic pair(s); a pair with an Arabic string means the Latin is a name, a pair with none means it is visible text')
   $pi = 0
-  foreach ($k in $pairs.Keys) { $pi++; if ($pi -gt 40) { Beat ('    ... ' + ($pairs.Count - 40) + ' more pair(s) not printed'); break }; Beat ('    pair: ' + $k) }
+  foreach ($k in $pairs.Keys) { $pi++; if ($pi -gt 200) { Beat ('    ... ' + ($pairs.Count - 200) + ' more pair(s) not printed'); break }; Beat ('    pair: ' + $k) }
   $seenM = @{}; $uniqM = @()
   foreach ($t in $mixed) { $k = $t.Name.Trim(); if (-not $seenM.ContainsKey($k)) { $seenM[$k] = 1; $uniqM += $t } }
   Beat ('    mixed strings, ' + $uniqM.Count + ' distinct, printing ' + [Math]::Min($uniqM.Count, $script:mixedSample) + ':')
