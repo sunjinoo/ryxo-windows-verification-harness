@@ -69,6 +69,9 @@ public static class W32 {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, IntPtr e);
   public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(90); mouse_event(0x0004, 0, 0, 0, IntPtr.Zero); }
+  public static void MoveTo(int x, int y) { SetCursorPos(x, y); }
+  public static void LeftDown(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(90); }
+  public static void LeftUp(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(0x0004, 0, 0, 0, IntPtr.Zero); }
   public static void Wheel(int x, int y, int notches) {
     SetCursorPos(x, y);
     System.Threading.Thread.Sleep(120);
@@ -336,7 +339,34 @@ function Find-Text([string]$page, [string]$pattern) {
         if ($again.Count -gt 0) { $h = $again[0] }
         if ($h.Y -ge ($wr.T + 40) -and $h.Y -le ($wr.B - 20)) { break }
       }
-      Beat ('    SCROLLED [' + $h.Name + ']: now at ' + $h.X + ',' + $h.Y + ' after ' + $notch + ' notch(es); window bottom ' + $wr.B)
+      Beat ('    SCROLLED [' + $h.Name + ']: now at ' + $h.X + ',' + $h.Y + ' after ' + $notch + ' notch(es) at the window centre; window bottom ' + $wr.B)
+      # IF THE CENTRE WHEEL DOES NOT MOVE IT, DO IT THE WAY A PERSON WOULD: wheel over the card itself, then drag the
+      # page's own scrollbar to the bottom. A card nobody can bring into view is a finding; a card the harness aimed
+      # away from is not.
+      if ($h.Y -gt ($wr.B - 20)) {
+        $cxCard = SafeInt ([Math]::Max($wr.L + 40, [Math]::Min($h.X + 40, $wr.R - 320)))
+        for ($i = 1; $i -le 10; $i++) {
+          [W32]::Wheel($cxCard, ($wr.B - 80), -1)
+          Start-Sleep -Milliseconds 600
+          $again = @(Get-Els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' -and $_.Name -match $pattern })
+          if ($again.Count -gt 0) { $h = $again[0] }
+          if ($h.Y -ge ($wr.T + 40) -and $h.Y -le ($wr.B - 20)) { break }
+        }
+        Beat ('    WHEEL OVER THE CARD: [' + $h.Name + '] now at ' + $h.X + ',' + $h.Y)
+      }
+      if ($h.Y -gt ($wr.B - 20)) {
+        $sx = $wr.R - 10
+        [W32]::MoveTo($sx, ($wr.T + 120))
+        [W32]::LeftDown($sx, ($wr.T + 120))
+        Start-Sleep -Milliseconds 200
+        [W32]::MoveTo($sx, ($wr.B - 40))
+        [W32]::LeftUp($sx, ($wr.B - 40))
+        Start-Sleep -Milliseconds 800
+        $again = @(Get-Els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' -and $_.Name -match $pattern })
+        if ($again.Count -gt 0) { $h = $again[0] }
+        Beat ('    SCROLLBAR DRAGGED TO THE BOTTOM: [' + $h.Name + '] now at ' + $h.X + ',' + $h.Y)
+      }
+      if ($h.Y -ge ($wr.T + 40) -and $h.Y -le ($wr.B - 20)) { Beat ('    REACHED: the string can be brought on screen') } else { Beat ('    STILL OFFSCREEN AFTER CARD WHEEL AND SCROLLBAR DRAG: not reachable by either route from here') }
       Shot ('find-' + $page)
     } else {
       Beat ('    IN THE WINDOW AT CAPTURE: [' + $h.Name + '] at ' + $h.X + ',' + $h.Y + ' is inside the window already')
