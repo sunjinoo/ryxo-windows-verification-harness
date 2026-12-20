@@ -25,7 +25,16 @@ param(
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
   [int]$MaxNotches = 14,
   [string]$Lang = '',
-  [string]$OnlyPage = ''
+  [string]$OnlyPage = '',
+  # A COMMA LIST OF PAGES: one run can read a handful of named pages instead of a whole census, which is what a targeted
+  # pass on a build that changed one layout needs.
+  [string]$Pages = '',
+  # HOW MANY LATIN-ONLY STRINGS ARE PRINTED PER PAGE. Four strings on a page with 704 Latin nodes says nothing about the
+  # other 700, so a targeted pass raises this and reads a sample wide enough to judge.
+  [int]$LatinSample = 8,
+  # A PATTERN TO SEARCH THE WHOLE INTERFACE FOR, and to click when exactly one match is on screen. For a page that has an
+  # id but no rail item: is it reachable from the interface at all.
+  [string]$FindAndOpen = ''
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -262,6 +271,36 @@ function Log-Delta([int]$prev, [string]$tag) {
   foreach ($l in $lines) { Beat ('    app: ' + $l.Trim()) }
   return $len
 }
+function Find-Open([string]$where, [string]$pattern, [bool]$mayClick) {
+  # IS THERE A WAY IN? A page can carry an id in --list-pages and no rail item at all. That is either a page reached from
+  # somewhere else on purpose, or a page nobody can open. This prints every named element that matches the pattern on the
+  # page in front of it, and clicks the first one that is clickable and fully inside the window, then reads the heading it
+  # landed on. It never clicks a match that is offscreen or half outside the window.
+  Lang-Now | Out-Null
+  $els = @(Get-Els)
+  $hits = @($els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' -and $_.Name -match $pattern })
+  Beat ('  SEARCH [' + $pattern + '] on [' + $where + ']: ' + $hits.Count + ' named element(s) match')
+  foreach ($h in @($hits | Select-Object -First 15)) {
+    Beat ('    match: [' + $h.Name + '] ' + $h.Type + ' at ' + $h.X + ',' + $h.Y + ' ' + $h.W + 'x' + $h.H + ' offscreen flag ' + $h.Off)
+  }
+  $wr = WinRect
+  $ok = @($hits | Where-Object {
+    $_.Type -match '(?i)button|hyperlink|menuitem|listitem|tabitem' -and $wr -and -not $_.Off -and
+    $_.X -ge $wr.L -and ($_.X + $_.W) -le $wr.R -and $_.Y -ge $wr.T -and ($_.Y + $_.H) -le $wr.B
+  })
+  Beat ('  SEARCH [' + $pattern + '] on [' + $where + ']: ' + $ok.Count + ' of them are clickable and fully inside the window')
+  if (-not $mayClick -or $ok.Count -eq 0) { return $false }
+  $c = $ok[0]
+  $cx = SafeInt ($c.X + $c.W / 2); $cy = SafeInt ($c.Y + $c.H / 2)
+  Beat ('  SEARCH: clicking [' + $c.Name + '] at ' + $cx + ',' + $cy + ' from [' + $where + ']')
+  [W32]::Click($cx, $cy)
+  Start-Sleep -Seconds 7
+  Lang-Now | Out-Null
+  $h2 = Read-Heading
+  Beat ('  SEARCH: after that click the heading reads [' + $h2 + ']')
+  Shot 'findandopen'
+  return $true
+}
 function Rail-Reveal([string]$label) {
   # Bring the item into the rail's viewport with the app's own wheel, proving each notch with the log, and return the
   # element read fresh at the moment it is clickable - or $null, with the reason printed, if it never becomes so.
@@ -470,7 +509,11 @@ function Script-Check([string]$page) {
   $mixed = @($texts | Where-Object { (Latin-Chars $_.Name) -ge 1 -and (Arabic-Chars $_.Name) -ge 1 })
   $arabic = @($texts | Where-Object { (Arabic-Chars $_.Name) -ge 1 })
   Beat ('  SCRIPT [' + $page + ']: ' + $texts.Count + ' text node(s); ' + $arabic.Count + ' carry Arabic; ' + $latin.Count + ' are Latin-only with two or more letters; ' + $mixed.Count + ' mix the two')
-  foreach ($t in @($latin | Select-Object -First 8)) { Beat ('    latin-only: [' + $t.Name + '] at ' + $t.X + ',' + $t.Y) }
+  $seenL = @{}
+  $uniqL = @()
+  foreach ($t in $latin) { $k = $t.Name.Trim(); if (-not $seenL.ContainsKey($k)) { $seenL[$k] = 1; $uniqL += $t } }
+  Beat ('    latin-only strings, ' + $uniqL.Count + ' distinct, printing ' + [Math]::Min($uniqL.Count, $script:latinSample) + ':')
+  foreach ($t in @($uniqL | Select-Object -First $script:latinSample)) { Beat ('    latin-only: [' + $t.Name + '] at ' + $t.X + ',' + $t.Y) }
   # MIXED STRINGS ARE WHERE AN ENGLISH FRAGMENT HIDES INSIDE AN ARABIC SENTENCE - the shape of a cause that says
   # "Only Windows reports this" in English in the middle of an Arabic line. They are printed, not judged.
   foreach ($t in @($mixed | Select-Object -First 10)) { Beat ('    mixed: [' + $t.Name + '] at ' + $t.X + ',' + $t.Y) }
@@ -565,8 +608,19 @@ foreach ($w in $tops) {
 foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -ne '' })) {
   Beat ('    process window: [' + $pp.MainWindowTitle + '] ' + $pp.ProcessName + ' pid ' + $pp.Id)
 }
+$script:latinSample = $LatinSample
+if ($FindAndOpen -ne '') {
+  Beat ('N4b: can [' + $FindAndOpen + '] be reached from the interface at all?')
+  Find-Open 'the page in front of the harness' $FindAndOpen $true | Out-Null
+}
 Beat 'N5: the walk - every rail item, each click preceded by proof that the point is in the rail viewport'
 $names = @($items | ForEach-Object { $_.Name.Trim() })
+if ($Pages -ne '') {
+  $want = @($Pages -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+  Beat ('  A NAMED SET OF PAGES IS WALKED: ' + $want.Count + ' page(s) [' + ($want -join ' | ') + '], out of the ' + $names.Count + ' item(s) the rail exposes')
+  foreach ($w in $want) { if (-not ($names -contains $w)) { Beat ('  NOT IN THIS RAIL: [' + $w + '] - the rail does not expose it on this edition, so it will not be walked') } }
+  $names = @($want | Where-Object { $names -contains $_ })
+}
 if ($OnlyPage -ne '') {
   # ONE PAGE ONLY: the rest of the map is not walked, and the rail list is still printed so the single page can be seen
   # against the rail it was chosen from.
@@ -591,6 +645,7 @@ foreach ($nm in $names) {
   Start-Sleep -Seconds 7
   $h = Census-Page $nm
   Shot ('page-' + $idx + '-' + $nm)
+  if ($FindAndOpen -ne '') { Find-Open $nm $FindAndOpen $false | Out-Null }
   if ($Lang -ne '') {
     $arH = Arabic-Chars $h
     Beat ('  HEADING SCRIPT [' + $nm + ']: the heading carries ' + $arH + ' Arabic letter(s) and ' + (Latin-Chars $h) + ' Latin letter(s), so it is ' + $(if ($arH -gt 0) { 'ARABIC' } else { 'NOT ARABIC' }) + ' - the string itself: [' + $h + ']')

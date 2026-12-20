@@ -61,6 +61,16 @@ on:
         required: false
         type: string
         default: 'dashboard,themes,desktop,settings'
+      probe_pages:
+        description: 'comma list of rail labels for the pageprobe job, opened by name and read one at a time'
+        required: false
+        type: string
+        default: ''
+      probe_find:
+        description: 'pageprobe: regex searched across every named control on each page, clicked once when reachable'
+        required: false
+        type: string
+        default: ''
       trust_package:
         description: 'for the trust job: owner/repo|run id|artifact name - the branch build whose package is tested, never a release'
         required: false
@@ -124,7 +134,7 @@ on:
         description: 'layer, marked, arabic, rtl, or parse'
         required: true
         type: choice
-        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, deskcapture, desktheme, desktheme43, desktheme44, desktheme46, deskcap, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, rtl, langswitch, studiocolors, langrender, langnotice, a11ycensus, railnavmap, arabicpages, arabiconepage, langcycle, arcontrast, rightedge, rightedge2, menuconsole, frame, setupmatrix, record, maxrecord, themekeys, signintray, replace, published, publishedlinux, publishedreplace, doclines, publishedai, modelload, linkjoin, aifeatures, layouts, airv, aistart, forge, forge2, swap, recut, feat, feat2, streaks, streaks2, wallapply, wallapply2, studios, b104, b104b, studios2, applystate, invoke, kbd, studios3, modes, vssave, vssave2, fallback, fallback2, aiwizard, aifix, aifix2, alink, alinkfolder, alinkbridge, alinkwrite, alinkguard, alinktoken, alinktemp, achat, achatattr, achatnew, apersona, acandidate, acandidate-stop, afinal, afinal-send, afinalpara, abusy, agibberish, afirstsession, alinkfinal, ainsttrans, trust, parse]
+        options: [layer, plain, marked, arabic, wallpaper, installer, offline, offline-clean, offline-quiet, taskbar, settings, skins, skinimage, themeprobe, themeprobe2, themedetail, themedetailtwo, themecapture, themeid, deskcapture, desktheme, desktheme43, desktheme44, desktheme46, deskcap, clickpath, pagecapture, tray, window, windowearly, reboot, probe, trayfail, rebootguest, guestinstall, guestvm, railscroll, tempcheck, railsweep, rtl, langswitch, studiocolors, langrender, langnotice, a11ycensus, railnavmap, arabicpages, arabiconepage, pageprobe, langcycle, arcontrast, rightedge, rightedge2, menuconsole, frame, setupmatrix, record, maxrecord, themekeys, signintray, replace, published, publishedlinux, publishedreplace, doclines, publishedai, modelload, linkjoin, aifeatures, layouts, airv, aistart, forge, forge2, swap, recut, feat, feat2, streaks, streaks2, wallapply, wallapply2, studios, b104, b104b, studios2, applystate, invoke, kbd, studios3, modes, vssave, vssave2, fallback, fallback2, aiwizard, aifix, aifix2, alink, alinkfolder, alinkbridge, alinkwrite, alinkguard, alinktoken, alinktemp, achat, achatattr, achatnew, apersona, acandidate, acandidate-stop, afinal, afinal-send, afinalpara, abusy, agibberish, afirstsession, alinkfinal, ainsttrans, trust, parse]
         default: layer
 
 permissions:
@@ -1770,6 +1780,14 @@ jobs:
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/rail-nav-map-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Lang 'Arabic' -OnlyPage '${{ inputs.page }}'
+
+      - name: 'A named set of pages, and a pattern searched across the interface for a page that has no rail item'
+        if: ${{ inputs.job == 'pageprobe' }}
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pkg'
+          ./ci/windows/rail-nav-map-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Lang 'Arabic' -Pages '${{ inputs.probe_pages }}' -LatinSample 12 -FindAndOpen '${{ inputs.probe_find }}'
 
       - name: 'The right-edge strip decided: move the window 200 px left, crop 140 px, and read every window the app owns'
         if: ${{ inputs.job == 'rightedge2' }}
