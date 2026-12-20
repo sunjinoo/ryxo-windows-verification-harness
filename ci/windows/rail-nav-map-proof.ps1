@@ -44,7 +44,11 @@ param(
   # A TEXT PATTERN TO PRINT, WHATEVER SCRIPT IT IS IN. The latin-only and mixed dumps cannot show a date written in
   # Arabic letters and Arabic-Indic digits, because that string is Arabic-only and never printed - so a date is read by
   # asking for it by pattern instead of hoping it lands in a sample.
-  [string]$FindText = ''
+  [string]$FindText = '',
+  # EVERY NODE IN THE TOP BAR, WITH ITS CLASS, ROLE, NAME, HELP TEXT AND ITS PARENT. A rectangle and a string are not
+  # enough to say whether a control speaks English over an Arabic label: the node has to be named, and its parent too,
+  # because a container can speak for its child.
+  [switch]$DumpTopBar
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -337,6 +341,37 @@ function Find-Text([string]$page, [string]$pattern) {
     } else {
       Beat ('    IN THE WINDOW AT CAPTURE: [' + $h.Name + '] at ' + $h.X + ',' + $h.Y + ' is inside the window already')
     }
+  }
+}
+function Dump-TopBar([string]$page) {
+  try { $all = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) } catch { Beat '  TOPBAR: the tree could not be read'; return }
+  $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+  Beat ('  TOPBAR [' + $page + ']: every element whose top is above y=90, with class, role, name, help text and parent')
+  foreach ($e in $all) {
+    $r = $null; try { $r = $e.Current.BoundingRectangle } catch { }
+    if (-not $r) { continue }
+    $y = SafeInt $r.Y
+    if ($y -lt 0 -or $y -gt 90) { continue }
+    $nm=''; $ct=''; $cl=''; $ai=''; $hp=''; $off=$false
+    try { $nm = [string]$e.Current.Name } catch { }
+    try { $ct = [string]$e.Current.ControlType.ProgrammaticName } catch { }
+    try { $cl = [string]$e.Current.ClassName } catch { }
+    try { $ai = [string]$e.Current.AutomationId } catch { }
+    try { $hp = [string]$e.Current.HelpText } catch { }
+    try { $off = [bool]$e.Current.IsOffscreen } catch { }
+    $pd = 'no parent'
+    try {
+      $p = $walker.GetParent($e)
+      if ($p) {
+        $pn=''; $pt=''; $pc=''
+        try { $pn = [string]$p.Current.Name } catch { }
+        try { $pt = [string]$p.Current.ControlType.ProgrammaticName } catch { }
+        try { $pc = [string]$p.Current.ClassName } catch { }
+        $pd = $pt + ' class [' + $pc + '] name [' + $pn + ']'
+      }
+    } catch { }
+    Beat ('    top: name [' + $nm + '] role ' + $ct + ' class [' + $cl + '] autoid [' + $ai + '] help [' + $hp + '] at ' + (SafeInt $r.X) + ',' + $y + ' ' + (SafeInt $r.Width) + 'x' + (SafeInt $r.Height) + ' offscreen ' + $off)
+    Beat ('         parent: ' + $pd)
   }
 }
 function Dump-Controls([string]$page) {
@@ -737,6 +772,7 @@ foreach ($nm in $names) {
   $h = Census-Page $nm
   Shot ('page-' + $idx + '-' + $nm)
   if ($DumpControls) { Dump-Controls $nm }
+  if ($DumpTopBar) { Dump-TopBar $nm }
   if ($FindText -ne '') { Find-Text $nm $FindText }
   if ($FindAndOpen -ne '' -and -not $script:foundOpen) {
     if (Find-Open $nm $FindAndOpen $true) { $script:foundOpen = $true }
