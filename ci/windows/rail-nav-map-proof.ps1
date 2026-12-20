@@ -40,7 +40,11 @@ param(
   [string]$FindAndOpen = '',
   # EVERY CLICKABLE CONTROL ON THE PAGE, BY NAME. For a page that has an id and no rail item, the question is what
   # navigation the pages in front of it actually offer, so the names are listed rather than guessed at with a pattern.
-  [switch]$DumpControls
+  [switch]$DumpControls,
+  # A TEXT PATTERN TO PRINT, WHATEVER SCRIPT IT IS IN. The latin-only and mixed dumps cannot show a date written in
+  # Arabic letters and Arabic-Indic digits, because that string is Arabic-only and never printed - so a date is read by
+  # asking for it by pattern instead of hoping it lands in a sample.
+  [string]$FindText = ''
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -276,6 +280,14 @@ function Log-Delta([int]$prev, [string]$tag) {
   Beat ('  ' + $tag + ': the app appended ' + $lines.Count + ' line(s):')
   foreach ($l in $lines) { Beat ('    app: ' + $l.Trim()) }
   return $len
+}
+function Find-Text([string]$page, [string]$pattern) {
+  $els = @(Get-Els)
+  $hits = @($els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' -and $_.Name -match $pattern })
+  Beat ('  FIND-TEXT [' + $pattern + '] on [' + $page + ']: ' + $hits.Count + ' text node(s) match')
+  foreach ($h in @($hits | Select-Object -First 20)) {
+    Beat ('    found: [' + $h.Name + '] ' + $h.Type + ' at ' + $h.X + ',' + $h.Y + ' ' + $h.W + 'x' + $h.H)
+  }
 }
 function Dump-Controls([string]$page) {
   $els = @(Get-Els)
@@ -662,6 +674,7 @@ foreach ($nm in $names) {
   $h = Census-Page $nm
   Shot ('page-' + $idx + '-' + $nm)
   if ($DumpControls) { Dump-Controls $nm }
+  if ($FindText -ne '') { Find-Text $nm $FindText }
   if ($FindAndOpen -ne '' -and -not $script:foundOpen) {
     if (Find-Open $nm $FindAndOpen $true) { $script:foundOpen = $true }
   }
