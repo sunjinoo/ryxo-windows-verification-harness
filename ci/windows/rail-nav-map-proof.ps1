@@ -287,8 +287,17 @@ function Switch-Language([string]$want) {
   # The language is changed the way a person changes it: Settings by name, then the language dropdown. The Settings page
   # is opened by its English label before the switch, so the walk afterwards is the only thing in Arabic.
   Beat ('  LANGUAGE: opening Settings by name, then picking [' + $want + '] from the dropdown')
-  $e = Rail-Reveal 'Settings'
-  if (-not $e) { Beat '  LANGUAGE: Settings could not be brought into view; the language was not changed'; return $false }
+  # THE RAIL MAY NOT BE POPULATED YET when the switch runs a few seconds after the window appears: on 126 the first
+  # attempt read an empty rail and reported "Settings could not be brought into view", which then walked every page in
+  # English while the job was asked for Arabic. Three tries, three seconds apart, and the count is printed each time.
+  $e = $null
+  for ($try = 1; $try -le 3; $try++) {
+    $e = Rail-Reveal 'Settings'
+    if ($e) { break }
+    Beat ('  LANGUAGE: attempt ' + $try + ' did not reach Settings; the rail reads ' + (@(Rail-Items).Count) + ' item(s); waiting 3 s')
+    Start-Sleep -Seconds 3
+  }
+  if (-not $e) { Beat '  LANGUAGE: Settings could not be brought into view in three attempts; the language was not changed'; return $false }
   $cx = SafeInt ($e.X + $e.W / 2); $cy = SafeInt ($e.Y + $e.H / 2)
   if (-not (In-View $cx $cy)) { Beat '  LANGUAGE: the Settings point is not in the rail viewport; nothing clicked'; return $false }
   [W32]::Click($cx, $cy)
