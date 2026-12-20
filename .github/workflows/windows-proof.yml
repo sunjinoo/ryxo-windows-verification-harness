@@ -1817,7 +1817,7 @@ jobs:
       - name: 'A named set of pages, and a pattern searched across the interface for a page that has no rail item'
         if: ${{ inputs.job == 'pageprobe' }}
         shell: pwsh
-        timeout-minutes: 30
+        timeout-minutes: 50
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/rail-nav-map-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Lang 'Arabic' -Pages '${{ inputs.pages }}' -LatinSample 12 -MixedSample 40 -FindAndOpen '${{ inputs.page }}' -FindText '${{ inputs.watch }}' -Mode '${{ inputs.screen }}'

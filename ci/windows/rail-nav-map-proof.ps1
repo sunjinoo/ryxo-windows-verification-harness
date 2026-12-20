@@ -450,12 +450,18 @@ function Early-Read([string]$page, [string]$pattern) {
     if ($hits.Count -gt 0) {
       $h = $hits[0]
       Beat ('  SCROLL-TO [' + $h.Name + ']: starts at ' + $h.X + ',' + $h.Y + ', window bottom ' + $wr.B)
+      # STOP WHEN IT STOPS MOVING: each notch costs a tree read, and a page that has reached its end will not move
+      # again. Three notches with no movement ends the loop, so the read does not spend the job's whole timeout.
+      $stall = 0; $lastY = -99999
       for ($i = 1; $i -le 40; $i++) {
         [W32]::Wheel((SafeInt (($wr.L + $wr.R) / 2)), ($wr.B - 80), -3)
-        Start-Sleep -Milliseconds 500
+        Start-Sleep -Milliseconds 400
         $again = @(Get-Els | Where-Object { $_.Name -and $_.Name -match $pattern })
         if ($again.Count -gt 0) { $h = $again[0] }
         if ($h.Y -le ($wr.B - 20)) { break }
+        if ($h.Y -eq $lastY) { $stall++ } else { $stall = 0 }
+        $lastY = $h.Y
+        if ($stall -ge 3) { Beat ('    the page stopped moving at y=' + $h.Y + ' after ' + $i + ' notch(es)'); break }
       }
       Beat ('  SCROLL-TO: after ' + $i + ' notch(es) at the content centre it sits at ' + $h.X + ',' + $h.Y)
       if ($h.Y -gt ($wr.B - 20)) {
