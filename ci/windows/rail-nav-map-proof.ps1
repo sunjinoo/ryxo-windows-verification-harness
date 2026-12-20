@@ -421,6 +421,36 @@ function Early-Read([string]$page, [string]$pattern) {
     }
     if ($when -eq 'immediately after opening') { Start-Sleep -Seconds 10 }
   }
+  # REACHABLE AT THE END OF THE SCROLL: after the page has filled, try to bring the target on screen the way a person
+  # would and say where it ends up. This is the read that failed on 130 and that the fix has to make pass.
+  if ($pattern -ne '') {
+    $wr = WinRect
+    $hits = @(Get-Els | Where-Object { $_.Name -and $_.Name -match $pattern })
+    if ($hits.Count -gt 0) {
+      $h = $hits[0]
+      Beat ('  SCROLL-TO [' + $h.Name + ']: starts at ' + $h.X + ',' + $h.Y + ', window bottom ' + $wr.B)
+      for ($i = 1; $i -le 12; $i++) {
+        [W32]::Wheel((SafeInt (($wr.L + $wr.R) / 2)), ($wr.B - 80), -1)
+        Start-Sleep -Milliseconds 500
+        $again = @(Get-Els | Where-Object { $_.Name -and $_.Name -match $pattern })
+        if ($again.Count -gt 0) { $h = $again[0] }
+        if ($h.Y -le ($wr.B - 20)) { break }
+      }
+      Beat ('  SCROLL-TO: after ' + $i + ' notch(es) at the content centre it sits at ' + $h.X + ',' + $h.Y)
+      if ($h.Y -gt ($wr.B - 20)) {
+        $sx = $wr.R - 10
+        [W32]::MoveTo($sx, ($wr.T + 120)); [W32]::LeftDown($sx, ($wr.T + 120))
+        Start-Sleep -Milliseconds 200
+        [W32]::MoveTo($sx, ($wr.B - 40)); [W32]::LeftUp($sx, ($wr.B - 40))
+        Start-Sleep -Milliseconds 800
+        $again = @(Get-Els | Where-Object { $_.Name -and $_.Name -match $pattern })
+        if ($again.Count -gt 0) { $h = $again[0] }
+        Beat ('  SCROLL-TO: after dragging the scrollbar to the end it sits at ' + $h.X + ',' + $h.Y)
+      }
+      if ($h.Y -le ($wr.B - 20)) { Beat '  SCROLL-TO: REACHED - the string comes on screen' } else { Beat '  SCROLL-TO: NOT REACHED - the string stays below the window' }
+      Shot ('early-' + $page)
+    }
+  }
 }
 function Dump-Text([string]$page) {
   $els = @(Get-Els)
