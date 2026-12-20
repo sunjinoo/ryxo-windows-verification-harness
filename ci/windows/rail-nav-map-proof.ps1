@@ -404,6 +404,24 @@ function Set-WindowSize([string]$spec) {
   $r = WinRect
   Beat ('  WINDOW: asked for ' + $w + 'x' + $hh + ', the window rectangle now reads ' + ($r.R - $r.L) + 'x' + ($r.B - $r.T) + ' at ' + $r.L + ',' + $r.T)
 }
+function Early-Read([string]$page, [string]$pattern) {
+  # FIRST PAINT: what the page holds the moment it opens, then again ten seconds later. A card that is unreachable before
+  # the content arrives and reachable after is a first-paint fault; a card that is unreachable both times is not.
+  foreach ($when in @('immediately after opening', 'ten seconds later')) {
+    $els = @(Get-Els)
+    $txt = @($els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' -and $_.W -gt 0 -and $_.H -gt 0 })
+    $bottom = 0
+    foreach ($t in $txt) { $b = $t.Y + $t.H; if ($b -gt $bottom) { $bottom = $b } }
+    $wr = WinRect
+    Beat ('  EARLY [' + $page + '] ' + $when + ': ' + $els.Count + ' element(s), ' + $txt.Count + ' named text node(s), the lowest content edge is y=' + $bottom + ', window bottom ' + $wr.B)
+    if ($pattern -ne '') {
+      $hits = @($txt | Where-Object { $_.Name -match $pattern })
+      foreach ($h in @($hits | Select-Object -First 4)) { Beat ('    early hit: [' + $h.Name + '] at ' + $h.X + ',' + $h.Y) }
+      if ($hits.Count -eq 0) { Beat ('    early hit: nothing matching [' + $pattern + '] yet') }
+    }
+    if ($when -eq 'immediately after opening') { Start-Sleep -Seconds 10 }
+  }
+}
 function Dump-Text([string]$page) {
   $els = @(Get-Els)
   $txt = @($els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' -and $_.W -gt 0 -and $_.H -gt 0 } | Sort-Object Y, X)
@@ -810,12 +828,14 @@ if ($Mode -ne '') {
   if ($Mode -match '^text') { $DumpText = $true }
   if ($Mode -match '^topbar') { $DumpTopBar = $true }
   if ($Mode -match '^controls') { $DumpControls = $true }
+  if ($Mode -match '^early') { $script:earlyRead = $true }
   if ($Mode -match '@([0-9]+x[0-9]+|max)') { $WindowSize = $matches[1] }
   Beat ('  MODE: [' + $Mode + '] -> texts ' + $DumpText + ', topbar ' + $DumpTopBar + ', controls ' + $DumpControls + ', window size [' + $WindowSize + ']')
 }
 if ($WindowSize -ne '') { Set-WindowSize $WindowSize }
 $script:latinSample = $LatinSample
 $script:foundOpen = $false
+$script:earlyRead = $false
 $script:mixedSample = $MixedSample
 if ($FindAndOpen -ne '') {
   Beat ('N4b: can [' + $FindAndOpen + '] be reached from the interface at all? Searched on each page this run opens, never on whatever page the language switch left behind.')
@@ -851,6 +871,7 @@ foreach ($nm in $names) {
   [W32]::Click($cx, $cy)
   Beat ('  clicked [' + $nm + '] at ' + $cx + ',' + $cy + ' at ' + (Get-Date -Format 'HH:mm:ss.fff'))
   Start-Sleep -Seconds 7
+  if ($script:earlyRead) { Early-Read $nm $FindText }
   $h = Census-Page $nm
   Shot ('page-' + $idx + '-' + $nm)
   if ($DumpControls) { Dump-Controls $nm }
