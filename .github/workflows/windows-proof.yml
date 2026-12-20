@@ -1778,7 +1778,7 @@ jobs:
         timeout-minutes: 30
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/rail-nav-map-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Lang 'Arabic' -Pages '${{ inputs.pages }}' -LatinSample 12 -FindAndOpen '${{ inputs.page }}'
+          ./ci/windows/rail-nav-map-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Lang 'Arabic' -Pages '${{ inputs.pages }}' -LatinSample 12 -MixedSample 40 -FindAndOpen '${{ inputs.page }}'
 
       - name: 'The right-edge strip decided: move the window 200 px left, crop 140 px, and read every window the app owns'
         if: ${{ inputs.job == 'rightedge2' }}

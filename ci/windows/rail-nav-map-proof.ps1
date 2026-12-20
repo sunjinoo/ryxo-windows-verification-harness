@@ -32,6 +32,9 @@ param(
   # HOW MANY LATIN-ONLY STRINGS ARE PRINTED PER PAGE. Four strings on a page with 704 Latin nodes says nothing about the
   # other 700, so a targeted pass raises this and reads a sample wide enough to judge.
   [int]$LatinSample = 8,
+  # HOW MANY MIXED ARABIC/LATIN STRINGS ARE PRINTED PER PAGE. Ten hides the sentence a targeted pass is looking for on a
+  # page that carries more than ten, so a targeted pass raises this.
+  [int]$MixedSample = 10,
   # A PATTERN TO SEARCH THE WHOLE INTERFACE FOR, and to click when exactly one match is on screen. For a page that has an
   # id but no rail item: is it reachable from the interface at all.
   [string]$FindAndOpen = ''
@@ -516,7 +519,10 @@ function Script-Check([string]$page) {
   foreach ($t in @($uniqL | Select-Object -First $script:latinSample)) { Beat ('    latin-only: [' + $t.Name + '] at ' + $t.X + ',' + $t.Y) }
   # MIXED STRINGS ARE WHERE AN ENGLISH FRAGMENT HIDES INSIDE AN ARABIC SENTENCE - the shape of a cause that says
   # "Only Windows reports this" in English in the middle of an Arabic line. They are printed, not judged.
-  foreach ($t in @($mixed | Select-Object -First 10)) { Beat ('    mixed: [' + $t.Name + '] at ' + $t.X + ',' + $t.Y) }
+  $seenM = @{}; $uniqM = @()
+  foreach ($t in $mixed) { $k = $t.Name.Trim(); if (-not $seenM.ContainsKey($k)) { $seenM[$k] = 1; $uniqM += $t } }
+  Beat ('    mixed strings, ' + $uniqM.Count + ' distinct, printing ' + [Math]::Min($uniqM.Count, $script:mixedSample) + ':')
+  foreach ($t in @($uniqM | Select-Object -First $script:mixedSample)) { Beat ('    mixed: [' + $t.Name + '] at ' + $t.X + ',' + $t.Y) }
   return $latin.Count
 }
 
@@ -609,6 +615,7 @@ foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.
   Beat ('    process window: [' + $pp.MainWindowTitle + '] ' + $pp.ProcessName + ' pid ' + $pp.Id)
 }
 $script:latinSample = $LatinSample
+$script:mixedSample = $MixedSample
 if ($FindAndOpen -ne '') {
   Beat ('N4b: can [' + $FindAndOpen + '] be reached from the interface at all?')
   Find-Open 'the page in front of the harness' $FindAndOpen $true | Out-Null
