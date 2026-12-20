@@ -344,7 +344,11 @@ function Find-Text([string]$page, [string]$pattern) {
   }
 }
 function Dump-TopBar([string]$page) {
+  # THE TOP BAR IS POPULATED A MOMENT AFTER THE PAGE OPENS: a dump taken immediately found the title bar and nothing
+  # else. Three seconds, then the tree again, and the count of everything read is printed so an empty bar is visible.
+  Start-Sleep -Seconds 3
   try { $all = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) } catch { Beat '  TOPBAR: the tree could not be read'; return }
+  Beat ('  TOPBAR [' + $page + ']: the tree holds ' + @($all).Count + ' element(s) in total')
   $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
   Beat ('  TOPBAR [' + $page + ']: every element whose top is above y=90, with class, role, name, help text and parent')
   foreach ($e in $all) {
