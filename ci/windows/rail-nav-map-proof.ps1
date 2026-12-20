@@ -288,7 +288,7 @@ function Find-Open([string]$where, [string]$pattern, [bool]$mayClick) {
   }
   $wr = WinRect
   $ok = @($hits | Where-Object {
-    $_.Type -match '(?i)button|hyperlink|menuitem|listitem|tabitem' -and $wr -and -not $_.Off -and
+    $_.Type -match '(?i)^ControlType\.(Button|Hyperlink|MenuItem|ListItem|TabItem)$' -and $wr -and -not $_.Off -and
     $_.X -ge $wr.L -and ($_.X + $_.W) -le $wr.R -and $_.Y -ge $wr.T -and ($_.Y + $_.H) -le $wr.B
   })
   Beat ('  SEARCH [' + $pattern + '] on [' + $where + ']: ' + $ok.Count + ' of them are clickable and fully inside the window')
@@ -615,10 +615,10 @@ foreach ($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.
   Beat ('    process window: [' + $pp.MainWindowTitle + '] ' + $pp.ProcessName + ' pid ' + $pp.Id)
 }
 $script:latinSample = $LatinSample
+$script:foundOpen = $false
 $script:mixedSample = $MixedSample
 if ($FindAndOpen -ne '') {
-  Beat ('N4b: can [' + $FindAndOpen + '] be reached from the interface at all?')
-  Find-Open 'the page in front of the harness' $FindAndOpen $true | Out-Null
+  Beat ('N4b: can [' + $FindAndOpen + '] be reached from the interface at all? Searched on each page this run opens, never on whatever page the language switch left behind.')
 }
 Beat 'N5: the walk - every rail item, each click preceded by proof that the point is in the rail viewport'
 $names = @($items | ForEach-Object { $_.Name.Trim() })
@@ -652,7 +652,9 @@ foreach ($nm in $names) {
   Start-Sleep -Seconds 7
   $h = Census-Page $nm
   Shot ('page-' + $idx + '-' + $nm)
-  if ($FindAndOpen -ne '') { Find-Open $nm $FindAndOpen $false | Out-Null }
+  if ($FindAndOpen -ne '' -and -not $script:foundOpen) {
+    if (Find-Open $nm $FindAndOpen $true) { $script:foundOpen = $true }
+  }
   if ($Lang -ne '') {
     $arH = Arabic-Chars $h
     Beat ('  HEADING SCRIPT [' + $nm + ']: the heading carries ' + $arH + ' Arabic letter(s) and ' + (Latin-Chars $h) + ' Latin letter(s), so it is ' + $(if ($arH -gt 0) { 'ARABIC' } else { 'NOT ARABIC' }) + ' - the string itself: [' + $h + ']')
