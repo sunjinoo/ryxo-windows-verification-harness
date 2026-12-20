@@ -61,16 +61,7 @@ on:
         required: false
         type: string
         default: 'dashboard,themes,desktop,settings'
-      probe_pages:
-        description: 'comma list of rail labels for the pageprobe job, opened by name and read one at a time'
-        required: false
-        type: string
-        default: ''
-      probe_find:
-        description: 'pageprobe: regex searched across every named control on each page, clicked once when reachable'
-        required: false
-        type: string
-        default: ''
+
       trust_package:
         description: 'for the trust job: owner/repo|run id|artifact name - the branch build whose package is tested, never a release'
         required: false
@@ -1787,7 +1778,7 @@ jobs:
         timeout-minutes: 30
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/rail-nav-map-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Lang 'Arabic' -Pages '${{ inputs.probe_pages }}' -LatinSample 12 -FindAndOpen '${{ inputs.probe_find }}'
+          ./ci/windows/rail-nav-map-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Lang 'Arabic' -Pages '${{ inputs.pages }}' -LatinSample 12 -FindAndOpen '${{ inputs.page }}'
 
       - name: 'The right-edge strip decided: move the window 200 px left, crop 140 px, and read every window the app owns'
         if: ${{ inputs.job == 'rightedge2' }}
