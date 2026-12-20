@@ -367,6 +367,27 @@ function Find-Text([string]$page, [string]$pattern) {
         Beat ('    WHEEL OVER THE CARD: [' + $h.Name + '] now at ' + $h.X + ',' + $h.Y)
       }
       if ($h.Y -gt ($wr.B - 20)) {
+        # THE SCROLLBAR ITSELF, THROUGH ITS OWN RANGE VALUE: a mouse drag grabbed something that was not the scrollbar
+        # and moved nothing. The page's ScrollBar elements are asked for their maximum and set to it.
+        try {
+          $sbCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ScrollBar)
+          $bars = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $sbCond)
+          Beat ('    SCROLLBARS: ' + @($bars).Count + ' found')
+          foreach ($b in $bars) {
+            $pat = $null
+            if ($b.TryGetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern, [ref]$pat)) {
+              $rv = [System.Windows.Automation.RangeValuePattern]$pat
+              Beat ('    SCROLLBAR: value ' + $rv.Current.Value + ' of max ' + $rv.Current.Maximum + ', setting it to the maximum')
+              $rv.SetValue($rv.Current.Maximum)
+            } else { Beat '    SCROLLBAR: no range value pattern on this one' }
+          }
+        } catch { Beat ('    SCROLLBAR: could not read the scrollbars: ' + $_.Exception.Message) }
+        Start-Sleep -Milliseconds 800
+        $again = @(Get-Els | Where-Object { $_.Name -and $_.Name -match $pattern })
+        if ($again.Count -gt 0) { $h = $again[0] }
+        Beat ('  SCROLL-TO: after setting the scrollbar to its maximum it sits at ' + $h.X + ',' + $h.Y)
+      }
+      if ($h.Y -gt ($wr.B - 20)) {
         $sx = $wr.R - 10
         [W32]::MoveTo($sx, ($wr.T + 120))
         [W32]::LeftDown($sx, ($wr.T + 120))
@@ -429,8 +450,8 @@ function Early-Read([string]$page, [string]$pattern) {
     if ($hits.Count -gt 0) {
       $h = $hits[0]
       Beat ('  SCROLL-TO [' + $h.Name + ']: starts at ' + $h.X + ',' + $h.Y + ', window bottom ' + $wr.B)
-      for ($i = 1; $i -le 12; $i++) {
-        [W32]::Wheel((SafeInt (($wr.L + $wr.R) / 2)), ($wr.B - 80), -1)
+      for ($i = 1; $i -le 40; $i++) {
+        [W32]::Wheel((SafeInt (($wr.L + $wr.R) / 2)), ($wr.B - 80), -3)
         Start-Sleep -Milliseconds 500
         $again = @(Get-Els | Where-Object { $_.Name -and $_.Name -match $pattern })
         if ($again.Count -gt 0) { $h = $again[0] }

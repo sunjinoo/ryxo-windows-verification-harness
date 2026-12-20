@@ -1772,6 +1772,48 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/rail-nav-map-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Lang 'Arabic' -OnlyPage '${{ inputs.page }}'
 
+      - name: 'Make the screen big enough for a 1420-wide window'
+        if: ${{ inputs.job == 'pageprobe' && contains(inputs.screen, '1420') }}
+        shell: pwsh
+        run: |
+          # A 1024x768 runner clamps the app window to 1044 wide, so a read labelled 1420x900 measured 1044x788.
+          # This sets the virtual display to 1600x1200 before the app starts.
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+          public struct DEVMODE {
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+            public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra;
+            public int dmFields; public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation;
+            public int dmDisplayFixedOutput; public short dmColor; public short dmDuplex; public short dmYResolution;
+            public short dmTTOption; public short dmCollate;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+            public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight;
+            public int dmDisplayFlags; public int dmDisplayFrequency; public int dmICMMethod; public int dmICMIntent;
+            public int dmMediaType; public int dmDitherType; public int dmReserved1; public int dmReserved2;
+            public int dmPanningWidth; public int dmPanningHeight;
+          }
+          public static class Disp {
+            [DllImport("user32.dll")] public static extern int EnumDisplaySettings(string dev, int mode, ref DEVMODE dm);
+            [DllImport("user32.dll")] public static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
+            public static string Set(int w, int h) {
+              DEVMODE dm = new DEVMODE();
+              dm.dmDeviceName = new string(new char[32]);
+              dm.dmFormName = new string(new char[32]);
+              dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              if (0 == EnumDisplaySettings(null, -1, ref dm)) return "no current mode";
+              dm.dmPelsWidth = w; dm.dmPelsHeight = h; dm.dmFields = 0x80000 | 0x100000;
+              int r = ChangeDisplaySettings(ref dm, 0);
+              return "ChangeDisplaySettings -> " + r + ", asked " + w + "x" + h;
+            }
+          }
+          "@
+          $res = [Disp]::Set(1600, 1200)
+          Write-Host $res
+          Add-Type -AssemblyName System.Windows.Forms
+          Write-Host ("screen now reports " + [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width + "x" + [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height)
+
       - name: 'A named set of pages, and a pattern searched across the interface for a page that has no rail item'
         if: ${{ inputs.job == 'pageprobe' }}
         shell: pwsh
