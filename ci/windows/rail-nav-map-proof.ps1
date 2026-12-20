@@ -131,6 +131,17 @@ function Lang-Now {
   Beat ('  at this moment the settings file says ui.language = [' + $l + ']')
   return $l
 }
+function Heading-Candidates {
+  # WHAT THE HEADING RULE SAW: the five biggest text nodes in its box, with their heights and rectangles. A page whose
+  # title is not the biggest text then reads as exactly that instead of as an unexplained English line.
+  $cands = @(Get-Els | Where-Object {
+    $_.Type -match '(?i)text' -and $_.Name -and $_.Name.Trim() -ne '' -and
+    $_.Y -gt 80 -and $_.Y -lt 260 -and $_.H -ge 18 -and $_.W -gt 40 -and
+    $_.Name -notmatch '(?i)windows server|build 2610|edition 2\.0'
+  } | Sort-Object H -Descending)
+  Beat ('  HEADING CANDIDATES: ' + $cands.Count + ' in the box; the five biggest:')
+  foreach ($c in @($cands | Select-Object -First 5)) { Beat ('    candidate [' + $c.Name + '] h=' + $c.H + ' at ' + $c.X + ',' + $c.Y + ' ' + $c.W + 'x' + $c.H) }
+}
 function Read-Heading {
   $els = @(Get-Els)
   $cands = @($els | Where-Object {
@@ -512,7 +523,8 @@ foreach ($nm in $names) {
   Shot ('page-' + $idx + '-' + $nm)
   if ($Lang -ne '') {
     $arH = Arabic-Chars $h
-    Beat ('  HEADING SCRIPT [' + $nm + ']: the heading carries ' + $arH + ' Arabic letter(s) and ' + (Latin-Chars $h) + ' Latin letter(s), so it is ' + $(if ($arH -gt 0) { 'ARABIC' } else { 'NOT ARABIC' }))
+    Beat ('  HEADING SCRIPT [' + $nm + ']: the heading carries ' + $arH + ' Arabic letter(s) and ' + (Latin-Chars $h) + ' Latin letter(s), so it is ' + $(if ($arH -gt 0) { 'ARABIC' } else { 'NOT ARABIC' }) + ' - the string itself: [' + $h + ']')
+    Heading-Candidates
     $cardBad = Geometry-Check $nm
     $latinBad = Script-Check $nm
   }
