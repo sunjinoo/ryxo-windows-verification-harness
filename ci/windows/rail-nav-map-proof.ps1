@@ -168,10 +168,14 @@ function Read-Heading {
   # and the header-band one is the heading, so a page with an empty header shows up as exactly that instead of as a card
   # value being reported as a title.
   $els = @(Get-Els)
+  # THE BAND IS 40..175, NOT 80..165: on استوديو الثيمات the page title sits at y=60 in the top bar row, and a band
+  # that started at 80 read the brand text [Ryxo] at 965,107 instead and called three pages English. The brand, the
+  # edition chip, the copyright and the version chip are excluded by name, because they sit in the same rows.
   $band = @($els | Where-Object {
     $_.Type -match '(?i)text' -and $_.Name -and $_.Name.Trim() -ne '' -and
-    $_.X -gt 240 -and $_.Y -ge 80 -and $_.Y -le 165 -and $_.H -ge 18 -and
-    $_.Name -notmatch '(?i)windows server|build 2610|edition 2\.0'
+    $_.X -gt 240 -and $_.Y -ge 40 -and $_.Y -le 175 -and $_.H -ge 18 -and
+    $_.Name -notmatch '(?i)windows server|build 2610|edition 2\.0' -and
+    $_.Name.Trim() -notmatch '^(?i)Ryxo$|EDITION|^©|^v\d'
   } | Sort-Object H -Descending)
   $any = @($els | Where-Object {
     $_.Type -match '(?i)text' -and $_.Name -and $_.Name.Trim() -ne '' -and
