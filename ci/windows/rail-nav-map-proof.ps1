@@ -37,7 +37,10 @@ param(
   [int]$MixedSample = 10,
   # A PATTERN TO SEARCH THE WHOLE INTERFACE FOR, and to click when exactly one match is on screen. For a page that has an
   # id but no rail item: is it reachable from the interface at all.
-  [string]$FindAndOpen = ''
+  [string]$FindAndOpen = '',
+  # EVERY CLICKABLE CONTROL ON THE PAGE, BY NAME. For a page that has an id and no rail item, the question is what
+  # navigation the pages in front of it actually offer, so the names are listed rather than guessed at with a pattern.
+  [switch]$DumpControls
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -273,6 +276,12 @@ function Log-Delta([int]$prev, [string]$tag) {
   Beat ('  ' + $tag + ': the app appended ' + $lines.Count + ' line(s):')
   foreach ($l in $lines) { Beat ('    app: ' + $l.Trim()) }
   return $len
+}
+function Dump-Controls([string]$page) {
+  $els = @(Get-Els)
+  $ctl = @($els | Where-Object { $_.Type -match '(?i)^ControlType\.(Button|Hyperlink|MenuItem|ListItem|TabItem|RadioButton|CheckBox)$' -and $_.Name -and $_.Name.Trim() -ne '' } | Sort-Object Y)
+  Beat ('  CONTROLS [' + $page + ']: ' + $ctl.Count + ' named clickable control(s), in screen order:')
+  foreach ($c in $ctl) { Beat ('    control: [' + $c.Name + '] ' + $c.Type + ' at ' + $c.X + ',' + $c.Y + ' ' + $c.W + 'x' + $c.H) }
 }
 function Find-Open([string]$where, [string]$pattern, [bool]$mayClick) {
   # IS THERE A WAY IN? A page can carry an id in --list-pages and no rail item at all. That is either a page reached from
@@ -652,6 +661,7 @@ foreach ($nm in $names) {
   Start-Sleep -Seconds 7
   $h = Census-Page $nm
   Shot ('page-' + $idx + '-' + $nm)
+  if ($DumpControls) { Dump-Controls $nm }
   if ($FindAndOpen -ne '' -and -not $script:foundOpen) {
     if (Find-Open $nm $FindAndOpen $true) { $script:foundOpen = $true }
   }
