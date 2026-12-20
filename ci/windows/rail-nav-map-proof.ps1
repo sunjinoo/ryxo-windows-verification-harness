@@ -48,7 +48,11 @@ param(
   # EVERY NODE IN THE TOP BAR, WITH ITS CLASS, ROLE, NAME, HELP TEXT AND ITS PARENT. A rectangle and a string are not
   # enough to say whether a control speaks English over an Arabic label: the node has to be named, and its parent too,
   # because a container can speak for its child.
-  [switch]$DumpTopBar
+  [switch]$DumpTopBar,
+  # EVERY NAMED TEXT NODE ON THE PAGE, AS x,y|name, SORTED. Two editions walked with this and diffed give the strings
+  # that differ between editions at the same place on the same page in the same language - which no per-edition census
+  # can see, because each edition is internally consistent.
+  [switch]$DumpText
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -371,6 +375,15 @@ function Find-Text([string]$page, [string]$pattern) {
     } else {
       Beat ('    IN THE WINDOW AT CAPTURE: [' + $h.Name + '] at ' + $h.X + ',' + $h.Y + ' is inside the window already')
     }
+  }
+}
+function Dump-Text([string]$page) {
+  $els = @(Get-Els)
+  $txt = @($els | Where-Object { $_.Name -and $_.Name.Trim() -ne '' -and $_.W -gt 0 -and $_.H -gt 0 } | Sort-Object Y, X)
+  Beat ('  TEXTSET [' + $page + ']: ' + $txt.Count + ' named node(s), as x,y|name')
+  foreach ($t in $txt) {
+    $nm = $t.Name.Trim() -replace "[`r`n]+", ' '
+    Beat ('    tx: ' + $t.X + ',' + $t.Y + '|' + $nm)
   }
 }
 function Dump-TopBar([string]$page) {
@@ -807,6 +820,7 @@ foreach ($nm in $names) {
   Shot ('page-' + $idx + '-' + $nm)
   if ($DumpControls) { Dump-Controls $nm }
   if ($DumpTopBar) { Dump-TopBar $nm }
+  if ($DumpText) { Dump-Text $nm }
   if ($FindText -ne '') { Find-Text $nm $FindText }
   if ($FindAndOpen -ne '' -and -not $script:foundOpen) {
     if (Find-Open $nm $FindAndOpen $true) { $script:foundOpen = $true }
