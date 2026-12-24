@@ -831,7 +831,7 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
           ./ci/windows/presentmon-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Seconds 12
 
-      - name: 'The frame-rate tile itself: the app's own capture, on the Windows screen, with a presenting window and no GPU'
+      - name: 'The frame-rate tile itself, through the app own capture, on the Windows screen with a presenting window and no GPU'
         if: ${{ inputs.job == 'presentmontile' }}
         shell: pwsh
         timeout-minutes: 20
