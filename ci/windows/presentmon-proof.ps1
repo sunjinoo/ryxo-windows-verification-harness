@@ -45,7 +45,9 @@ Start-Sleep -Seconds 4
 # 3. PresentMon against that pid.
 $csv = Join-Path $OutDir 'presentmon.csv'
 $con = Join-Path $OutDir 'presentmon-console.txt'
-$pmArgs = @('--process_id', [string]$app.Id, '--output_file', 'csv', '--output_file_name', $csv, '--terminate_after_timed', [string]$Seconds)
+# 2.6.1 takes the CSV path in --output_file and stops after --timed seconds when --terminate_after_timed is also given;
+# the first run of this job proved that by passing --output_file_name, which the executable rejected by name.
+$pmArgs = @('--process_id', [string]$app.Id, '--output_file', $csv, '--timed', [string]$Seconds, '--terminate_after_timed')
 Say ("running: PresentMon " + ($pmArgs -join ' '))
 $proc = Start-Process -FilePath $pm -ArgumentList $pmArgs -PassThru -NoNewWindow -RedirectStandardOutput $con -RedirectStandardError ($con + '.err')
 Start-Sleep -Seconds 2
