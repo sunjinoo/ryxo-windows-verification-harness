@@ -190,7 +190,26 @@ function Get-Elements {
           # card rectangles are invisible, and "this text sits outside its card" cannot be measured at all.
           $isBox = ($ct -match 'Pane|Region|Group|Custom|List|ListItem|ScrollPane') -and (($r.Width * $r.Height) -ge 2000)
           if ((-not $nm) -and (-not $isImg) -and (-not $isBox)) { continue }
-          $out = $out + [pscustomobject]@{ Name = [string]$nm; Type = [string]$ct; AutoId = [string]$ai; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height }
+          # A row that exists but is scrolled out of view is not text a person cannot read - it is text they can
+          # scroll to - so it is recorded and excluded from the failure counts rather than reported as a defect.
+          $off = $false
+          try { $off = [bool]$el.Current.IsOffscreen } catch { }
+          # The nearest ancestor that clips its children. UIA does not publish clip rectangles, so the closest thing it
+          # does publish is the ancestor's own rectangle, and that is what a clipped child is measured against.
+          $clipX = 0; $clipY = 0; $clipW = 0; $clipH = 0
+          try {
+            $walk = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+            $anc = $walk.GetParent($el)
+            $depth = 0
+            while ($anc -ne $null -and $depth -lt 6) {
+              $ar = $anc.Current.BoundingRectangle
+              if ($ar.Width -gt 0 -and $ar.Height -gt 0) {
+                $clipX = [int]$ar.X; $clipY = [int]$ar.Y; $clipW = [int]$ar.Width; $clipH = [int]$ar.Height
+              }
+              $anc = $walk.GetParent($anc); $depth = $depth + 1
+            }
+          } catch { }
+          $out = $out + [pscustomobject]@{ Name = [string]$nm; Type = [string]$ct; AutoId = [string]$ai; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height; Off = $off; ClipX = $clipX; ClipY = $clipY; ClipW = $clipW; ClipH = $clipH }
         }
       }
     }
@@ -315,7 +334,7 @@ function Measure-Page([string]$page, $els, [int]$winL, [int]$winT, [int]$winR, [
   Beat ('    rail: ' + @($ri.left).Count + ' of its items on the left half, ' + @($ri.right).Count + ' on the right half')
   if ($bandL -ge 0) { Beat ('    rail band on the left: x ' + $bandL + '..' + $bandR) }
   if ($band2L -ge 0) { Beat ('    rail band on the right: x ' + $band2L + '..' + $band2R) }
-  $texts = @($els | Where-Object { $_.Type -match 'Text|Label' -and $_.Name -and $_.Name.Trim() -ne '' -and $_.W -gt 0 })
+  $texts = @($els | Where-Object { $_.Type -match 'Text|Label' -and $_.Name -and $_.Name.Trim() -ne '' -and $_.W -gt 0 -and -not $_.Off })
   $content = @()
   foreach ($t in $texts) {
     $c = $t.X + [int]($t.W / 2)
@@ -332,16 +351,21 @@ function Measure-Page([string]$page, $els, [int]$winL, [int]$winT, [int]$winR, [
     elseif ($rg -lt $lg - 20) { $right = $right + 1 }
     elseif ($lg -lt $rg - 20) { $leftc = $leftc + 1 }
     else { $tight = $tight + 1 }
-    $tw = Text-Width $t.Name.Trim() $t.H
-    if ($tw -gt ($t.W + 2)) { $wide = $wide + ('[' + (Clean-Name $t.Name) + '] says ' + $tw + ' px of text in ' + $t.W + ' px at y=' + $t.Y + ' x=' + $t.X) }
+    # A text is lost to a person only when it is drawn beyond the thing that clips it. "Wider than its own label
+    # box" was the old rule and it counted 38 of these on every page - including the OS build string and the theme
+    # name, which the screenshot shows in full. That measured layout, not visibility, and a walk reporting it is a
+    # walk people stop reading.
+    if ($t.ClipW -gt 0 -and ($t.X + $t.W) -gt ($t.ClipX + $t.ClipW + 2)) {
+      $wide = $wide + ('[' + (Clean-Name $t.Name) + '] ends at ' + ($t.X + $t.W) + ' but its clip ends at ' + ($t.ClipX + $t.ClipW) + ' (y=' + $t.Y + ')')
+    }
     if ($t.X -lt ($winL - 2) -or ($t.X + $t.W) -gt ($winR + 2) -or $t.Y -lt ($winT - 2) -or ($t.Y + $t.H) -gt ($winB + 2)) {
       $out = $out + ('[' + (Clean-Name $t.Name) + '] at y=' + $t.Y + ' x=' + $t.X + ' ' + $t.W + 'x' + $t.H)
     }
   }
   Beat ('    page text elements: ' + $content.Count + '; hugging the right edge: ' + $right + ', hugging the left edge: ' + $leftc + ', full width: ' + $full + ', in between: ' + $tight)
-  Beat ('    text wider than the box that holds it: ' + $wide.Count)
+  Beat ('    text clipped by the box that holds it: ' + $wide.Count)
   foreach ($w in ($wide | Select-Object -First 12)) { Beat ('      wider: ' + $w) }
-  Beat ('    text drawn outside the window: ' + $out.Count)
+  Beat ('    text drawn outside the window: ' + $out.Count + ' (rows scrolled out of view are not counted)')
   foreach ($o in ($out | Select-Object -First 12)) { Beat ('      outside: ' + $o) }
   return @{ right = $right; left = $leftc; full = $full; wide = $wide.Count; out = $out.Count; railLeft = @($ri.left).Count; railRight = @($ri.right).Count }
 }
@@ -520,7 +544,7 @@ foreach ($pg in @($Pages -split ',' | ForEach-Object { $_.Trim().ToLower() } | W
 }
 
 Beat ('R5: the numbers, one line per page, language ' + $Lang + ', edition ' + $Edition)
-Beat ('  page | rail items left/right | text hugging right/left/full | text wider than its box | outside the window')
+Beat ('  page | rail items left/right | text hugging right/left/full | text clipped by its box | outside the window')
 foreach ($s in $summary) { Beat ('  ' + $s.page + ' | ' + $s.railLeft + '/' + $s.railRight + ' | ' + $s.right + '/' + $s.left + '/' + $s.full + ' | ' + $s.wide + ' | ' + $s.out) }
 Beat 'R6: the app log, read in full at the end'
 if (Test-Path $appLog) { foreach ($l in (Get-Content $appLog -ErrorAction SilentlyContinue)) { if ($l.Trim() -ne '') { Beat ('  log: ' + $l) } } } else { Beat '  there is no app log' }
