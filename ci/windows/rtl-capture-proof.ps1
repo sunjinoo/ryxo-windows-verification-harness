@@ -226,7 +226,6 @@ function Dump-Page([string]$label, [string]$tag) {
 
 # The rail's own labels in Arabic, built from code points so this file stays plain ASCII.
 $arLabels = @{}
-$arLabels['gaming'] = -join ([char[]]@(0x0645,0x0631,0x0643,0x0632,0x0020,0x0627,0x0644,0x0623,0x0644,0x0639,0x0627,0x0628))
 $arLabels['dashboard']   = -join ([char[]]@(0x0644,0x0648,0x062D,0x0629,0x0020,0x0627,0x0644,0x0646,0x0638,0x0627,0x0645))
 $arLabels['themes']      = -join ([char[]]@(0x0645,0x062D,0x0631,0x0643,0x0020,0x0627,0x0644,0x062B,0x064A,0x0645,0x0627,0x062A))
 $arLabels['themestudio'] = -join ([char[]]@(0x0627,0x0633,0x062A,0x0648,0x062F,0x064A,0x0648,0x0020,0x0627,0x0644,0x062B,0x064A,0x0645,0x0627,0x062A))
@@ -408,8 +407,17 @@ $p = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + (Join-Path $
 Beat ('  the install exited with code ' + $p.ExitCode)
 Beat ('  installed edition file says: ' + (@(Get-Content (Join-Path $appDir 'installed-edition.txt') -ErrorAction SilentlyContinue) -join ' '))
 
-Beat ('R2: start the app with -Ddsx.lang=' + $Lang)
+Beat ('R2: start the app in ' + $Lang + ', by its own setting and by -Ddsx.lang')
 if (Test-Path $appLog) { Remove-Item $appLog -Force -ErrorAction SilentlyContinue }
+# A shipped package ignores -Ddsx.lang: DsxApp reads it through BuildFlags.testProperty, which answers with the fallback
+# unless the build is a test build, so the property only ever worked on a jar built for the tests. The setting the app
+# actually reads is ui.language, so it is written before the first start. Without this every "Arabic" run photographed
+# an English interface and the log said so - "language set to en" - while the script reported the language it asked for.
+$settingsDir = Join-Path $env:APPDATA 'Ryxo'
+New-Item -ItemType Directory -Force -Path $settingsDir | Out-Null
+$settingsFile = Join-Path $settingsDir ('settings-' + $Edition + '.json')
+Set-Content -Path $settingsFile -Value ('{"ui.language":"' + $Lang + '"}') -Encoding utf8
+Beat ('  wrote ' + $settingsFile + ' -> ' + (Get-Content $settingsFile -Raw))
 $env:JAVA_TOOL_OPTIONS = '-Ddsx.lang=' + $Lang
 $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Ryxo.lnk'
 $t0 = Get-Date
