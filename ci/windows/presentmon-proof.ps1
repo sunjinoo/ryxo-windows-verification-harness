@@ -56,7 +56,7 @@ Say ("two seconds in, presentmon still running: " + (-not $proc.HasExited))
 # A window that is not being touched presents nothing, so the recording would see no frames and write no CSV. Move the
 # pointer across the app window for the length of the capture: JavaFX repaints on hover, and each repaint is a present.
 Add-Type -AssemblyName System.Windows.Forms
-$wa = New-Object System.Windows.Automation.AutomationElement
+Add-Type -AssemblyName System.Drawing
 $r = $null
 try {
   Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
