@@ -24,8 +24,9 @@ if (-not (Test-Path $pm)) {
   Invoke-WebRequest -Uri $url -OutFile $pm -MaximumRetryCount 3
 }
 Say ("presentmon: " + $pm + "  " + (Get-Item $pm).Length + " bytes  sha256 " + (Get-FileHash $pm -Algorithm SHA256).Hash.ToLower())
-$ver = (& $pm --version 2>&1) -join ' '
-Say ("presentmon --version: " + $ver)
+$banner = (& $pm --version 2>&1 | Out-String)
+$global:LASTEXITCODE = 0
+Say ("presentmon banner (an unknown flag prints its version and its option list): " + (($banner -split "`n")[0..1] -join ' '))
 Say ("elevated: " + ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
 
 # 2. The app, on the page that carries the frame-rate tile.
@@ -52,6 +53,29 @@ Say ("running: PresentMon " + ($pmArgs -join ' '))
 $proc = Start-Process -FilePath $pm -ArgumentList $pmArgs -PassThru -NoNewWindow -RedirectStandardOutput $con -RedirectStandardError ($con + '.err')
 Start-Sleep -Seconds 2
 Say ("two seconds in, presentmon still running: " + (-not $proc.HasExited))
+# A window that is not being touched presents nothing, so the recording would see no frames and write no CSV. Move the
+# pointer across the app window for the length of the capture: JavaFX repaints on hover, and each repaint is a present.
+Add-Type -AssemblyName System.Windows.Forms
+$wa = New-Object System.Windows.Automation.AutomationElement
+$r = $null
+try {
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $app.MainWindowTitle)
+  $win = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
+  if ($win) { $r = $win.Current.BoundingRectangle }
+} catch { Say ("uia rectangle unavailable: " + $_.Exception.Message) }
+if (-not $r) { $r = New-Object System.Windows.Rect(200, 200, 900, 600) }
+Say ("pointer sweep over: " + [int]$r.X + "," + [int]$r.Y + " " + [int]$r.Width + "x" + [int]$r.Height)
+$sweep = [Diagnostics.Stopwatch]::StartNew()
+$i = 0
+while (-not $proc.HasExited -and $sweep.Elapsed.TotalSeconds -lt ($Seconds + 5)) {
+  $x = [int]($r.X + 40 + (($i * 37) % [Math]::Max(40, [int]$r.Width - 80)))
+  $y = [int]($r.Y + 60 + (($i * 53) % [Math]::Max(40, [int]$r.Height - 120)))
+  [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point($x, $y)
+  $i++
+  Start-Sleep -Milliseconds 120
+}
+Say ("pointer moves sent: " + $i)
 $proc.WaitForExit()
 Say ("presentmon exit code: " + $proc.ExitCode)
 Say 'console:'
@@ -78,7 +102,10 @@ $logDir = Join-Path $env:USERPROFILE 'AppData\Roaming\Ryxo'
 $logs = @(Get-ChildItem $logDir -Recurse -Include *.log -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
 if ($logs.Count -gt 0) {
   Say ("app log: " + $logs[0].FullName)
-  Select-String -Path $logs[0].FullName -Pattern 'frame|presentmon|capture' -SimpleMatch -ErrorAction SilentlyContinue | Select-Object -First 25 | ForEach-Object { Say ("  " + $_.Line) }
+  Say '  first 15 lines:'
+  Get-Content $logs[0].FullName -ErrorAction SilentlyContinue | Select-Object -First 15 | ForEach-Object { Say ("    " + $_) }
+  Say '  lines naming the pipeline or the capture:'
+  Select-String -Path $logs[0].FullName -Pattern 'prism|pipeline|d3d|sw|frame|presentmon|capture' -ErrorAction SilentlyContinue | Select-Object -First 25 | ForEach-Object { Say ("    " + $_.Line) }
 } else { Say 'app log: none found' }
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -92,3 +119,5 @@ Say ("screenshot: " + $shot)
 Say 'artefacts:'
 Get-ChildItem $OutDir | ForEach-Object { Say ("  " + $_.Name + " " + $_.Length + " bytes") }
 Say 'question 4 (refused once, then an elevated retry) needs an unelevated app to be refused; on this runner the app inherits elevation, so this script does not claim an answer for it.'
+$global:LASTEXITCODE = 0
+exit 0
