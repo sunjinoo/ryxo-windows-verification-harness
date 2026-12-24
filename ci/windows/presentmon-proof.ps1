@@ -91,7 +91,9 @@ Say ("warp-present pid " + $wp.Id + " running")
 $wcsv = Join-Path $OutDir 'presentmon-warp.csv'
 # --no_track_display: PresentMon 2.x otherwise records only frames it can follow all the way to a display, and this
 # machine has no display adapter to follow them to. The presents are still real DXGI presents; this asks for those.
-$wArgs = @('--process_id', [string]$wp.Id, '--output_file', $wcsv, '--timed', '8', '--terminate_after_timed', '--no_track_display')
+# and --no_track_gpu as well: its own warning says display tracking is required while GPU tracking is on, so asking for
+# no display tracking alone is ignored. Together they ask for the presents and nothing beyond them.
+$wArgs = @('--process_id', [string]$wp.Id, '--output_file', $wcsv, '--timed', '8', '--terminate_after_timed', '--no_track_display', '--no_track_gpu')
 Say ("running: PresentMon " + ($wArgs -join ' '))
 $w = Start-Process -FilePath $pm -ArgumentList $wArgs -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $OutDir 'presentmon-warp-console.txt') -RedirectStandardError (Join-Path $OutDir 'presentmon-warp-console.txt.err')
 $w.WaitForExit()
