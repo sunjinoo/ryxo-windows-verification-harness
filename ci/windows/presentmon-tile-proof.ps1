@@ -8,7 +8,8 @@
 param(
   [string]$Root = (Join-Path $env:RUNNER_TEMP 'pkg'),
   [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
-  [string]$Edition = 'lite'
+  [string]$Edition = 'lite',
+  [string]$Lang = 'en'
 )
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -20,6 +21,12 @@ if (-not (Test-Path $exe)) { throw 'warp-present.exe is not built; the presentmo
 # The app's own monitor file, with one profile naming the presenting window.
 $data = Join-Path $env:APPDATA 'Ryxo'
 New-Item -ItemType Directory -Force -Path $data | Out-Null
+# A shipped package ignores -Ddsx.lang (DsxApp reads it through BuildFlags.testProperty, which answers with the fallback
+# unless the build is a test build), so the language it actually reads is written before the first start. Without this
+# every capture of this card was English whatever language was asked for.
+$settingsFile = Join-Path $data ('settings-' + $Edition + '.json')
+Set-Content -Path $settingsFile -Value ('{"ui.language":"' + $Lang + '"}') -Encoding utf8
+Say ('language asked for: ' + $Lang + ' -> ' + (Get-Content $settingsFile -Raw))
 $monitor = Join-Path $data 'hardware-monitor.json'
 $json = '{"alerts":[],"profiles":[{"exe":"warp-present.exe","name":"warp present","enabled":true}]}'
 Set-Content -Path $monitor -Value $json -Encoding utf8

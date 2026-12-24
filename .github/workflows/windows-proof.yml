@@ -845,7 +845,9 @@ jobs:
           cmd /c $cl | Select-Object -Last 4
           if (-not (Test-Path $exe)) { throw 'warp-present did not build' }
           $root = Join-Path $env:RUNNER_TEMP 'pkg'
-          ./ci/windows/presentmon-tile-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }}
+          ./ci/windows/presentmon-tile-proof.ps1 -Root $root -OutDir (Join-Path $env:RUNNER_TEMP 'shots') -Edition ${{ inputs.edition }} -Lang '${{ inputs.page }}'
+          # The workflow is at GitHub's 25-input cap, so the language for this job rides on the page input, which no
+          # other step of this job uses; an empty value means English.
 
       - name: 'Keep the tile screenshots'
         if: ${{ inputs.job == 'presentmontile' && always() }}
