@@ -64,6 +64,65 @@ Say ("control stdout lines: " + $ctlText.Count)
 $ctlText | Select-Object -First 6 | ForEach-Object { Say ("  " + $_) }
 Say ("control stderr: " + ((@(Get-Content ($ctl + '.err') -ErrorAction SilentlyContinue) | Select-Object -First 6) -join ' | '))
 
+# 2c. A window that presents frames with no GPU: D3D11 on WARP, a real swap chain on a real HWND, Present() in a loop.
+# The control above showed this machine records nothing from any process. If a WARP swap chain is presented, the same
+# DXGI Present call should be observable, and then the CSV exists and our own reader can be fed real rows.
+$src = Join-Path $PSScriptRoot 'warp-present.cpp'
+$exe = Join-Path $env:RUNNER_TEMP 'warp-present.exe'
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vsPath = $null
+if (Test-Path $vswhere) { $vsPath = (& $vswhere -latest -property installationPath) }
+Say ("visual studio: " + $vsPath)
+$vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
+if (-not (Test-Path $vcvars)) { throw "no vcvars64.bat at $vcvars" }
+$cl = 'call "' + $vcvars + '" >nul && cl /nologo /EHsc /std:c++17 /O2 "' + $src + '" /Fe:"' + $exe + '" /Fo:"' + $env:RUNNER_TEMP + '\" d3d11.lib dxgi.lib user32.lib'
+$build = cmd /c $cl 2>&1
+$build | Select-Object -Last 6 | ForEach-Object { Say ("  cl: " + $_) }
+if (-not (Test-Path $exe)) { throw 'warp-present did not build' }
+Say ("warp-present built: " + (Get-Item $exe).Length + " bytes")
+
+$wp = Start-Process -FilePath $exe -ArgumentList @('14') -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $OutDir 'warp-present.txt')
+Start-Sleep -Seconds 2
+if ($wp.HasExited) { Say 'warp-present exited early:'; Get-Content (Join-Path $OutDir 'warp-present.txt') | ForEach-Object { Say ("  " + $_) }; throw 'the presenting window did not stay up' }
+Say ("warp-present pid " + $wp.Id + " running")
+
+$wcsv = Join-Path $OutDir 'presentmon-warp.csv'
+$wArgs = @('--process_id', [string]$wp.Id, '--output_file', $wcsv, '--timed', '8', '--terminate_after_timed')
+Say ("running: PresentMon " + ($wArgs -join ' '))
+$w = Start-Process -FilePath $pm -ArgumentList $wArgs -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $OutDir 'presentmon-warp-console.txt') -RedirectStandardError (Join-Path $OutDir 'presentmon-warp-console.txt.err')
+$w.WaitForExit()
+Say ("warp capture exit code: " + $w.ExitCode)
+Get-Content (Join-Path $OutDir 'presentmon-warp-console.txt') -ErrorAction SilentlyContinue | Select-Object -First 8 | ForEach-Object { Say ("  " + $_) }
+Get-Content (Join-Path $OutDir 'presentmon-warp-console.txt.err') -ErrorAction SilentlyContinue | Select-Object -First 8 | ForEach-Object { Say ("  err: " + $_) }
+if (Test-Path $wcsv) {
+  $wl = @(Get-Content $wcsv)
+  Say ("warp csv: " + $wcsv + "  " + (Get-Item $wcsv).Length + " bytes  lines: " + $wl.Count)
+  $wl | Select-Object -First 4 | ForEach-Object { Say ("  " + $_) }
+} else { Say 'warp csv: NOT WRITTEN' }
+if (-not $wp.HasExited) { try { $wp.Kill() } catch { } }
+Get-Content (Join-Path $OutDir 'warp-present.txt') -ErrorAction SilentlyContinue | ForEach-Object { Say ("  warp: " + $_) }
+
+# 2d. Feed that CSV through the app's own reader, compiled against the package's jar, and ask decide() the question.
+$libDir = Join-Path $Root 'lib'
+$jar = Join-Path $libDir 'ryxo.jar'
+if ((Test-Path $wcsv) -and (Test-Path $jar)) {
+  $probeSrc = Join-Path $PSScriptRoot 'FrameCsvProbe.java'
+  $probeOut = Join-Path $env:RUNNER_TEMP 'probe-classes'
+  New-Item -ItemType Directory -Force -Path $probeOut | Out-Null
+  $javac = (Get-Command javac.exe -ErrorAction SilentlyContinue)
+  if (-not $javac -and $env:JAVA_HOME) { $javac = Get-Item (Join-Path $env:JAVA_HOME 'bin\javac.exe') }
+  $javaExe = (Get-Command java.exe -ErrorAction SilentlyContinue)
+  if (-not $javaExe -and $env:JAVA_HOME) { $javaExe = Get-Item (Join-Path $env:JAVA_HOME 'bin\java.exe') }
+  Say ("javac: " + $javac.Source + "  java: " + $javaExe.Source)
+  $cp = $jar + ';' + ((Get-ChildItem $libDir -Filter *.jar | ForEach-Object { $_.FullName }) -join ';')
+  $jc = & $javac.Source -nowarn -cp $cp -d $probeOut $probeSrc 2>&1
+  $jc | Select-Object -Last 8 | ForEach-Object { Say ("  javac: " + $_) }
+  if (Test-Path (Join-Path $probeOut 'FrameCsvProbe.class')) {
+    Say 'probe output:'
+    & $javaExe.Source -cp ($probeOut + ';' + $cp) FrameCsvProbe $wcsv 2>&1 | ForEach-Object { Say ("  " + $_) }
+  } else { Say 'probe: did not compile' }
+} else { Say 'probe: skipped, no csv or no jar' }
+
 # 3. PresentMon against that pid.
 $csv = Join-Path $OutDir 'presentmon.csv'
 $con = Join-Path $OutDir 'presentmon-console.txt'
