@@ -172,6 +172,12 @@ function App-Window {
 
 function Get-Elements {
   $out = @()
+  # Each distinct container's rectangle is resolved once per page and kept: a page holds a few hundred texts and a
+  # handful of containers, so asking about every text's whole chain is thousands of accessibility calls for a
+  # dozen answers. The cache is per page, keyed by the container's runtime id.
+  $clipCache = @{}
+  $walker = $null
+  try { $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker } catch { }
   try {
     $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
     foreach ($pid2 in (App-Pids)) {
@@ -199,12 +205,23 @@ function Get-Elements {
           # Only text is walked: the walk is a chain of accessibility calls and doing it for every card as well would
           # cost more time per page than the reading is worth.
           $clipX = 0; $clipY = 0; $clipW = 0; $clipH = 0
-          if ($ct -match 'Text|Label') {
+          if ($ct -match 'Text|Label' -and $walker -ne $null) {
             try {
-              $walk = [System.Windows.Automation.TreeWalker]::ControlViewWalker
-              $anc = $walk.GetParent($el)
+              $script:clipTexts = $script:clipTexts + 1
+              $anc = $walker.GetParent($el)
+              $seen = New-Object System.Collections.ArrayList
               $depth = 0
               while ($anc -ne $null -and $depth -lt 5) {
+                $rid = ''
+                try { $rid = ($anc.GetRuntimeId() -join '.') } catch { }
+                if ($rid -eq '') { $script:clipFalls = $script:clipFalls + 1 }
+                if ($rid -ne '' -and $clipCache.ContainsKey($rid)) {
+                  $c = $clipCache[$rid]
+                  $clipX = $c[0]; $clipY = $c[1]; $clipW = $c[2]; $clipH = $c[3]
+                  $script:clipHits = $script:clipHits + 1
+                  break
+                }
+                if ($rid -ne '') { [void]$seen.Add($rid) }
                 $act = ''
                 try { $act = $anc.Current.ControlType.ProgrammaticName } catch { }
                 $ar = $anc.Current.BoundingRectangle
@@ -212,8 +229,9 @@ function Get-Elements {
                   $clipX = [int]$ar.X; $clipY = [int]$ar.Y; $clipW = [int]$ar.Width; $clipH = [int]$ar.Height
                   break
                 }
-                $anc = $walk.GetParent($anc); $depth = $depth + 1
+                $anc = $walker.GetParent($anc); $depth = $depth + 1
               }
+              foreach ($r in $seen) { $clipCache[$r] = @($clipX, $clipY, $clipW, $clipH) }
             } catch { }
           }
           $out = $out + [pscustomobject]@{ Name = [string]$nm; Type = [string]$ct; AutoId = [string]$ai; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height; Off = $off; ClipX = $clipX; ClipY = $clipY; ClipW = $clipW; ClipH = $clipH }
@@ -485,6 +503,10 @@ $m0 = Measure-Page 'the page it starts on' $els1 $winL $winT $winR $winB
 Dump-Page ('the page it starts on') 'start' | Out-Null
 
 $summary = @()
+$script:clipTexts = 0
+$script:clipHits = 0
+$script:clipFalls = 0
+
 foreach ($pg in @($Pages -split ',' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ -ne '' })) {
   $target = ''
   if ($Lang -eq 'ar') { $target = $arLabels[$pg] } else { $target = $enLabels[$pg] }
@@ -550,6 +572,7 @@ foreach ($pg in @($Pages -split ',' | ForEach-Object { $_.Trim().ToLower() } | W
   $summary = $summary + [pscustomobject]@{ page = $pg; railLeft = $m.railLeft; railRight = $m.railRight; right = $m.right; left = $m.left; full = $m.full; wide = $m.wide; out = $m.out }
 }
 
+Beat ('  clip lookups: ' + $script:clipTexts + ' texts asked, ' + $script:clipHits + ' answered from the container cache, ' + $script:clipFalls + ' containers with no runtime id (those walked per text)')
 Beat ('R5: the numbers, one line per page, language ' + $Lang + ', edition ' + $Edition)
 Beat ('  page | rail items left/right | text hugging right/left/full | text clipped by its box | outside the window')
 foreach ($s in $summary) { Beat ('  ' + $s.page + ' | ' + $s.railLeft + '/' + $s.railRight + ' | ' + $s.right + '/' + $s.left + '/' + $s.full + ' | ' + $s.wide + ' | ' + $s.out) }
