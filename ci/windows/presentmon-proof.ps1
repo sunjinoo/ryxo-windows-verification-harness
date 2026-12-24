@@ -75,7 +75,9 @@ if (Test-Path $vswhere) { $vsPath = (& $vswhere -latest -property installationPa
 Say ("visual studio: " + $vsPath)
 $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
 if (-not (Test-Path $vcvars)) { throw "no vcvars64.bat at $vcvars" }
-$cl = 'call "' + $vcvars + '" >nul && cl /nologo /EHsc /std:c++17 /O2 "' + $src + '" /Fe:"' + $exe + '" /Fo:"' + $env:RUNNER_TEMP + '\" d3d11.lib dxgi.lib user32.lib'
+# No /Fo at all: a directory passed with a trailing backslash inside quotes hands cl an escaped quote, which is the
+# same quoting rule that bit Setup.cmd with "%VAR%.". The object file lands beside the source's working directory.
+$cl = 'call "' + $vcvars + '" >nul && cd /d "' + $env:RUNNER_TEMP + '" && cl /nologo /EHsc /std:c++17 /O2 "' + $src + '" /Fe:"' + $exe + '" d3d11.lib dxgi.lib user32.lib'
 $build = cmd /c $cl 2>&1
 $build | Select-Object -Last 6 | ForEach-Object { Say ("  cl: " + $_) }
 if (-not (Test-Path $exe)) { throw 'warp-present did not build' }
