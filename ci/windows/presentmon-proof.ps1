@@ -43,6 +43,27 @@ if (-not $app) { throw 'the app never opened a window' }
 Say ("app: pid " + $app.Id + " process " + $app.ProcessName + " title [" + $app.MainWindowTitle + "]")
 Start-Sleep -Seconds 4
 
+# 2b. A control capture with no process filter, writing to stdout: if this machine records nothing even from every
+# process on it, the answer to "does PresentMon write frame rows here" is no, and the cause is the machine rather than
+# the app. It runs first, while the app window is already up and being repainted by the sweep below.
+$ctl = Join-Path $OutDir 'presentmon-all-stdout.txt'
+Say ("control: PresentMon with no process filter, 8 s, to stdout -> " + $ctl)
+$ctlArgs = @('--timed', '8', '--terminate_after_timed', '--output_stdout')
+$c = Start-Process -FilePath $pm -ArgumentList $ctlArgs -PassThru -NoNewWindow -RedirectStandardOutput $ctl -RedirectStandardError ($ctl + '.err')
+$cs = [Diagnostics.Stopwatch]::StartNew()
+$j = 0
+while (-not $c.HasExited -and $cs.Elapsed.TotalSeconds -lt 14) {
+  $cx = 100 + (($j * 61) % 700); $cy = 120 + (($j * 43) % 400)
+  try { [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point($cx, $cy) } catch { }
+  $j++; Start-Sleep -Milliseconds 120
+}
+$c.WaitForExit()
+Say ("control exit code: " + $c.ExitCode + "  pointer moves: " + $j)
+$ctlText = @(Get-Content $ctl -ErrorAction SilentlyContinue)
+Say ("control stdout lines: " + $ctlText.Count)
+$ctlText | Select-Object -First 6 | ForEach-Object { Say ("  " + $_) }
+Say ("control stderr: " + ((@(Get-Content ($ctl + '.err') -ErrorAction SilentlyContinue) | Select-Object -First 6) -join ' | '))
+
 # 3. PresentMon against that pid.
 $csv = Join-Path $OutDir 'presentmon.csv'
 $con = Join-Path $OutDir 'presentmon-console.txt'
