@@ -194,21 +194,28 @@ function Get-Elements {
           # scroll to - so it is recorded and excluded from the failure counts rather than reported as a defect.
           $off = $false
           try { $off = [bool]$el.Current.IsOffscreen } catch { }
-          # The nearest ancestor that clips its children. UIA does not publish clip rectangles, so the closest thing it
-          # does publish is the ancestor's own rectangle, and that is what a clipped child is measured against.
+          # The nearest container that could clip this text. UIA does not publish clip rectangles, so the closest thing
+          # it does publish is the container's own rectangle, and that is what a clipped text is measured against.
+          # Only text is walked: the walk is a chain of accessibility calls and doing it for every card as well would
+          # cost more time per page than the reading is worth.
           $clipX = 0; $clipY = 0; $clipW = 0; $clipH = 0
-          try {
-            $walk = [System.Windows.Automation.TreeWalker]::ControlViewWalker
-            $anc = $walk.GetParent($el)
-            $depth = 0
-            while ($anc -ne $null -and $depth -lt 6) {
-              $ar = $anc.Current.BoundingRectangle
-              if ($ar.Width -gt 0 -and $ar.Height -gt 0) {
-                $clipX = [int]$ar.X; $clipY = [int]$ar.Y; $clipW = [int]$ar.Width; $clipH = [int]$ar.Height
+          if ($ct -match 'Text|Label') {
+            try {
+              $walk = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+              $anc = $walk.GetParent($el)
+              $depth = 0
+              while ($anc -ne $null -and $depth -lt 5) {
+                $act = ''
+                try { $act = $anc.Current.ControlType.ProgrammaticName } catch { }
+                $ar = $anc.Current.BoundingRectangle
+                if ($act -match 'ScrollPane|List|Pane|Custom|Document|Window' -and $ar.Width -gt 0 -and $ar.Height -gt 0) {
+                  $clipX = [int]$ar.X; $clipY = [int]$ar.Y; $clipW = [int]$ar.Width; $clipH = [int]$ar.Height
+                  break
+                }
+                $anc = $walk.GetParent($anc); $depth = $depth + 1
               }
-              $anc = $walk.GetParent($anc); $depth = $depth + 1
-            }
-          } catch { }
+            } catch { }
+          }
           $out = $out + [pscustomobject]@{ Name = [string]$nm; Type = [string]$ct; AutoId = [string]$ai; X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height; Off = $off; ClipX = $clipX; ClipY = $clipY; ClipW = $clipW; ClipH = $clipH }
         }
       }
