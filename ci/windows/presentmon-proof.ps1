@@ -89,7 +89,9 @@ if ($wp.HasExited) { Say 'warp-present exited early:'; Get-Content (Join-Path $O
 Say ("warp-present pid " + $wp.Id + " running")
 
 $wcsv = Join-Path $OutDir 'presentmon-warp.csv'
-$wArgs = @('--process_id', [string]$wp.Id, '--output_file', $wcsv, '--timed', '8', '--terminate_after_timed')
+# --no_track_display: PresentMon 2.x otherwise records only frames it can follow all the way to a display, and this
+# machine has no display adapter to follow them to. The presents are still real DXGI presents; this asks for those.
+$wArgs = @('--process_id', [string]$wp.Id, '--output_file', $wcsv, '--timed', '8', '--terminate_after_timed', '--no_track_display')
 Say ("running: PresentMon " + ($wArgs -join ' '))
 $w = Start-Process -FilePath $pm -ArgumentList $wArgs -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $OutDir 'presentmon-warp-console.txt') -RedirectStandardError (Join-Path $OutDir 'presentmon-warp-console.txt.err')
 $w.WaitForExit()
