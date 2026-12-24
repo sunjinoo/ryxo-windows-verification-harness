@@ -89,22 +89,34 @@ if ($wp.HasExited) { Say 'warp-present exited early:'; Get-Content (Join-Path $O
 Say ("warp-present pid " + $wp.Id + " running")
 
 $wcsv = Join-Path $OutDir 'presentmon-warp.csv'
-# --no_track_display: PresentMon 2.x otherwise records only frames it can follow all the way to a display, and this
-# machine has no display adapter to follow them to. The presents are still real DXGI presents; this asks for those.
-# and --no_track_gpu as well: its own warning says display tracking is required while GPU tracking is on, so asking for
-# no display tracking alone is ignored. Together they ask for the presents and nothing beyond them.
-$wArgs = @('--process_id', [string]$wp.Id, '--output_file', $wcsv, '--timed', '8', '--terminate_after_timed', '--no_track_display', '--no_track_gpu')
-Say ("running: PresentMon " + ($wArgs -join ' '))
-$w = Start-Process -FilePath $pm -ArgumentList $wArgs -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $OutDir 'presentmon-warp-console.txt') -RedirectStandardError (Join-Path $OutDir 'presentmon-warp-console.txt.err')
-$w.WaitForExit()
-Say ("warp capture exit code: " + $w.ExitCode)
-Get-Content (Join-Path $OutDir 'presentmon-warp-console.txt') -ErrorAction SilentlyContinue | Select-Object -First 8 | ForEach-Object { Say ("  " + $_) }
-Get-Content (Join-Path $OutDir 'presentmon-warp-console.txt.err') -ErrorAction SilentlyContinue | Select-Object -First 8 | ForEach-Object { Say ("  err: " + $_) }
-if (Test-Path $wcsv) {
-  $wl = @(Get-Content $wcsv)
-  Say ("warp csv: " + $wcsv + "  " + (Get-Item $wcsv).Length + " bytes  lines: " + $wl.Count)
-  $wl | Select-Object -First 4 | ForEach-Object { Say ("  " + $_) }
-} else { Say 'warp csv: NOT WRITTEN' }
+# Two captures against the same presenting window, in the order the app's own ladder would make them:
+#   A. exactly the argument list PresentMonProvider.start() passes today: --process_name, --output_stdout,
+#      --stop_existing_session, --terminate_on_proc_exit
+#   B. the same, relaxed with --no_track_display --no_track_gpu
+# A that records nothing followed by a B that records rows is the case the ladder exists for.
+$capA = Join-Path $OutDir 'presentmon-provider-args.txt'
+Say ("A: PresentMon " + "--process_name warp-present.exe --output_stdout --stop_existing_session --terminate_on_proc_exit")
+$a = Start-Process -FilePath $pm -ArgumentList @('--process_name','warp-present.exe','--output_stdout','--stop_existing_session','--terminate_on_proc_exit') -PassThru -NoNewWindow -RedirectStandardOutput $capA -RedirectStandardError ($capA + '.err')
+Start-Sleep -Seconds 8
+if (-not $a.HasExited) { try { $a.Kill() } catch { } }
+Start-Sleep -Milliseconds 300
+$al = @(Get-Content $capA -ErrorAction SilentlyContinue)
+Say ("A: exit " + $a.ExitCode + "  stdout lines: " + $al.Count)
+$al | Select-Object -First 3 | ForEach-Object { Say ("  A: " + $_) }
+Get-Content ($capA + '.err') -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Say ("  A err: " + $_) }
+
+$capB = Join-Path $OutDir 'presentmon-ladder-args.txt'
+Say ("B: PresentMon " + "--process_name warp-present.exe --output_stdout --stop_existing_session --terminate_on_proc_exit --no_track_display --no_track_gpu")
+$b2 = Start-Process -FilePath $pm -ArgumentList @('--process_name','warp-present.exe','--output_stdout','--stop_existing_session','--terminate_on_proc_exit','--no_track_display','--no_track_gpu') -PassThru -NoNewWindow -RedirectStandardOutput $capB -RedirectStandardError ($capB + '.err')
+Start-Sleep -Seconds 8
+if (-not $b2.HasExited) { try { $b2.Kill() } catch { } }
+Start-Sleep -Milliseconds 300
+$bl = @(Get-Content $capB -ErrorAction SilentlyContinue)
+Say ("B: exit " + $b2.ExitCode + "  stdout lines: " + $bl.Count)
+$bl | Select-Object -First 3 | ForEach-Object { Say ("  B: " + $_) }
+Get-Content ($capB + '.err') -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Say ("  B err: " + $_) }
+
+$wcsv = $capB
 if (-not $wp.HasExited) { try { $wp.Kill() } catch { } }
 Get-Content (Join-Path $OutDir 'warp-present.txt') -ErrorAction SilentlyContinue | ForEach-Object { Say ("  warp: " + $_) }
 
