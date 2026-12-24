@@ -116,7 +116,9 @@ Say ("B: exit " + $b2.ExitCode + "  stdout lines: " + $bl.Count)
 $bl | Select-Object -First 3 | ForEach-Object { Say ("  B: " + $_) }
 Get-Content ($capB + '.err') -ErrorAction SilentlyContinue | Select-Object -First 3 | ForEach-Object { Say ("  B err: " + $_) }
 
-$wcsv = $capB
+# The redirect writes UTF-16, which the reader refuses; the probe gets a UTF-8 copy of the same bytes.
+$wcsv = Join-Path $OutDir 'presentmon-ladder-args-utf8.txt'
+if (Test-Path $capB) { Get-Content $capB | Set-Content -Path $wcsv -Encoding utf8 }
 if (-not $wp.HasExited) { try { $wp.Kill() } catch { } }
 Get-Content (Join-Path $OutDir 'warp-present.txt') -ErrorAction SilentlyContinue | ForEach-Object { Say ("  warp: " + $_) }
 
