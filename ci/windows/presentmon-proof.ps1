@@ -1,0 +1,92 @@
+# Does PresentMon start on this machine, write frame rows for our window, and what does the app itself do with them?
+#
+# It answers three of the four questions by measurement and prints raw output rather than a verdict:
+#   1. PresentMon starts and stays running (its own process, its exit code and console).
+#   2. It writes a CSV, and the CSV carries rows for the app's process (row count, columns, first rows).
+#   3. What the app's own path reads - its log lines and a screenshot of the page that shows the tile.
+# The fourth question (refused once, then an elevated retry) needs the app to be refused, which cannot happen on a
+# runner that is already elevated; this script says so rather than pretending.
+param(
+  [string]$Root = (Join-Path $env:RUNNER_TEMP 'pkg'),
+  [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'shots'),
+  [string]$Edition = 'lite',
+  [int]$Seconds = 12
+)
+$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+function Say($m) { Write-Host $m }
+
+# 1. PresentMon, from Intel's own release, straight from the published asset URL.
+$pm = Join-Path $env:RUNNER_TEMP 'PresentMon-2.6.1-x64.exe'
+$url = 'https://github.com/GameTechDev/PresentMon/releases/download/v2.6.1/PresentMon-2.6.1-x64.exe'
+if (-not (Test-Path $pm)) {
+  $ProgressPreference = 'SilentlyContinue'
+  Invoke-WebRequest -Uri $url -OutFile $pm -MaximumRetryCount 3
+}
+Say ("presentmon: " + $pm + "  " + (Get-Item $pm).Length + " bytes  sha256 " + (Get-FileHash $pm -Algorithm SHA256).Hash.ToLower())
+$ver = (& $pm --version 2>&1) -join ' '
+Say ("presentmon --version: " + $ver)
+Say ("elevated: " + ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
+
+# 2. The app, on the page that carries the frame-rate tile.
+$cmd = Join-Path $Root 'Ryxo.cmd'
+if (-not (Test-Path $cmd)) { throw "no Ryxo.cmd at $cmd" }
+Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', ('"' + $cmd + '" --nav=gaming')) -WorkingDirectory $Root | Out-Null
+$app = $null
+for ($i = 0; $i -lt 60; $i++) {
+  Start-Sleep -Milliseconds 500
+  $p = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { ($_.ProcessName -eq 'java' -or $_.ProcessName -eq 'javaw') -and $_.MainWindowHandle -ne 0 })
+  if ($p.Count -gt 0) { $app = $p[0]; break }
+}
+if (-not $app) { throw 'the app never opened a window' }
+Say ("app: pid " + $app.Id + " process " + $app.ProcessName + " title [" + $app.MainWindowTitle + "]")
+Start-Sleep -Seconds 4
+
+# 3. PresentMon against that pid.
+$csv = Join-Path $OutDir 'presentmon.csv'
+$con = Join-Path $OutDir 'presentmon-console.txt'
+$pmArgs = @('--process_id', [string]$app.Id, '--output_file', 'csv', '--output_file_name', $csv, '--terminate_after_timed', [string]$Seconds)
+Say ("running: PresentMon " + ($pmArgs -join ' '))
+$proc = Start-Process -FilePath $pm -ArgumentList $pmArgs -PassThru -NoNewWindow -RedirectStandardOutput $con -RedirectStandardError ($con + '.err')
+Start-Sleep -Seconds 2
+Say ("two seconds in, presentmon still running: " + (-not $proc.HasExited))
+$proc.WaitForExit()
+Say ("presentmon exit code: " + $proc.ExitCode)
+Say 'console:'
+Get-Content $con -ErrorAction SilentlyContinue | Select-Object -First 25 | ForEach-Object { Say ("  " + $_) }
+Say 'stderr:'
+Get-Content ($con + '.err') -ErrorAction SilentlyContinue | Select-Object -First 25 | ForEach-Object { Say ("  " + $_) }
+
+if (Test-Path $csv) {
+  $rows = @(Import-Csv $csv)
+  Say ("csv: " + $csv + "  " + (Get-Item $csv).Length + " bytes  rows: " + $rows.Count)
+  if ($rows.Count -gt 0) {
+    Say ("columns: " + (($rows[0].PSObject.Properties | ForEach-Object Name) -join ','))
+    $rows | Select-Object -First 3 | ForEach-Object { Say ("  " + (($_ | ConvertTo-Csv -NoTypeInformation)[1])) }
+    $f = @($rows | Where-Object { $_.Application -match '^javaw?\.exe$' })
+    Say ("rows for the app process: " + $f.Count)
+    $ms = @($f | Where-Object { [double]$_.msBetweenPresents -gt 0 })
+    Say ("rows with a positive msBetweenPresents: " + $ms.Count)
+    if ($ms.Count -gt 0) { Say ("first msBetweenPresents: " + $ms[0].msBetweenPresents + "  last: " + $ms[-1].msBetweenPresents) }
+  }
+} else { Say 'csv: NOT WRITTEN' }
+
+# 4. What the app's own path read: its log, and the page as it stands.
+$logDir = Join-Path $env:USERPROFILE 'AppData\Roaming\Ryxo'
+$logs = @(Get-ChildItem $logDir -Recurse -Include *.log -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+if ($logs.Count -gt 0) {
+  Say ("app log: " + $logs[0].FullName)
+  Select-String -Path $logs[0].FullName -Pattern 'frame|presentmon|capture' -SimpleMatch -ErrorAction SilentlyContinue | Select-Object -First 25 | ForEach-Object { Say ("  " + $_.Line) }
+} else { Say 'app log: none found' }
+
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+$shot = Join-Path $OutDir ("presentmon-" + $Edition + ".png")
+$bmp.Save($shot, [System.Drawing.Imaging.ImageFormat]::Png)
+Say ("screenshot: " + $shot)
+Say 'artefacts:'
+Get-ChildItem $OutDir | ForEach-Object { Say ("  " + $_.Name + " " + $_.Length + " bytes") }
+Say 'question 4 (refused once, then an elevated retry) needs an unelevated app to be refused; on this runner the app inherits elevation, so this script does not claim an answer for it.'
